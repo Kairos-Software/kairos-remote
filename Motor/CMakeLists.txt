@@ -31,13 +31,60 @@ FetchContent_Declare(mbedtls
     SYSTEM)
 FetchContent_MakeAvailable(mbedtls)
 
+# nanopb 0.4.9.3: se usan su biblioteca de ejecución (C) y su generador; no su CMake.
+FetchContent_Declare(nanopb
+    URL https://github.com/nanopb/nanopb/releases/download/nanopb-0.4.9.3/nanopb-0.4.9.3.tar.gz
+    URL_HASH SHA256=3dcfe9e47b7ae5f5e567ca8df7a5d1c8e43996898ad20c7ef9f61c4054b2d250
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR sin-cmake)
+FetchContent_MakeAvailable(nanopb)
+
+# Python con protobuf 7.37.0 y grpcio-tools 1.86.0 (ver DEPENDENCIAS.md).
+set(KAIROS_NANOPB_PYTHON "$ENV{LOCALAPPDATA}/KairosRemote/herramientas/nanopb-venv/Scripts/python.exe"
+    CACHE FILEPATH "Python con protobuf y grpcio-tools para el generador de nanopb")
+if(NOT EXISTS "${KAIROS_NANOPB_PYTHON}")
+    message(FATAL_ERROR "Falta el Python del generador de nanopb: ${KAIROS_NANOPB_PYTHON}")
+endif()
+set(_kairos_gen "${CMAKE_CURRENT_BINARY_DIR}/generado")
+file(MAKE_DIRECTORY "${_kairos_gen}")
+add_custom_command(
+    OUTPUT "${_kairos_gen}/kairos.pb.c" "${_kairos_gen}/kairos.pb.h"
+    COMMAND "${KAIROS_NANOPB_PYTHON}" "${nanopb_SOURCE_DIR}/generator/nanopb_generator.py" -q
+            -I "${CMAKE_CURRENT_SOURCE_DIR}/proto" -D "${_kairos_gen}" "${CMAKE_CURRENT_SOURCE_DIR}/proto/kairos.proto"
+    DEPENDS proto/kairos.proto proto/kairos.options
+    COMMENT "Generando mensajes Kairos con nanopb")
+add_library(kairos_pb STATIC
+    "${nanopb_SOURCE_DIR}/pb_common.c"
+    "${nanopb_SOURCE_DIR}/pb_encode.c"
+    "${nanopb_SOURCE_DIR}/pb_decode.c"
+    "${_kairos_gen}/kairos.pb.c")
+target_include_directories(kairos_pb SYSTEM PUBLIC "${nanopb_SOURCE_DIR}" "${_kairos_gen}")
+set_target_properties(kairos_pb PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# libvpx 1.17.0 precompilada por Herramientas/compilar-libvpx.sh (su configure no usa CMake).
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(_kairos_arq x64)
+else()
+    set(_kairos_arq x86)
+endif()
+set(KAIROS_LIBVPX_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build/deps/libvpx/${_kairos_arq}" CACHE PATH "libvpx compilada")
+if(NOT EXISTS "${KAIROS_LIBVPX_DIR}/lib/vpx.lib" AND WIN32)
+    message(FATAL_ERROR "Falta libvpx en ${KAIROS_LIBVPX_DIR}. Ejecutar desde Git Bash: "
+                        "bash Herramientas/compilar-libvpx.sh ${_kairos_arq}")
+endif()
+add_library(kairos_vpx STATIC IMPORTED)
+set_target_properties(kairos_vpx PROPERTIES IMPORTED_LOCATION "${KAIROS_LIBVPX_DIR}/lib/vpx.lib")
+target_include_directories(kairos_vpx SYSTEM INTERFACE "${KAIROS_LIBVPX_DIR}/include")
+
 add_library(kairos_core SHARED
     src/frame.cpp
     src/capture_gdi.cpp
     src/tls.cpp
+    src/video_vp8.cpp
+    src/messages.cpp
 )
 target_include_directories(kairos_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(kairos_core PRIVATE mbedtls)
+target_link_libraries(kairos_core PRIVATE mbedtls kairos_vpx kairos_pb)
 target_compile_definitions(kairos_core
     PRIVATE KAIROS_BUILDING_DLL KAIROS_VERSION="${PROJECT_VERSION}"
     INTERFACE KAIROS_USING_DLL)
@@ -83,4 +130,21 @@ if(KAIROS_BUILD_TESTS)
         target_link_options(kairos_tls_tests PRIVATE /SUBSYSTEM:CONSOLE,6.01)
     endif()
     add_test(NAME tls COMMAND kairos_tls_tests)
+
+    add_executable(kairos_video_tests tests/test_video.cpp)
+    target_link_libraries(kairos_video_tests PRIVATE kairos_core)
+    if(MSVC)
+        target_compile_options(kairos_video_tests PRIVATE /W4 /WX /permissive- /utf-8)
+        target_link_options(kairos_video_tests PRIVATE /SUBSYSTEM:CONSOLE,6.01)
+        target_link_libraries(kairos_video_tests PRIVATE user32)
+    endif()
+    add_test(NAME video COMMAND kairos_video_tests)
+
+    add_executable(kairos_msg_tests tests/test_messages.cpp)
+    target_link_libraries(kairos_msg_tests PRIVATE kairos_core)
+    if(MSVC)
+        target_compile_options(kairos_msg_tests PRIVATE /W4 /WX /permissive- /utf-8)
+        target_link_options(kairos_msg_tests PRIVATE /SUBSYSTEM:CONSOLE,6.01)
+    endif()
+    add_test(NAME mensajes COMMAND kairos_msg_tests)
 endif()

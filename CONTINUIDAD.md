@@ -99,3 +99,25 @@ Pruebas reales:
 Claves de prueba autofirmadas en Motor/tests/claves_prueba.h (pruebas.kairos.invalid), nunca para un servicio.
 Límites: sin sockets, relay, VP8 ni sesión. No se ejecutó en un Windows 7 real.
 Pendiente: libvpx necesita make y nasm/yasm, y el generador de nanopb necesita protobuf y grpcio-tools de PyPI. Ninguno está instalado. Próximo paso: autorizar esas herramientas, integrar libvpx y nanopb, y luego el transporte TCP con el relay de pruebas en Node.
+
+## 019 · Claude · libvpx y nanopb integrados
+El usuario autorizó instalar las herramientas.
+- winget: NASM 3.02 y make 4.4.1 (ezwinports).
+- PyPI, en un entorno de Python 3.13 propio en %LOCALAPPDATA%\KairosRemote\herramientas: protobuf 7.37.0 y grpcio-tools 1.86.0. Se eligieron versiones con más de dos semanas; las más nuevas tenían 8 y 12 días.
+libvpx 1.17.0 (solo VP8, tiempo real, CRT estático, -D_WIN32_WINNT=0x0601) se compila con Herramientas/compilar-libvpx.sh. Problemas resueltos:
+- Rutas con espacios: se compila en %LOCALAPPDATA%\KairosRemote\obra.
+- El make nativo no entiende /c/...: se usan rutas C:/.
+- Git Bash convertía /D en ruta: se usa -D.
+- cmd.exe truncaba a 8191 caracteres la lista de fuentes del generador de proyectos, y faltaban vpx_dsp, vpx_mem, vpx_scale y el ensamblador: se obtiene el comando con make -n, se ejecuta con bash y se controla que estén las fuentes clave.
+Archivos nuevos:
+- Motor/src/video_vp8.cpp: kr_encoder_* y kr_decoder_*, con conversión BGRA/I420 BT.601 propia. Acota las dimensiones recibidas y ninguna excepción cruza la API en C.
+- Motor/proto/kairos.proto y kairos.options: Hello, SessionRequest, SessionAccept, SessionReject, VideoFrame y Close, con tamaños fijos.
+- Motor/src/messages.cpp: API kr_msg_* que valida identificadores no nulos, código de 9 cifras, bits de permiso, motivos y dimensiones. El video se maneja sin copias.
+- nanopb entra por FetchContent con hash, y el código se genera al compilar.
+Pruebas reales en x64 y x86: ctest con 4 de 4 suites (núcleo, TLS, video y mensajes).
+- Video: error medio de aproximadamente 1 en 0-255; fotograma clave forzado; tamaño impar 161x121; 300 de 300 paquetes corruptos rechazados.
+- Mensajes: mensajes hostiles armados a mano (nombre de 100 bytes, ID de 15 bytes, bit de permiso desconocido, sin ID, truncado) y 12 000 decodificaciones aleatorias sin fallos.
+- Pantalla real de 1366x768 en esta PC: captura de 12,2 ms y codificación de 5,0 ms en x64 (17,4 y 8,9 ms en x86). Fotograma clave de unos 127 KB; los siguientes, de 4,7 a 5,2 KB.
+- verificar-win7.ps1 correcto; las funciones de hilos de libvpx existen desde XP.
+Límites: sin sockets, relay ni máquina de estados de sesión. Los tiempos son de un Windows 10 moderno, no de un Windows 7. No hay fuzzing con libFuzzer, solo entradas aleatorias. No se ejecutó en un Windows 7 real.
+Próximo paso: hito 1. Transporte TCP en el núcleo, relay y señalización de pruebas en Node con TLS 1.3 y clave fijada, y una herramienta de consola que envíe la pantalla de un equipo y la muestre en otro tras SESSION_ACCEPT.

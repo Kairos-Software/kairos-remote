@@ -1,0 +1,10 @@
+# Tamaños fijos para nanopb: sin memoria dinámica y con rechazo de campos sobredimensionados.
+kairos.v1.Hello.device_token            max_size:32 fixed_length:true
+kairos.v1.Hello.client_version          max_size:33
+kairos.v1.SessionRequest.session_id     max_size:16 fixed_length:true
+kairos.v1.SessionRequest.technician_name max_size:65
+kairos.v1.SessionAccept.session_id      max_size:16 fixed_length:true
+kairos.v1.SessionReject.session_id      max_size:16 fixed_length:true
+kairos.v1.VideoFrame.session_id         max_size:16 fixed_length:true
+kairos.v1.VideoFrame.data               type:FT_CALLBACK
+kairos.v1.Close.session_id              max_size:16 fixed_length:true

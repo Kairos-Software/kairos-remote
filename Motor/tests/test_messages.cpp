@@ -1,0 +1,224 @@
+// Pruebas de los mensajes de sesión (nanopb): ida y vuelta, validaciones y entradas hostiles.
+#include "kairos/kairos.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+static int failures = 0;
+#define CHECK(cond)                                                       \
+    do {                                                                  \
+        if (!(cond)) {                                                    \
+            std::printf("FALLA %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                   \
+        }                                                                 \
+    } while (0)
+
+namespace {
+
+void fill(uint8_t* p, size_t n, uint8_t seed) {
+    for (size_t i = 0; i < n; ++i) p[i] = static_cast<uint8_t>(seed + i * 7);
+}
+
+void test_hello() {
+    kr_msg_hello in{};
+    in.protocol_version = KR_PROTOCOL_VERSION;
+    fill(in.device_token, KR_DEVICE_TOKEN_SIZE, 3);
+    std::snprintf(in.client_version, sizeof in.client_version, "%s", "0.1.0");
+    uint8_t buf[256];
+    size_t n = 0;
+    CHECK(kr_msg_encode_hello(&in, buf, sizeof buf, &n) == KR_OK && n > 0);
+    kr_msg_hello out{};
+    CHECK(kr_msg_decode_hello(buf, n, &out) == KR_OK);
+    CHECK(out.protocol_version == 1 && std::memcmp(out.device_token, in.device_token, KR_DEVICE_TOKEN_SIZE) == 0);
+    CHECK(std::strcmp(out.client_version, "0.1.0") == 0);
+
+    CHECK(kr_msg_encode_hello(&in, buf, 5, &n) == KR_ERR_BUFFER && n == 0);
+    kr_msg_hello zero = in;
+    std::memset(zero.device_token, 0, KR_DEVICE_TOKEN_SIZE);
+    CHECK(kr_msg_encode_hello(&zero, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    kr_msg_hello unterminated = in;
+    std::memset(unterminated.client_version, 'x', sizeof unterminated.client_version);
+    CHECK(kr_msg_encode_hello(&unterminated, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+}
+
+void test_session_request() {
+    kr_msg_session_request in{};
+    fill(in.session_id, KR_SESSION_ID_SIZE, 9);
+    in.target_code = 123456789;
+    in.permissions = KR_PERM_VIEW | KR_PERM_CONTROL;
+    std::snprintf(in.technician_name, sizeof in.technician_name, "%s", "Técnico Kairos");
+    uint8_t buf[256];
+    size_t n = 0;
+    CHECK(kr_msg_encode_session_request(&in, buf, sizeof buf, &n) == KR_OK);
+    kr_msg_session_request out{};
+    CHECK(kr_msg_decode_session_request(buf, n, &out) == KR_OK);
+    CHECK(out.target_code == 123456789 && out.permissions == (KR_PERM_VIEW | KR_PERM_CONTROL));
+    CHECK(std::memcmp(out.session_id, in.session_id, KR_SESSION_ID_SIZE) == 0);
+    CHECK(std::strcmp(out.technician_name, "Técnico Kairos") == 0);
+
+    kr_msg_session_request bad = in;
+    bad.target_code = 12345;  // no es un ID de 9 cifras
+    CHECK(kr_msg_encode_session_request(&bad, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    bad = in;
+    bad.permissions = 64;  // bit desconocido
+    CHECK(kr_msg_encode_session_request(&bad, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    bad = in;
+    bad.permissions = 0;
+    CHECK(kr_msg_encode_session_request(&bad, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+
+    // Mensajes armados a mano, como los enviaría un tercero malicioso.
+    std::vector<uint8_t> wire = {0x0A, 16};
+    for (int i = 0; i < 16; ++i) wire.push_back(static_cast<uint8_t>(i + 1));
+    wire.insert(wire.end(), {0x10, 0x95, 0x9A, 0xEF, 0x3A});  // target_code = 123456789
+    wire.insert(wire.end(), {0x18, 0x01});                    // permissions = VIEW
+    CHECK(kr_msg_decode_session_request(wire.data(), wire.size(), &out) == KR_OK);
+
+    std::vector<uint8_t> long_name = wire;
+    long_name.insert(long_name.end(), {0x22, 100});
+    long_name.insert(long_name.end(), 100, 'a');  // nombre de 100 bytes: supera el máximo de 64
+    CHECK(kr_msg_decode_session_request(long_name.data(), long_name.size(), &out) == KR_ERR_ARGUMENT);
+
+    std::vector<uint8_t> short_id = {0x0A, 15};
+    short_id.insert(short_id.end(), 15, 7);  // ID de sesión de 15 bytes
+    short_id.insert(short_id.end(), {0x10, 0x95, 0x9A, 0xEF, 0x3A, 0x18, 0x01});
+    CHECK(kr_msg_decode_session_request(short_id.data(), short_id.size(), &out) == KR_ERR_ARGUMENT);
+
+    std::vector<uint8_t> perms = wire;
+    perms.insert(perms.end(), {0x18, 0x40});  // permisos con bit desconocido (el último valor gana)
+    CHECK(kr_msg_decode_session_request(perms.data(), perms.size(), &out) == KR_ERR_ARGUMENT);
+
+    std::vector<uint8_t> no_id = {0x10, 0x95, 0x9A, 0xEF, 0x3A, 0x18, 0x01};  // sin ID de sesión
+    CHECK(kr_msg_decode_session_request(no_id.data(), no_id.size(), &out) == KR_ERR_ARGUMENT);
+
+    CHECK(kr_msg_decode_session_request(wire.data(), wire.size() - 3, &out) == KR_ERR_ARGUMENT);  // truncado
+}
+
+void test_accept_reject_close() {
+    uint8_t buf[128];
+    size_t n = 0;
+    kr_msg_session_accept a{};
+    fill(a.session_id, KR_SESSION_ID_SIZE, 1);
+    a.granted_permissions = KR_PERM_VIEW;
+    CHECK(kr_msg_encode_session_accept(&a, buf, sizeof buf, &n) == KR_OK);
+    kr_msg_session_accept a2{};
+    CHECK(kr_msg_decode_session_accept(buf, n, &a2) == KR_OK && a2.granted_permissions == KR_PERM_VIEW);
+
+    kr_msg_session_reject r{};
+    fill(r.session_id, KR_SESSION_ID_SIZE, 2);
+    r.reason = 1;
+    CHECK(kr_msg_encode_session_reject(&r, buf, sizeof buf, &n) == KR_OK);
+    kr_msg_session_reject r2{};
+    CHECK(kr_msg_decode_session_reject(buf, n, &r2) == KR_OK && r2.reason == 1);
+    r.reason = 99;
+    CHECK(kr_msg_encode_session_reject(&r, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+
+    kr_msg_close c{};
+    fill(c.session_id, KR_SESSION_ID_SIZE, 3);
+    c.reason = 2;
+    CHECK(kr_msg_encode_close(&c, buf, sizeof buf, &n) == KR_OK);
+    kr_msg_close c2{};
+    CHECK(kr_msg_decode_close(buf, n, &c2) == KR_OK && c2.reason == 2);
+    CHECK(std::memcmp(c2.session_id, c.session_id, KR_SESSION_ID_SIZE) == 0);
+}
+
+void test_video() {
+    std::vector<uint8_t> payload(200000);
+    fill(payload.data(), payload.size(), 5);
+    kr_msg_video in{};
+    fill(in.session_id, KR_SESSION_ID_SIZE, 4);
+    in.sequence = 1234567890123ull;
+    in.width = 1366;
+    in.height = 768;
+    in.keyframe = 1;
+    in.data = payload.data();
+    in.size = payload.size();
+    std::vector<uint8_t> buf(payload.size() + 128);
+    size_t n = 0;
+    CHECK(kr_msg_encode_video(&in, buf.data(), buf.size(), &n) == KR_OK);
+    kr_msg_video out{};
+    CHECK(kr_msg_decode_video(buf.data(), n, &out) == KR_OK);
+    CHECK(out.sequence == in.sequence && out.width == 1366 && out.height == 768 && out.keyframe == 1);
+    CHECK(out.size == payload.size() && std::memcmp(out.data, payload.data(), payload.size()) == 0);
+    CHECK(out.data > buf.data() && out.data + out.size <= buf.data() + n);  // sin copia, dentro del búfer
+
+    CHECK(kr_msg_encode_video(&in, buf.data(), 1000, &n) == KR_ERR_BUFFER);
+    kr_msg_video bad = in;
+    bad.width = 10000;
+    CHECK(kr_msg_encode_video(&bad, buf.data(), buf.size(), &n) == KR_ERR_ARGUMENT);
+    bad = in;
+    bad.size = 0;
+    CHECK(kr_msg_encode_video(&bad, buf.data(), buf.size(), &n) == KR_ERR_ARGUMENT);
+}
+
+// Encuadre completo: cabecera de trama + mensaje, como viajará por TLS.
+void test_frame_with_message() {
+    kr_msg_session_accept a{};
+    fill(a.session_id, KR_SESSION_ID_SIZE, 8);
+    a.granted_permissions = KR_PERM_VIEW;
+    uint8_t wire[KR_FRAME_HEADER_SIZE + 64];
+    size_t n = 0;
+    CHECK(kr_msg_encode_session_accept(&a, wire + KR_FRAME_HEADER_SIZE, sizeof wire - KR_FRAME_HEADER_SIZE, &n) == KR_OK);
+    kr_frame_header h{KR_FRAME_SESSION_ACCEPT, static_cast<uint32_t>(n)};
+    CHECK(kr_frame_encode_header(&h, wire, sizeof wire) == KR_OK);
+
+    kr_frame_header got{};
+    CHECK(kr_frame_decode_header(wire, KR_FRAME_HEADER_SIZE + n, &got) == KR_OK);
+    CHECK(got.type == KR_FRAME_SESSION_ACCEPT && got.payload_length == n);
+    kr_msg_session_accept back{};
+    CHECK(kr_msg_decode_session_accept(wire + KR_FRAME_HEADER_SIZE, got.payload_length, &back) == KR_OK);
+    CHECK(std::memcmp(back.session_id, a.session_id, KR_SESSION_ID_SIZE) == 0);
+}
+
+// Entradas aleatorias en todos los decodificadores: nunca deben fallar de forma indefinida.
+void test_random_input() {
+    std::srand(4321);
+    int accepted = 0;
+    for (int i = 0; i < 2000; ++i) {
+        std::vector<uint8_t> junk(1 + std::rand() % 300);
+        for (auto& b : junk) b = static_cast<uint8_t>(std::rand());
+        kr_msg_hello h{};
+        kr_msg_session_request q{};
+        kr_msg_session_accept a{};
+        kr_msg_session_reject r{};
+        kr_msg_video v{};
+        kr_msg_close c{};
+        accepted += kr_msg_decode_hello(junk.data(), junk.size(), &h) == KR_OK;
+        accepted += kr_msg_decode_session_request(junk.data(), junk.size(), &q) == KR_OK;
+        accepted += kr_msg_decode_session_accept(junk.data(), junk.size(), &a) == KR_OK;
+        accepted += kr_msg_decode_session_reject(junk.data(), junk.size(), &r) == KR_OK;
+        if (kr_msg_decode_video(junk.data(), junk.size(), &v) == KR_OK) {
+            ++accepted;
+            CHECK(v.data >= junk.data() && v.data + v.size <= junk.data() + junk.size());
+        }
+        accepted += kr_msg_decode_close(junk.data(), junk.size(), &c) == KR_OK;
+        if (h.client_version[0] != '\0') CHECK(std::memchr(h.client_version, 0, sizeof h.client_version) != nullptr);
+    }
+    std::printf("entradas aleatorias: 12000 decodificaciones, %d aceptadas tras validar, sin fallos\n", accepted);
+}
+
+void test_arguments() {
+    uint8_t buf[16] = {1};
+    size_t n = 0;
+    kr_msg_hello h{};
+    CHECK(kr_msg_encode_hello(nullptr, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    CHECK(kr_msg_encode_hello(&h, buf, sizeof buf, nullptr) == KR_ERR_ARGUMENT);
+    CHECK(kr_msg_decode_hello(nullptr, 4, &h) == KR_ERR_ARGUMENT);
+    CHECK(kr_msg_decode_hello(buf, 0, &h) == KR_ERR_ARGUMENT);
+    CHECK(kr_msg_decode_hello(buf, sizeof buf, nullptr) == KR_ERR_ARGUMENT);
+}
+
+}  // namespace
+
+int main() {
+    test_hello();
+    test_session_request();
+    test_accept_reject_close();
+    test_video();
+    test_frame_with_message();
+    test_random_input();
+    test_arguments();
+    if (failures == 0) std::printf("OK: todas las pruebas de mensajes\n");
+    return failures == 0 ? 0 : 1;
+}

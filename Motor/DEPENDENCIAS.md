@@ -5,8 +5,8 @@ Solo bibliotecas de propósito general mantenidas por sus autores (decisión 013
 | Biblioteca | Versión | Estado | Origen oficial | SHA-256 del archivo | Licencia |
 |---|---|---|---|---|---|
 | Mbed TLS (incluye TF-PSA-Crypto) | 4.1.2, rama LTS con soporte hasta marzo de 2029 según BRANCHES.md | **Integrada** | github.com/Mbed-TLS/mbedtls, release `mbedtls-4.1.2`, archivo `mbedtls-4.1.2.tar.bz2` | `392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126`, igual al publicado en `mbedtls-4.1.2-sha256sum.txt` | Apache-2.0 o GPL-2.0-or-later. Se usa **Apache-2.0** |
-| libvpx (VP8) | 1.17.0 | Descargada y verificada, sin integrar | github.com/webmproject/libvpx, etiqueta `v1.17.0` (objeto 82615ff0733cd4063838c352bc2e2ab225f37ade) | `1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a` (calculado: el proyecto no publica hash del archivo) | BSD-3-Clause más concesión de patentes (PATENTS) |
-| nanopb | 0.4.9.3 | Descargada y verificada, sin integrar | github.com/nanopb/nanopb, release `nanopb-0.4.9.3`, archivo `nanopb-0.4.9.3.tar.gz` | `3dcfe9e47b7ae5f5e567ca8df7a5d1c8e43996898ad20c7ef9f61c4054b2d250`, igual al indicado por GitHub | zlib |
+| libvpx (VP8) | 1.17.0 | **Integrada** (solo VP8, tiempo real, `Herramientas/compilar-libvpx.sh`) | github.com/webmproject/libvpx, etiqueta `v1.17.0` (objeto 82615ff0733cd4063838c352bc2e2ab225f37ade) | `1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a` (calculado: el proyecto no publica hash del archivo) | BSD-3-Clause más concesión de patentes (PATENTS) |
+| nanopb | 0.4.9.3 | **Integrada** (biblioteca de ejecución y generador) | github.com/nanopb/nanopb, release `nanopb-0.4.9.3`, archivo `nanopb-0.4.9.3.tar.gz` | `3dcfe9e47b7ae5f5e567ca8df7a5d1c8e43996898ad20c7ef9f61c4054b2d250`, igual al indicado por GitHub | zlib |
 
 Todos los archivos se descargaron el 2026-12-26.
 
@@ -14,10 +14,20 @@ Todos los archivos se descargaron el 2026-12-26.
 
 Mbed TLS se compila con `_WIN32_WINNT=0x0601` y CRT estático. Del sistema solo importa `BCryptGenRandom` (bcrypt.dll) e `inet_pton` (WS2_32.dll), ambas disponibles desde Windows Vista. Lo comprueba `Herramientas/verificar-win7.ps1`.
 
-## Requisitos pendientes para integrar el resto
+## Herramientas de compilación (no se distribuyen)
 
-- **libvpx:** se compila con su script `configure` (target `x86-win32-vs17` / `x86_64-win64-vs17`), que necesita `make` y un ensamblador (`nasm` o `yasm`). Ninguno está instalado en esta PC.
-- **nanopb:** el generador de código necesita Python con los paquetes `protobuf` y `grpcio-tools`, que se instalan desde PyPI. La biblioteca de ejecución es C puro y se integra con CMake.
+Instaladas el 2026-12-26 con autorización del propietario:
+
+| Herramienta | Versión | Origen | Licencia | Uso |
+|---|---|---|---|---|
+| NASM | 3.02 | winget `NASM.NASM` (nasm.us) | BSD-2-Clause | Ensamblador de libvpx |
+| GNU make (ezwinports) | 4.4.1 | winget `ezwinports.make` | GPL-3.0 | `configure` de libvpx |
+| protobuf (Python) | 7.37.0 (2026-12-09) | PyPI | BSD-3-Clause | Generador de nanopb |
+| grpcio-tools / grpcio (Python) | 1.86.0 (2026-11-30) | PyPI | Apache-2.0 | `protoc` del generador de nanopb |
+
+- Los paquetes de Python viven en `%LOCALAPPDATA%\KairosRemote\herramientas\nanopb-venv` (Python 3.13). Se eligieron versiones con más de dos semanas de publicación, en lugar de las más nuevas, que tenían 8 y 12 días.
+- **libvpx** se compila en `%LOCALAPPDATA%\KairosRemote\obra`, porque sus makefiles no admiten espacios en las rutas. El make nativo de Windows truncaba a 8191 caracteres la lista de fuentes que pasa al generador de proyectos (faltaban vpx_dsp, vpx_mem, vpx_scale y el ensamblador). El script obtiene ese comando con `make -n` y lo ejecuta con bash. Después controla que estén las fuentes clave.
+- El resultado queda en `Motor/build/deps/libvpx/<arq>`, fuera de Git. Para reconstruirlo: `bash Herramientas/compilar-libvpx.sh x64` y `... x86`.
 
 ## Material de prueba
 
