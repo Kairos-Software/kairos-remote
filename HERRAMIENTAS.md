@@ -1,0 +1,68 @@
+# Kairos Remote · Herramientas de desarrollo
+
+Claude y ChatGPT/Codex usan **las mismas herramientas, versiones y rutas**. No instalar otras versiones por cuenta propia. Si hace falta una herramienta nueva:
+1. Elegir una versión publicada hace más de dos semanas.
+2. Agregarla a `Herramientas/preparar-entorno.ps1` y a `Herramientas/verificar-entorno.ps1`.
+3. Agregarla a esta tabla.
+4. Registrarla en CONTINUIDAD.md.
+
+## Preparar, verificar y probar (los tres comandos)
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File Herramientas\preparar-entorno.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File Herramientas\verificar-entorno.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File Herramientas\probar-todo.ps1
+```
+
+- `preparar-entorno.ps1` es idempotente: instala solo lo que falta. Pide confirmación para aceptar licencias, y Windows pide permiso de administrador para Visual Studio. Con `-SinAndroid` omite JDK, SDK y NDK.
+- `verificar-entorno.ps1` lista cada herramienta con su versión y sale con código 1 si falta alguna.
+- `probar-todo.ps1` compila y prueba todo: registros, motor en x64 y x86, y compatibilidad de los binarios con Windows. Termina con un resumen para copiar en CONTINUIDAD.md.
+
+## Inventario
+
+| Herramienta | Versión fijada | Ruta | Para qué | Licencia |
+|---|---|---|---|---|
+| Visual Studio 2022 Build Tools | 17.14, MSVC 14.44 (v143) | `D:\BuildTools\VS2022` | Compilar el motor y la app de Windows | Licencia de Microsoft (la acepta el usuario) |
+| Toolset v141_xp (VS 2017) | Componente `Microsoft.VisualStudio.Component.WinXP` | Dentro de Build Tools | Binarios que carguen en **Windows Vista** (la STL de v143 exige Windows 7) | Ídem |
+| CMake | 3.31.6 (incluido en Build Tools) | `...\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin` | Compilar el motor | BSD-3 |
+| Windows SDK | 10.0.22621 | Build Tools | Encabezados de Windows (con `_WIN32_WINNT` del mínimo) | Microsoft |
+| NASM | 3.02 | `C:\Program Files\NASM` | Ensamblador de libvpx | BSD-2 |
+| GNU make (ezwinports) | 4.4.1 | Alias de winget `make` | `configure` de libvpx | GPL-3.0 |
+| Git for Windows (Git Bash) | 2.56 | `C:\Program Files\Git` | Control de versiones y scripts `.sh` | GPL-2.0 |
+| Python | 3.13 | `%LOCALAPPDATA%\Programs\Python\Python313` | Entornos aislados de abajo | PSF |
+| Entorno generador nanopb | protobuf 7.37.0, grpcio-tools 1.86.0 (`Herramientas/requirements-generador.txt`) | `%LOCALAPPDATA%\KairosRemote\herramientas\nanopb-venv` | Generar `kairos.pb.c/h` al compilar | BSD-3 / Apache-2.0 |
+| Entorno del panel | `Panel/requirements.txt` (cuando exista) | `%LOCALAPPDATA%\KairosRemote\herramientas\panel-venv` | Django + PostgreSQL | Varias |
+| Node.js | 26.x | Sistema | Registro central de laboratorio (`Registro/Central`) | MIT |
+| JDK | Microsoft OpenJDK 17 | `C:\Program Files\Microsoft\jdk-17*` | Gradle y SDK de Android | GPL-2.0 + Classpath |
+| Android cmdline-tools | 24.0 (SHA-1 verificado), incluye el «Android CLI» (`android.exe`) | `D:\Android\Sdk\cmdline-tools\latest` | Instalar paquetes del SDK (`android --no-metrics sdk install ...`; sdkmanager está obsoleto) | Términos del SDK de Android: https://developer.android.com/studio/terms |
+| Paquetes de Android | `Herramientas/android-paquetes.txt`: platform-tools, platforms/android-36, build-tools/36.0.0, ndk/29.0.14206865 (r29), cmake/3.31.6 | `D:\Android\Sdk` | App Android y motor por JNI | Ídem |
+
+Las bibliotecas que se compilan dentro del producto (Mbed TLS, libvpx, nanopb), con hash y licencia, están en [Motor/DEPENDENCIAS.md](Motor/DEPENDENCIAS.md).
+
+## Problemas conocidos y su solución
+
+| Síntoma | Causa | Solución aplicada |
+|---|---|---|
+| El instalador de VS termina con código 8006 | Quedan procesos de MSBuild de compilaciones anteriores | `preparar-entorno.ps1` los cierra, y `probar-todo.ps1` usa `MSBUILDDISABLENODEREUSE=1` |
+| libvpx: `No rule to make target '/d/PROYECTOS'` | Sus makefiles no admiten espacios | Se compila en `%LOCALAPPDATA%\KairosRemote\obra` |
+| libvpx: make no encuentra `/c/Users/...` | make nativo de Windows | Rutas en formato `C:/...` (`cygpath -m`) |
+| `cl.exe` recibe `C:/Program Files/Git/D_WIN32...` | Git Bash convierte `/D...` en ruta | Usar `-D` en lugar de `/D` |
+| libvpx enlaza con cientos de símbolos sin resolver | `cmd.exe` corta a 8191 caracteres la lista de fuentes | El script usa `make -n` y bash, y luego controla las fuentes clave |
+| `openssl req -subj "/CN=..."` falla en Git Bash | Conversión de rutas | `MSYS_NO_PATHCONV=1` |
+| Texto con `\b` u otros escapes dañado al editar con Python | Cadenas sin `r''` | Usar cadenas crudas. `git grep -P '[\x00-\x08]'` detecta caracteres de control |
+| Script `.ps1` con acentos falla en Windows 7 | PowerShell 5.1 lee como ANSI | Los `.ps1` se escriben en ASCII; la documentación sí lleva acentos |
+| `objbase.h(239) error C2760` con v141_xp | El SDK 7.1A no admite `/permissive-` | CMake aplica `/permissive-` solo con v143 |
+| C4505 en `vpx/vp8cx.h` con v141_xp | VS 2017 no tiene `/external:` | `#pragma warning(disable : 4505)` en `video_vp8.cpp` |
+| No aparece la carpeta de v141_xp en `...\VC\v170` | VS la registra en `...\VC\v150` | Los scripts buscan en v150 |
+| MSBuild: `error MSB1016` | PowerShell 5.1 parte `-v:minimal` | Se pasa como `'-v:minimal'` |
+| `Falta libvpx en .../libvpx/x64` tras cambiar de carpeta | Valor viejo en la caché de CMake | La ruta ya no se guarda en caché |
+| Captura «OMITIDA» o `captura GDI: 0x0` | PC bloqueada o aviso de UAC: el escritorio visible es el seguro | Desbloquear y repetir. A futuro, el servicio deberá capturar Winlogon |
+| sdkmanager: `Package platforms not found` o muestra su ayuda | sdkmanager 24.0 está obsoleto, `;` en nombres pasados a un `.bat` y no acepta `--no-metrics` | Se usa el Android CLI (`android.exe --no-metrics --sdk=... sdk install nombre/version`) |
+| El CLI descarga «Android CLI» y muestra un aviso de métricas | Google recolecta estadísticas de uso salvo `--no-metrics` | Siempre se pasa `--no-metrics` |
+
+## Para ChatGPT sin acceso a esta PC
+
+ChatGPT en el navegador no puede instalar ni ejecutar nada en esta PC. En ese caso:
+- Le pide al usuario que ejecute los tres comandos de arriba y que pegue la salida.
+- Nunca supone que una prueba pasó sin ver su resultado.
+- Codex con acceso al repositorio usa los mismos scripts.

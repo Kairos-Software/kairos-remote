@@ -17,9 +17,9 @@ Origen **Panel** o **Cliente** significa que se encontró implementación en Kai
 
 | Parte | Función que se reúne | Origen | Actual | Destino y criterio de aceptación |
 |---|---|---|---|---|
-| 01 | Código permanente, UUID y estado de registro | Panel + Cliente | PostgreSQL de laboratorio y SQLite separados | Registro central. Dos altas simultáneas de una misma instalación devuelven el mismo código. |
+| 01 | Código permanente, UUID y estado de registro | Panel + Cliente | PostgreSQL de laboratorio (Node) y SQLite separados. Se portará a Django con alta automática `POST /api/v1/enroll` (entrada 020) | Registro central. Dos altas simultáneas de una misma instalación devuelven el mismo código. |
 | 01 | Resolver el ID público de Kairos contra su registro propio | Kairos Remote | Resolución interna probada en PostgreSQL | Una instalación activa por código. No existe mapeo con identificadores de terceros. |
-| 02 | Usuarios técnicos, ingreso, salida y administración | Panel | Falta | Panel. Separar la cuenta de quien opera de la identidad del dispositivo. |
+| 02 | Usuarios técnicos, ingreso, salida y administración | Panel | Falta. Decidido Django + PostgreSQL en kairosremote.grupokairosarg.com (entrada 020) | Panel. Separar la cuenta de quien opera de la identidad del dispositivo. |
 | 02 | Roles y excepciones individuales | Panel | Falta | Verificar permisos en cada operación del servidor, incluso sin interfaz. |
 | 02 | Clientes, asignación, alias y equipos sin cliente | Panel + Capturas | Solo nombres de muestra | Ficha. Editar el alias conserva el código y el historial. |
 | 02 | Inventario de SO, nombre de equipo, CPU, memoria y versiones de producto y motor | Panel | Falta | Ficha técnica. Actualizar datos técnicos sin pisar campos manuales. Minimizar información personal. |

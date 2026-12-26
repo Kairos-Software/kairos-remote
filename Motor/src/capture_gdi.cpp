@@ -3,10 +3,7 @@
 #include "kairos/kairos.h"
 
 #ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include <windows.h>  // WIN32_LEAN_AND_MEAN y NOMINMAX vienen de CMake
 
 #include <new>
 

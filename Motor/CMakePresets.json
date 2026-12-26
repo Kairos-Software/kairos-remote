@@ -2,27 +2,51 @@
   "version": 3,
   "configurePresets": [
     {
+      "name": "vista-x64",
+      "displayName": "Windows Vista SP2+ x64 (v141_xp) - producto",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "toolset": "v141_xp",
+      "binaryDir": "${sourceDir}/build/vista-x64",
+      "cacheVariables": { "KAIROS_WINDOWS_MINIMO": "vista" }
+    },
+    {
+      "name": "vista-x86",
+      "displayName": "Windows Vista SP2+ x86 (v141_xp) - producto",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "Win32",
+      "toolset": "v141_xp",
+      "binaryDir": "${sourceDir}/build/vista-x86",
+      "cacheVariables": { "KAIROS_WINDOWS_MINIMO": "vista" }
+    },
+    {
       "name": "win7-x64",
-      "displayName": "Windows 7 SP1+ x64 (MSVC v143)",
+      "displayName": "Windows 7 SP1+ x64 (v143) - pruebas",
       "generator": "Visual Studio 17 2022",
       "architecture": "x64",
       "toolset": "v143",
-      "binaryDir": "${sourceDir}/build/win7-x64"
+      "binaryDir": "${sourceDir}/build/win7-x64",
+      "cacheVariables": { "KAIROS_WINDOWS_MINIMO": "win7" }
     },
     {
       "name": "win7-x86",
-      "displayName": "Windows 7 SP1+ x86 (MSVC v143)",
+      "displayName": "Windows 7 SP1+ x86 (v143) - pruebas",
       "generator": "Visual Studio 17 2022",
       "architecture": "Win32",
       "toolset": "v143",
-      "binaryDir": "${sourceDir}/build/win7-x86"
+      "binaryDir": "${sourceDir}/build/win7-x86",
+      "cacheVariables": { "KAIROS_WINDOWS_MINIMO": "win7" }
     }
   ],
   "buildPresets": [
+    { "name": "vista-x64", "configurePreset": "vista-x64", "configuration": "Release" },
+    { "name": "vista-x86", "configurePreset": "vista-x86", "configuration": "Release" },
     { "name": "win7-x64", "configurePreset": "win7-x64", "configuration": "Release" },
     { "name": "win7-x86", "configurePreset": "win7-x86", "configuration": "Release" }
   ],
   "testPresets": [
+    { "name": "vista-x64", "configurePreset": "vista-x64", "configuration": "Release", "output": { "outputOnFailure": true } },
+    { "name": "vista-x86", "configurePreset": "vista-x86", "configuration": "Release", "output": { "outputOnFailure": true } },
     { "name": "win7-x64", "configurePreset": "win7-x64", "configuration": "Release", "output": { "outputOnFailure": true } },
     { "name": "win7-x86", "configurePreset": "win7-x86", "configuration": "Release", "output": { "outputOnFailure": true } }
   ]

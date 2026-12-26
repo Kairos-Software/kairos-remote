@@ -90,6 +90,17 @@ static void test_decode_exhaustive_prefix() {
 
 static void test_capture() {
 #ifdef _WIN32
+    CHECK(kr_capturer_open(nullptr) == KR_ERR_ARGUMENT);
+    kr_image none{};
+    CHECK(kr_capturer_frame(nullptr, &none) == KR_ERR_ARGUMENT);
+    // Con la sesión bloqueada o un aviso de UAC activo, el escritorio visible es el seguro
+    // (Winlogon) y un proceso común no puede capturarlo: la prueba se omite y lo informa.
+    HDESK input = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+    if (input == nullptr) {
+        std::printf("captura GDI: OMITIDA (escritorio bloqueado o seguro; desbloquear la PC y repetir)\n");
+        return;
+    }
+    CloseDesktop(input);
     kr_capturer* c = nullptr;
     CHECK(kr_capturer_open(&c) == KR_OK);
     if (c == nullptr) return;

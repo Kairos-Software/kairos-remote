@@ -1,9 +1,49 @@
 # Kairos Remote · Continuidad entre Claude y ChatGPT
 
-**Vigente desde 013** · ID, registro y motor propios. Las entradas 001–012 se conservan como historial. Queda descartada toda propuesta de adaptar RustDesk o vincular su ID. Leer CLAUDE.md y la última entrada.
+**Vigente desde 013** · ID, registro y motor propios. Las reglas de trabajo están en [AGENTS.md](AGENTS.md) (Claude las importa desde CLAUDE.md). Los requisitos, en [REQUISITOS.md](REQUISITOS.md).
 
-## Acuerdo de trabajo
-Leer esta guía al empezar. Al terminar cada intervención, añadir una entrada con autor, objetivo, archivos modificados, pruebas reales, decisiones del usuario, dudas y siguiente paso. Conservar el historial y revisar entradas concurrentes antes de guardar. No incluir secretos. Si ambos trabajan al mismo tiempo, coordinar archivos separados.
+## Estado actual (cada IA reemplaza esta sección al terminar)
+
+**Actualizado:** entrada 020 · Claude · 2026-12-26
+
+**Funciona y está probado** (`Herramientas\probar-todo.ps1` da TODO OK en 18 verificaciones):
+- Registro local SQLite (4 pruebas) y registro central de laboratorio en Node + PostgreSQL embebido (`npm test`).
+- Motor C++ (`Motor/`) con API C `kr_*`:
+  - Encuadre del protocolo.
+  - Captura GDI.
+  - Cliente TLS 1.3 con clave fijada (Mbed TLS 4.1.2 LTS, con entropía propia compatible con Vista).
+  - Video VP8 (libvpx 1.17.0).
+  - Mensajes de sesión (nanopb 0.4.9.3).
+- Compila y pasa las pruebas en cuatro presets:
+  - `vista-x64` y `vista-x86`: toolset v141_xp, subsistema 6.00. Es el producto.
+  - `win7-x64` y `win7-x86`: toolset v143. Son de pruebas.
+- Los binarios se verifican compatibles con Vista o 7 con `Herramientas\verificar-windows.ps1`.
+
+**No existe todavía:**
+- Aplicación Win32 (interfaz).
+- Panel web Django y API de alta automática.
+- Sockets y relay.
+- Aplicación Android.
+- Instalador.
+
+**Sin probar:**
+- Ejecución en Vista y 7 reales.
+- Rendimiento en equipos antiguos.
+
+**Decisiones vigentes (entrada 020):**
+- Interfaz Windows Win32 nativa en C++ con GDI+.
+- Panel y API en Django + PostgreSQL en kairosremote.grupokairosarg.com.
+- Toolset v141_xp para Vista.
+- Detalle en DECISION-TECNOLOGIA.md.
+
+**Próximo paso:** etapa 01/02 del panel.
+1. Crear `Panel/` con Django + PostgreSQL de laboratorio, `Panel/requirements.txt` y sus pruebas.
+2. Pasar a Django la lógica del registro central (alta idempotente, ID atómico, colisiones, bajas sin reutilización).
+3. Agregar `POST /api/v1/enroll` (alta automática) y `POST /api/v1/heartbeat` (presencia e inventario).
+4. Armar la vista Equipos con contadores, búsqueda y filtros (REQUISITOS.md §5).
+Después: sockets y relay de pruebas, y la aplicación Win32 que se registre sola y muestre su ID.
+
+**Para retomar:** AGENTS.md → «Cómo retomar el trabajo».
 
 ## Encargo
 Nueva aplicación de asistencia remota. Avanzar por etapas con el usuario. KAIROS SOPORTE es solo referencia. Imagenes contiene los originales. Hay una VPS operativa según el usuario. Mantener las pruebas locales separadas de producción.
@@ -121,3 +161,51 @@ Pruebas reales en x64 y x86: ctest con 4 de 4 suites (núcleo, TLS, video y mens
 - verificar-win7.ps1 correcto; las funciones de hilos de libvpx existen desde XP.
 Límites: sin sockets, relay ni máquina de estados de sesión. Los tiempos son de un Windows 10 moderno, no de un Windows 7. No hay fuzzing con libFuzzer, solo entradas aleatorias. No se ejecutó en un Windows 7 real.
 Próximo paso: hito 1. Transporte TCP en el núcleo, relay y señalización de pruebas en Node con TLS 1.3 y clave fijada, y una herramienta de consola que envíe la pantalla de un equipo y la muestre en otro tras SESSION_ACCEPT.
+
+## 020 · Claude · Guía común, Windows Vista, panel web y entorno reproducible
+Pedido del usuario:
+- Dejar archivos y guías para que Claude y ChatGPT trabajen en conjunto sin errores y retomen donde quedó la otra.
+- Que la aplicación se conecte a un panel web en kairosremote.grupokairosarg.com con las funciones del panel de referencia (envió 12 capturas) y que el equipo aparezca solo con su ID al instalar.
+- Soportar 32 y 64 bits, Windows Vista, 7, 10 y 11, y Android 7 o superior, con pantalla adaptable.
+- Instalar todas las herramientas y documentarlas para que ChatGPT instale las mismas.
+Decisiones del propietario (preguntadas en esta intervención):
+- Interfaz Windows **Win32 nativa en C++** (GDI+), en lugar de WPF.
+- Panel **Django + PostgreSQL**.
+Hallazgos verificados:
+- La STL de MSVC 14.44 dice textualmente que su mínimo es Windows 7.
+- .NET 4.8 no existe para Vista.
+- Mbed TLS usa `BCRYPT_USE_SYSTEM_PREFERRED_RNG`, que Vista no tiene.
+- Resolución: toolset v141_xp (incluido en Build Tools 2022) y entropía propia.
+Archivos nuevos:
+- AGENTS.md: única fuente de reglas; CLAUDE.md la importa.
+- REQUISITOS.md, HERRAMIENTAS.md.
+- En Herramientas/: preparar-entorno.ps1 (idempotente), verificar-entorno.ps1, probar-todo.ps1, verificar-windows.ps1 (reemplaza a verificar-win7.ps1, con modos vista y win7), requirements-generador.txt y android-paquetes.txt.
+- Motor/src/entropia_windows.c.
+Archivos modificados:
+- Motor/CMakeLists.txt: KAIROS_WINDOWS_MINIMO, presets vista-*, WIN32_LEAN_AND_MEAN, /permissive- solo con v143, libvpx por toolset, entropía con MBEDTLS_PSA_DRIVER_GET_ENTROPY.
+- compilar-libvpx.sh: segundo parámetro de toolset.
+- test_main.cpp: la captura se omite e informa cuando el escritorio está bloqueado.
+- DECISION-TECNOLOGIA.md (sección 020) y este Estado actual.
+Herramientas instaladas en esta intervención:
+- Componentes v141 y v141_xp (MSVC 14.16 y SDK 7.1A).
+- Microsoft OpenJDK 17.0.21.
+- Android cmdline-tools 24.0 en D:\Android\Sdk y platform-tools 37.0.3.
+- Android: plataforma 36, build-tools 36.0.0, NDK r29 y CMake 3.31.6 (ver la siguiente entrada si falló).
+Problemas resueltos (anotados en HERRAMIENTAS.md):
+- Instalador de VS con código 8006 por nodos de MSBuild residuales.
+- v141_xp está en `MSBuild\Microsoft\VC\v150`, no en v170.
+- SDK 7.1A incompatible con /permissive-.
+- C4505 de los encabezados de libvpx con VS 2017.
+- PowerShell 5.1 parte `-v:minimal`.
+- Caché de CMake con la ruta vieja de libvpx.
+- sdkmanager 24.0 redirige al «Android CLI», que envía métricas salvo `--no-metrics`, y `;` en nombres de paquetes pasados a un .bat.
+Pruebas ejecutadas: `Herramientas\probar-todo.ps1` con rc=0, TODO OK en 18 verificaciones:
+- Registro SQLite y registro central.
+- vista-x64, vista-x86, win7-x64 y win7-x86: configurar, compilar, ctest 4 de 4 y compatibilidad.
+- La captura GDI quedó OMITIDA: la PC estaba bloqueada (LogonUI.exe activo), así que ningún proceso puede capturar la pantalla. Con la PC desbloqueada pasó en las entradas 017 a 019.
+- Se confirmó que kairos_core.dll importa BCryptOpenAlgorithmProvider (entropía apta para Vista).
+Límites:
+- No se ejecutó en Vista ni en 7 reales.
+- La entropía propia está probada en Windows 10 vía TLS, no en Vista.
+- Asistir equipos con la sesión bloqueada o con UAC requerirá que el servicio de Windows capture el escritorio seguro (Winlogon).
+Próximo paso: el indicado en Estado actual (panel Django y alta automática).

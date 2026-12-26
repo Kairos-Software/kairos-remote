@@ -1,0 +1,5 @@
+# Python 3.13 para el generador de nanopb (Motor/proto). Versiones con más de dos semanas de
+# publicación al 2026-12-26. Lo instala Herramientas/preparar-entorno.ps1.
+protobuf==7.37.0
+grpcio-tools==1.86.0
+grpcio==1.86.0

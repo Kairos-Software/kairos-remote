@@ -1,0 +1,54 @@
+# Kairos Remote - compila y prueba todo lo que existe hoy, igual para Claude y ChatGPT/Codex.
+# Ejecutar antes de empezar a trabajar y antes de cerrar cada intervencion:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File Herramientas\probar-todo.ps1
+# Sale con codigo 1 ante cualquier falla. Copiar el resumen final en CONTINUIDAD.md.
+param(
+  # vista-*: producto (v141_xp). win7-*: pruebas con v143.
+  [string[]]$Presets = @('vista-x64', 'vista-x86', 'win7-x64', 'win7-x86')
+)
+$ErrorActionPreference = 'Stop'
+$raiz = Split-Path -Parent $PSScriptRoot
+$cmakeBin = 'D:\BuildTools\VS2022\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin'
+$bash = 'C:\Program Files\Git\bin\bash.exe'
+$resumen = @()
+$env:MSBUILDDISABLENODEREUSE = '1'   # sin nodos residuales que bloqueen al instalador de VS
+
+function Ejecutar([string]$titulo, [scriptblock]$bloque) {
+  Write-Host ''
+  Write-Host "== $titulo" -ForegroundColor Cyan
+  & $bloque
+  if ($LASTEXITCODE -ne 0) { $script:resumen += "FALLA  $titulo"; throw "Fallo: $titulo" }
+  $script:resumen += "OK     $titulo"
+}
+
+try {
+  # Registro local SQLite (Python) y registro central de laboratorio (Node + PostgreSQL embebido).
+  Ejecutar 'Registro SQLite (python -B Registro/test_registry.py)' { Push-Location $raiz; python -B Registro\test_registry.py; Pop-Location }
+  if (Test-Path (Join-Path $raiz 'Registro\Central\node_modules')) {
+    Ejecutar 'Registro central (npm test)' { Push-Location (Join-Path $raiz 'Registro\Central'); npm.cmd test; Pop-Location }
+  }
+
+  # Motor C++: libvpx precompilada por arquitectura, luego CMake + ctest + verificacion de Windows.
+  foreach ($preset in $Presets) {
+    $arq = if ($preset -like '*x86') { 'x86' } else { 'x64' }
+    $toolset = if ($preset -like 'vista-*') { 'v141_xp' } else { 'v143' }
+    $Minimo = if ($preset -like 'vista-*') { 'vista' } else { 'win7' }
+    if (-not (Test-Path (Join-Path $raiz "Motor\build\deps\libvpx\$toolset-$arq\lib\vpx.lib"))) {
+      Ejecutar "libvpx $toolset $arq (compilar-libvpx.sh)" { Push-Location $raiz; & $bash Herramientas/compilar-libvpx.sh $arq $toolset; Pop-Location }
+    }
+    Push-Location (Join-Path $raiz 'Motor')
+    try {
+      Ejecutar "Motor $preset configurar" { & (Join-Path $cmakeBin 'cmake.exe') --preset $preset | Out-Host }
+      Ejecutar "Motor $preset compilar" { & (Join-Path $cmakeBin 'cmake.exe') --build --preset $preset -- -m '-v:minimal' | Out-Host }
+      Ejecutar "Motor $preset pruebas" { & (Join-Path $cmakeBin 'ctest.exe') --preset $preset | Out-Host }
+      $bin = "build\$preset\Release"
+      $archivos = (Get-ChildItem $bin -Include *.dll, *.exe -Recurse | ForEach-Object { $_.FullName }) -join ','
+      Ejecutar "Motor $preset compatible con $Minimo" { & (Join-Path $PSScriptRoot 'verificar-windows.ps1') -Archivos $archivos -Minimo $Minimo }
+    } finally { Pop-Location }
+  }
+} finally {
+  Write-Host ''
+  Write-Host '==== Resumen ===='
+  $resumen | ForEach-Object { Write-Host $_ }
+}
+Write-Host 'TODO OK' -ForegroundColor Green

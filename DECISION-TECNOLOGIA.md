@@ -1,5 +1,27 @@
 # Kairos Remote · Decisión de tecnología
 
+## Vigente desde la entrada 020 (2026-12-26): Windows Vista y panel web
+
+El propietario agregó **Windows Vista** al mínimo obligatorio, junto con 7, 10 y 11 en 32 y 64 bits y Android 7 o superior. También pidió un panel web propio en kairosremote.grupokairosarg.com con alta automática de dispositivos (ver REQUISITOS.md). Comprobado en esta PC, Vista obliga a tres cambios:
+
+| Pieza aprobada en 015/016 | Problema con Vista (verificado) | Decisión 020 |
+|---|---|---|
+| MSVC v143 (VS 2022) | `yvals_core.h` de MSVC 14.44 dice: "The earliest Windows supported by this implementation is Windows 7" | El instalador y la app de Windows se compilan con el **toolset v141_xp** (VS 2017), que soporta XP y Vista oficialmente y está incluido en las Build Tools 2022. La biblioteca de Mbed TLS ya se prueba con el compilador de VS 2017. v143 queda para pruebas y herramientas internas. El mínimo pasa a `_WIN32_WINNT=0x0600` y subsistema 6.00 |
+| Interfaz WPF sobre .NET Framework 4.8 | .NET 4.8 no se instala en Vista; la última versión para Vista es la 4.6, sin soporte desde 2022 | **Interfaz Win32 nativa en C++** (aprobada por el propietario): un solo `.exe` por arquitectura, dibujado con GDI+ (disponible en Vista), consciente del DPI, maximizado y adaptable. No requiere instalar .NET |
+| Mbed TLS: `BCryptGenRandom(NULL, ..., BCRYPT_USE_SYSTEM_PREFERRED_RNG)` | Esa bandera no existe en Vista, así que el TLS fallaría al generar números aleatorios | Aportar una fuente de entropía propia: `BCryptOpenAlgorithmProvider(BCRYPT_RNG_ALGORITHM)` más `BCryptGenRandom` con ese manejador, que funciona en Vista, mediante la configuración de entropía de TF-PSA-Crypto. Se probará en Vista |
+
+Servidor (aprobado por el propietario): **panel web y API de dispositivos en Django + PostgreSQL**, porque la VPS ya ejecuta Django con Gunicorn y Nginx. El registro central de laboratorio en Node se porta a Django con las mismas pruebas (idempotencia, unicidad atómica, colisiones, bajas sin reutilización). El relay de sesiones se decidirá al medir; en el servidor no rige la restricción de Vista.
+
+Alta automática (diseño):
+1. La aplicación genera su identidad en el primer arranque y llama a `POST /api/v1/enroll`.
+2. El servicio crea la instalación y reserva el ID de forma atómica.
+3. El panel la muestra como "Sin asignar".
+Inscribirse no da acceso a nada. El servicio limita la frecuencia de altas por IP para que no puedan llenar el panel con altas falsas.
+
+Las secciones siguientes son el análisis de 015 y se mantienen como historial. Donde digan WPF o .NET 4.8, rige lo anterior.
+
+---
+
 **Entrada 015 · 2026-12-26 · Claude**
 
 - **Requisito fijado por el propietario:** Windows 7 SP1 o superior y Android 7 (API 24) o superior. Ambos son obligatorios.

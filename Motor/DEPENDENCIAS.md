@@ -12,7 +12,7 @@ Todos los archivos se descargaron el 2026-12-26.
 
 ## Uso en Windows 7
 
-Mbed TLS se compila con `_WIN32_WINNT=0x0601` y CRT estático. Del sistema solo importa `BCryptGenRandom` (bcrypt.dll) e `inet_pton` (WS2_32.dll), ambas disponibles desde Windows Vista. Lo comprueba `Herramientas/verificar-win7.ps1`.
+Mbed TLS se compila con el mínimo del preset (`0x0600` Vista o `0x0601` Windows 7) y CRT estático. Su fuente de entropía incluida usa `BCRYPT_USE_SYSTEM_PREFERRED_RNG`, que Vista no tiene. Por eso se activa `MBEDTLS_PSA_DRIVER_GET_ENTROPY` con la implementación propia `src/entropia_windows.c`, que usa `BCryptOpenAlgorithmProvider` y `BCryptGenRandom`. Del sistema importa además `inet_pton` (WS2_32.dll). Todas estas funciones existen desde Vista. Lo comprueba `Herramientas/verificar-windows.ps1`.
 
 ## Herramientas de compilación (no se distribuyen)
 

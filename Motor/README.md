@@ -20,8 +20,15 @@ Dependencias, hashes y licencias en [DEPENDENCIAS.md](DEPENDENCIAS.md). Todavía
 
 Requiere `..\Herramientas\instalar-buildtools.ps1`, `..\Herramientas\instalar-nasm-make.ps1`, el entorno de Python de DEPENDENCIAS.md y compilar libvpx una vez por arquitectura (`bash Herramientas/compilar-libvpx.sh x64` y `x86` desde la raíz). En esta PC, CMake 3.31 viene con las Build Tools en `D:\BuildTools\VS2022\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin` (agregarlo al PATH o abrir "Developer PowerShell for VS 2022"):
 
-    cmake --preset win7-x64 ; cmake --build --preset win7-x64 ; ctest --preset win7-x64
-    cmake --preset win7-x86 ; cmake --build --preset win7-x86 ; ctest --preset win7-x86
-    ..\Herramientas\verificar-win7.ps1 build\win7-x64\Release\kairos_core.dll, build\win7-x86\Release\kairos_core.dll
+Lo más simple es `..\Herramientas\probar-todo.ps1`, que hace todo. A mano:
 
-Reglas: MSVC v143 únicamente (CMake detiene la compilación con VS 2026), CRT estático, `_WIN32_WINNT=0x0601`, subsistema 6.01 y advertencias como errores. La prueba definitiva es ejecutar `kairos_tests.exe` en una VM con Windows 7 SP1.
+    cmake --preset vista-x64 ; cmake --build --preset vista-x64 ; ctest --preset vista-x64
+    (igual con vista-x86, win7-x64 y win7-x86)
+    ..\Herramientas\verificar-windows.ps1 -Minimo vista -Archivos build\vista-x64\Release\kairos_core.dll
+
+| Preset | Toolset | Mínimo | Uso |
+|---|---|---|---|
+| vista-x64, vista-x86 | v141_xp (VS 2017) | Vista SP2 (`_WIN32_WINNT=0x0600`, subsistema 6.00) | Producto |
+| win7-x64, win7-x86 | v143 (VS 2022) | Windows 7 SP1 (0x0601, 6.01) | Pruebas con compilador moderno y `/permissive-` |
+
+Reglas: CRT estático, advertencias como errores, VS 2026 no se usa (CMake lo rechaza) y Vista exige v141_xp (CMake lo exige). La prueba definitiva es ejecutar los `.exe` de prueba en máquinas virtuales con Vista SP2 y 7 SP1.

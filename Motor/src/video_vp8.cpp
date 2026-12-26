@@ -3,6 +3,11 @@
 // optimizará cuando se mida en equipos con Windows 7.
 #include "kairos/kairos.h"
 
+#ifdef _MSC_VER
+// vp8cx.h y vp8dx.h declaran funciones estáticas de control que no usamos. VS 2017 (v141_xp)
+// no tiene /external: para silenciar encabezados de terceros, y C4505 se informa al final.
+#pragma warning(disable : 4505)
+#endif
 #include <vpx/vp8cx.h>
 #include <vpx/vp8dx.h>
 #include <vpx/vpx_decoder.h>

@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 # Kairos Remote - compila libvpx 1.17.0 (solo VP8, tiempo real) como biblioteca estática
 # para Windows 7 SP1+ con MSVC v143 y CRT estático. Ejecutar desde Git Bash:
-#   bash Herramientas/compilar-libvpx.sh x64     (o x86)
+#   bash Herramientas/compilar-libvpx.sh x64 [v143|v141_xp]     (o x86)
+# v141_xp genera binarios para Windows Vista; v143, para Windows 7 en adelante.
 # Requiere: VS 2022 Build Tools, NASM y make (Herramientas/instalar-nasm-make.ps1).
-# Resultado: Motor/build/deps/libvpx/<arq>/{include/vpx,lib/vpx.lib}
+# Resultado: Motor/build/deps/libvpx/<toolset>-<arq>/{include/vpx,lib/vpx.lib}
 set -euo pipefail
 
 ARQ="${1:-x64}"
+TOOLSET="${2:-v143}"
+case "$TOOLSET" in
+  v143) WINNT=0x0601 ;;
+  v141_xp) WINNT=0x0600 ;;
+  *) echo "Toolset no valido: $TOOLSET (usar v143 o v141_xp)"; exit 2 ;;
+esac
 VERSION=1.17.0
 URL="https://github.com/webmproject/libvpx/archive/refs/tags/v${VERSION}.tar.gz"
 SHA256=1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a
@@ -23,8 +30,8 @@ RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
 DEPS="$(cygpath -m "$LOCALAPPDATA")/KairosRemote/obra"
 case "$DEPS" in *" "*) echo "La carpeta de trabajo no puede tener espacios: $DEPS"; exit 1 ;; esac
 FUENTE="$DEPS/libvpx-$VERSION"
-OBRA="$DEPS/libvpx-obra-$ARQ"
-DESTINO="$RAIZ/Motor/build/deps/libvpx/$ARQ"
+OBRA="$DEPS/libvpx-obra-$TOOLSET-$ARQ"
+DESTINO="$RAIZ/Motor/build/deps/libvpx/$TOOLSET-$ARQ"
 
 VS="/d/BuildTools/VS2022"
 export PATH="/c/Program Files/NASM:$LOCALAPPDATA/Microsoft/WinGet/Links:$VS/MSBuild/Current/Bin/amd64:$PATH"
@@ -54,8 +61,8 @@ done
 grep -q '\.asm"' vpx.vcxproj || { echo "vpx.vcxproj sin fuentes de ensamblador"; exit 1; }
 
 # Mínimo Windows 7 también dentro de libvpx (cl.exe lee la variable CL).
-export CL="-D_WIN32_WINNT=0x0601 -DWINVER=0x0601"
-MSBuild.exe vpx.vcxproj -m -nologo -v:minimal -p:Configuration=Release -p:Platform="$PLATFORM" -p:PlatformToolset=v143
+export CL="-D_WIN32_WINNT=$WINNT -DWINVER=$WINNT"
+MSBuild.exe vpx.vcxproj -m -nologo -v:minimal -p:Configuration=Release -p:Platform="$PLATFORM" -p:PlatformToolset="$TOOLSET"
 
 LIB="$OBRA/$PLATFORM/Release/vpxmt.lib"
 [ "$PLATFORM" = Win32 ] && LIB="$OBRA/Win32/Release/vpxmt.lib"
@@ -65,4 +72,4 @@ rm -rf "$DESTINO" && mkdir -p "$DESTINO/include/vpx" "$DESTINO/lib"
 cp "$FUENTE"/vpx/*.h "$DESTINO/include/vpx/"
 cp "$LIB" "$DESTINO/lib/vpx.lib"
 cp "$FUENTE/LICENSE" "$FUENTE/PATENTS" "$DESTINO/"
-echo "libvpx $VERSION ($ARQ) instalada en $DESTINO"
+echo "libvpx $VERSION ($TOOLSET $ARQ) instalada en $DESTINO"
