@@ -190,7 +190,7 @@ Herramientas instaladas en esta intervención:
 - Componentes v141 y v141_xp (MSVC 14.16 y SDK 7.1A).
 - Microsoft OpenJDK 17.0.21.
 - Android cmdline-tools 24.0 en D:\Android\Sdk y platform-tools 37.0.3.
-- Android: plataforma 36, build-tools 36.0.0, NDK r29 y CMake 3.31.6 (ver la siguiente entrada si falló).
+- Android, con el Android CLI y `--no-metrics`: plataforma 36, build-tools 36.0.0, NDK r29 (29.0.14206865) y CMake 3.31.6. `verificar-entorno.ps1`: «Entorno completo», 13 de 13.
 Problemas resueltos (anotados en HERRAMIENTAS.md):
 - Instalador de VS con código 8006 por nodos de MSBuild residuales.
 - v141_xp está en `MSBuild\Microsoft\VC\v150`, no en v170.
