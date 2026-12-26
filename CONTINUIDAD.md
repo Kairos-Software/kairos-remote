@@ -73,3 +73,12 @@ Archivos nuevos:
 - Motor/: API C (include/kairos/kairos.h), encuadre del protocolo (src/frame.cpp y PROTOCOLO.md), captura GDI (src/capture_gdi.cpp), pruebas, CMakeLists.txt y CMakePresets.json (win7-x64 y win7-x86).
 Pruebas: el código del motor todavía NO está compilado ni probado. La instalación de Build Tools quedó iniciada y espera que el usuario acepte la licencia en la terminal. En la PC solo había una carpeta vacía de Visual Studio 18.
 Próximo paso: terminada la instalación, compilar y probar los presets win7-x64 y win7-x86, ejecutar verificar-win7.ps1, registrar los resultados y luego integrar Mbed TLS, libvpx y nanopb con versiones fijadas y licencias registradas.
+
+## 017 · Claude · Motor compilado y verificado para Windows 7
+El usuario aceptó la licencia e instaló Visual Studio 2022 Build Tools 17.14 (MSVC 14.44.35207, CMake 3.31.6) en D:\BuildTools\VS2022. winget devolvió código 0.
+Pruebas reales en esta PC (Windows 10 LTSC 2021):
+- Presets win7-x64 y win7-x86: compilación con /W4 /WX sin advertencias. ctest 100 % en ambos. Captura GDI real de 1366x768 en x64 y x86.
+- verificar-win7.ps1 sobre kairos_core.dll y kairos_tests.exe en x64 y x86: subsistema 6.01, dependencias solo de KERNEL32, USER32 y GDI32 (sin redistribuible ni UCRT) y ninguna función de Windows 8+ entre 74 y 82 importaciones por archivo.
+Corregido verificar-win7.ps1: separa la lista por comas al llamarse con -File y además revisa las funciones importadas.
+Límites: no se ejecutó en un Windows 7 real. La lista de funciones de Windows 8+ cubre casos habituales, no todas. Todavía no hay red, TLS, VP8 ni sesión.
+Próximo paso: ejecutar Motor\build\win7-x86\Release\kairos_tests.exe (junto a su DLL) en una VM con Windows 7 SP1. Después, integrar Mbed TLS, libvpx y nanopb con versiones y hashes fijados y licencias registradas, y avanzar al hito 1 (solo ver, de Windows 7 a Windows 10 vía relay de pruebas).

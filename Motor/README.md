@@ -12,7 +12,7 @@ Todavía no incluye TLS, VP8, red ni sesión. Se agregan en el hito 1 de DECISIO
 
 ## Compilar y probar (Windows, VS 2022 Build Tools)
 
-Requiere el instalador `..\Herramientas\instalar-buildtools.ps1`. Desde una "Developer PowerShell for VS 2022", o con el CMake incluido en las Build Tools:
+Requiere el instalador `..\Herramientas\instalar-buildtools.ps1`. En esta PC, CMake 3.31 viene con las Build Tools en `D:\BuildTools\VS2022\Common7\IDE\CommonExtensions\Microsoft\CMake\CMakein` (agregarlo al PATH o abrir "Developer PowerShell for VS 2022"):
 
     cmake --preset win7-x64 ; cmake --build --preset win7-x64 ; ctest --preset win7-x64
     cmake --preset win7-x86 ; cmake --build --preset win7-x86 ; ctest --preset win7-x86
