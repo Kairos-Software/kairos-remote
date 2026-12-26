@@ -1,0 +1,55 @@
+/* Use the application viewport, excluding the native window frame and taskbar. */
+@media(min-width:791px){
+ body{--bar:clamp(54px,9vh,90px);--gap:clamp(8px,calc(4vh - 16px),28px)}
+ header{height:var(--bar)}
+ header img{width:clamp(160px,25vh,225px)}
+ .layout{min-height:calc(100dvh - var(--bar));grid-template-columns:clamp(184px,15vw,270px) minmax(0,1fr)}
+ aside{height:calc(100dvh - var(--bar));max-height:none;padding-block:var(--gap)}
+ main{max-width:none;margin:0;padding:var(--gap) clamp(18px,2.6vw,60px);align-self:stretch;display:flex;flex-direction:column}
+ .cards{margin:var(--gap) 0;flex:1;grid-template-columns:repeat(2,minmax(0,1fr))}
+ article{display:flex;flex-direction:column;justify-content:center;padding:clamp(12px,calc(5vh - 19px),42px) clamp(16px,2vw,42px)}
+ article p{margin:clamp(6px,calc(4vh - 18px),26px) 0;min-height:0}
+ article .renew{align-self:flex-start}
+ .prefs label{flex:1;min-height:0;padding:clamp(6px,calc(3vh - 12px),20px) 0}
+ .prefs h2{margin-bottom:6px}
+ .sample{margin-top:0}
+ .actions,footer{margin-top:var(--gap)}
+ .device{padding-block:clamp(6px,calc(3vh - 13px),18px)}
+ main>h1,main>.head,.device,footer,main>.row{flex-shrink:0}
+}
+@media(min-width:791px) and (max-width:1000px){.layout{grid-template-columns:80px minmax(0,1fr)}}
+@media(min-width:791px) and (max-height:740px){
+ h1{font-size:24px}h2{font-size:20px}b{width:40px;height:40px}
+ .device{margin-top:6px}.sample{margin-top:0}
+ strong{font-size:clamp(27px,3vw,36px)}
+ .primary{margin-top:10px;height:42px}form input{height:46px}
+ .renew{margin:0}.link{padding-block:6px}
+}
+@media(min-width:791px) and (max-height:640px){
+ article p{font-size:14px;line-height:1.35}
+ .device button,.renew{padding-block:4px}
+ .device{padding-block:4px}
+ .prefs small{line-height:1.25}
+ h1{font-size:22px}
+ footer{font-size:12px}
+}
+@media(min-width:1500px) and (min-height:900px){
+ body{font-size:17px}small,.link,footer{font-size:15px}
+ h2{font-size:26px}.cards{gap:32px}
+ .primary,form input{height:58px;font-size:18px}
+}
+.hub{grid-template-columns:clamp(205px,21vw,300px) minmax(0,1fr);margin-bottom:0}
+.hub nav{display:grid;grid-template-rows:repeat(10,1fr);padding:8px;border-radius:18px;border:1px solid var(--l);background:#0b1b30}
+.hub nav button{justify-content:start;color:var(--m);font-size:14px;padding:clamp(4px,calc(2vh - 8px),14px) 12px}
+.hub nav button[aria-pressed=true]{color:var(--a);background:#123953}
+.hub article{justify-content:start}
+.hub label{flex:1;min-height:0;padding:8px 0}
+.hub select{max-width:50%}
+.testbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:14px;border-top:1px solid var(--l)}
+.testbar button{margin:0;width:auto;padding-inline:18px;font-size:14px}
+.brandInfo{margin:auto;text-align:center;padding:20px}.brandInfo img{width:min(100%,300px)}
+.screen{overflow:auto}.screen div{display:grid;place-items:center;background:linear-gradient(135deg,#124166,#030b20)}.screen img{width:75%}
+dialog{overflow:auto}dialog strong{font-size:28px}
+@media(max-width:790px){.hub nav{grid-template-columns:repeat(2,1fr);grid-template-rows:auto;margin-bottom:12px}.hub nav button{padding:9px 5px;font-size:13px;gap:6px}.hub nav i{width:16px}.hub article{display:flex;flex-direction:column}.hub select{max-width:45%}.testbar button{width:100%}}
+@media(max-width:365px){.hub nav i{display:none}.hub nav button{font-size:12px}.hub label{flex-wrap:wrap}.hub select{max-width:100%}}
+@media(min-width:791px) and (max-height:650px){.hub nav button{padding-block:3px}.hub label{padding:3px 0}.hub small{font-size:12px}.testbar{padding-top:6px}}

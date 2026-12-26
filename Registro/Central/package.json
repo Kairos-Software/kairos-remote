@@ -1,0 +1,1 @@
+{"name":"kairos-registro","private":true,"type":"module","scripts":{"test":"node test.mjs"},"dependencies":{"pg":"8.23.1"}}

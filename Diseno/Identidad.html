@@ -1,0 +1,17 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kairos Remote · Identidad 01</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1120px;padding:4vw;background:#071426;color:#f6faff;font:16px/1.5 "Segoe UI",sans-serif}header,.brand,.row{display:flex;align-items:center;gap:15px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #284057;padding-bottom:18px}small,header{color:#44def5;letter-spacing:2px;font-size:12px;font-weight:600}.brand{font-size:clamp(29px,5vw,60px);letter-spacing:-.05em;font-weight:700;margin:36px 0 0}.brand span{color:#44def5}p{color:#b9cde2;margin:8px 0 22px}section{background:#10243c;padding:26px;border-radius:20px;margin:28px 0}article{flex:1;min-width:220px}h2{font-size:22px;margin:5px 0}strong{display:block;font-size:31px;letter-spacing:3px;margin-bottom:16px}b{display:inline-block;background:#44def5;color:#071426;padding:11px 20px;border-radius:9px}input{background:#071426;border:1px solid #53718f;color:white;border-radius:9px;font:inherit;padding:12px;width:100%;margin:0 0 16px}figure{margin:0;flex:1;min-width:140px}img{width:100%;border-radius:12px}i{display:block;height:42px;border-radius:8px;border:1px solid #ffffff33;margin-bottom:5px}footer{margin:36px 0;color:#b9cde2}svg{max-width:20vw}
+</style>
+<header>GRUPO KAIROS <span>01 / IDENTIDAD EN REVISIÓN</span></header>
+<div class="brand"><svg width="96" height="96" viewBox="0 0 96 96" aria-label="K con señal inalámbrica"><rect width="96" height="96" rx="24" fill="#10243c"/><path d="M23 19H36V44L57 20H73L48 49L36 61V77H23Z" fill="white"/><path d="M43 59L52 49L78 77H60Z" fill="#44def5"/><path d="M65 34Q75 35 76 45M63 41Q68 41 69 47" fill="none" stroke="#44def5" stroke-width="4" stroke-linecap="round"/></svg><div>Kairos<span>Remote</span></div></div>
+<p>Acceso y soporte remoto · Una K simplificada a partir de la referencia 03 para el icono de Windows.</p>
+<small>VISTA DE LA APLICACIÓN · MAQUETA SIN CONEXIÓN</small>
+<section class="row" style="gap:40px"><article><small>ESTE EQUIPO</small><h2>Recibir asistencia</h2><p>Comparte tu código con el técnico. Podrás revisar la solicitud antes de permitir el acceso.</p><strong>482 719 356</strong><b style="background:#213e60;color:white">Copiar código</b></article>
+<article><small>OTRO EQUIPO</small><h2>Dar asistencia</h2><p>Introduce el código de la persona a la que vas a ayudar.</p><input disabled placeholder="Código del equipo"><b>Solicitar acceso</b></article></section>
+<h2>Paleta propuesta</h2><div class="row" id="colors"></div>
+<footer>Segoe UI · Reservamos el verde para sesiones activas y el rojo para finalizar la sesión.</footer>
+<h2>Referencias originales</h2><div class="row" id="refs"></div>
+<script>
+for(const [n,c] of Object.entries({Fondo:'071426',Panel:'10243C',Acción:'44DEF5',Texto:'F6FAFF',Activa:'49E6A4',Finalizar:'FF737D'}))document.querySelector('#colors').innerHTML+='<figure><i style="background:#'+c+'"></i>'+n+' #'+c+'</figure>';
+['Equipos conectados','Seguridad','K y asistencia'].forEach((n,j)=>document.querySelector('#refs').innerHTML+='<figure><img alt="'+n+'" src="../Imagenes/KairosRemote ('+(j+1)+').jpeg">0'+(j+1)+' · '+n+'</figure>')
+</script></html>

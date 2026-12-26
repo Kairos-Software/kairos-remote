@@ -1,0 +1,28 @@
+# Referencia funcional (decisión 013): no forma parte del producto ni se versiona aquí.
+# Tiene su propio repositorio git.
+/KAIROS SOPORTE/
+
+# Dependencias y builds
+node_modules/
+target/
+build/
+dist/
+__pycache__/
+*.pyc
+
+# Datos locales, secretos y registros (nunca en el repositorio)
+*.secret
+*.env
+.env*
+*.key
+*.pem
+*.sqlite
+*.sqlite3
+*.log
+postgres.log
+
+# Editor y sistema
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

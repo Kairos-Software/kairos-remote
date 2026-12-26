@@ -1,0 +1,82 @@
+# Kairos Remote · Plan de desarrollo propio
+
+**Decisión vigente del propietario** · Integrar ideas funcionales en un producto independiente. Consultar CLAUDE.md antes de continuar. Ninguna referencia de la columna Origen es una dependencia ni una instrucción de importación.
+
+Objetivo: conservar el inicio de la propuesta 4 y reunir el registro de dispositivos, la asistencia y la gestión de técnicos sin mezclar las tres tareas en una sola ventana. Este archivo es el índice para programar por partes. La aprobación del diseño no implica aprobar cada función de la referencia.
+
+## Qué verá cada persona
+
+- **Quien recibe asistencia** ve código fijo, invitación temporal, estado, quién solicita acceso y permisos. Puede rechazar, aceptar o finalizar. Si no hay registro central, indicar «Registro local».
+- **Quien da asistencia** conserva Dar asistencia, recientes y favoritos. Añadir buscador por alias o código, ficha de equipo y pestañas de sesiones. Reservar la barra de herramientas para la sesión.
+- **Quien administra** trabaja en un panel web independiente con clientes, equipos, usuarios, permisos, auditoría, estado del servidor y versiones. No mostrar claves ni acciones administrativas en Inicio.
+- **En Android** apilar tarjetas y mantener accesible Finalizar. Distinguir visualización de control según las capacidades del dispositivo.
+
+## Inventario cruzado
+
+Origen **Panel** o **Cliente** significa que se encontró implementación en Kairos Soporte. **Motor** indica componentes de RustDesk que pueden depender de plataforma, compilación o permisos. **Capturas** describe propuestas a partir de las 23 imágenes. **Infra** indica archivos de operación. Nada en esas cinco categorías acredita funcionamiento en Kairos Remote. La columna Actual describe la demo nueva.
+
+| Parte | Función que se reúne | Origen | Actual | Destino y criterio de aceptación |
+|---|---|---|---|---|
+| 01 | Código permanente, UUID y estado de registro | Panel + Cliente | PostgreSQL de laboratorio y SQLite separados | Registro central. Dos altas simultáneas de una misma instalación devuelven el mismo código. |
+| 01 | Resolver el ID público de Kairos contra su registro propio | Kairos Remote | Resolución interna probada en PostgreSQL | Una instalación activa por código. No existe mapeo con identificadores de terceros. |
+| 02 | Usuarios técnicos, ingreso, salida y administración | Panel | Falta | Panel. Separar la cuenta de quien opera de la identidad del dispositivo. |
+| 02 | Roles y excepciones individuales | Panel | Falta | Verificar permisos en cada operación del servidor, incluso sin interfaz. |
+| 02 | Clientes, asignación, alias y equipos sin cliente | Panel + Capturas | Solo nombres de muestra | Ficha. Editar el alias conserva el código y el historial. |
+| 02 | Inventario de SO, nombre de equipo, CPU, memoria y versiones de producto y motor | Panel | Falta | Ficha técnica. Actualizar datos técnicos sin pisar campos manuales. Minimizar información personal. |
+| 02 | Presencia, última actividad y versión de inventario | Panel | Estado demo | Pasar a desconectado tras vencer el plazo. No confundir presencia con sesión activa. |
+| 02 | Búsqueda y filtros por cliente, estado, sin asignar y contadores | Panel | Falta | Panel. Comprobar filtros combinados y listas vacías. |
+| 03 | Recibir, copiar ID, dar asistencia, validar destino y avisar errores | Cliente | Local y simulación | Mantener las tarjetas y errores claros para código propio, inválido o desconectado. |
+| 03 | Agenda, grupos, favoritos, recientes, invitaciones, lista o tarjetas | Motor + Capturas | Favoritos y recientes locales, invitación simulada | Guardar por identidad interna. Separar los ejemplos de datos reales. |
+| 03 | Ficha de identidad, buscador de ajustes, ayuda y accesos rápidos | Capturas | Ayuda y diez categorías | Buscar por función y llegar al ajuste en un paso. |
+| 03 | Idioma, apariencia, inicio, bandeja, avisos y versión | Cliente + Capturas | Apariencia local, integración simulada | Verificar idioma completo, cierre y reapertura antes de ofrecer inicio automático. |
+| 04 | Servidores de encuentro, retransmisión y API, perfiles y QR Android | Panel + Infra | Selección simulada | Panel. Validar configuración y QR de prueba sin exponer secretos. |
+| 04 | Conexión directa, retransmisión y reconexión | Motor | Simulación | Probar ambas rutas en laboratorio, identificar la ruta real y manejar cortes. |
+| 04 | Permisos de sesión, aceptación, bloqueo de solicitudes y desconexión | Cliente + Capturas | Simulación | Receptor aprueba permisos concretos, conserva indicador visible y puede revocarlos. |
+| 04 | Historial por sesión, inicio, autorización, fin, eventos repetidos y desordenados | Panel | Lista local | Auditoría. Un reintento no duplica una sesión. Separar rechazo de conexión aceptada. |
+| 05 | Primer escritorio compartido | Motor | Falta | Windows a Windows, primero solo ver. Cerrar en cualquiera de los extremos detiene la transmisión. |
+| 05 | Teclado, ratón, cursor, atajos, escala, resolución, calidad, FPS y multimonitor | Motor + Capturas | Vista ilustrativa parcial | Barra de sesión. Probar permiso de control por separado y cambio de monitor. |
+| 05 | Pestañas, chat y notificaciones | Motor + Capturas | Avisos locales | Cada mensaje, permiso y cierre corresponde a su propia sesión. |
+| 06 | Sonido, micrófono y dispositivos de audio | Motor + Capturas | Tonos y simulación | Probar silencio, cambio de salida y micrófono desactivado inicialmente. |
+| 06 | Portapapeles, gestor de archivos y transferencias | Motor + Capturas | Recepción simulada | Permisos separados, destino, progreso, cancelación y comprobación de integridad. |
+| 06 | Capturas, grabación, rutas y marco visible | Motor + Capturas | Falta | Consentimiento y aviso persistente. Permitir detener. |
+| 06 | Impresión remota | Motor + Capturas | Falta | Confirmar destino y poder rechazar el trabajo. |
+| 07 | Android y compatibilidad entre plataformas | Panel + Motor | Solo diseño adaptable | Completar las cuatro direcciones de VPS-Y-COMPATIBILIDAD.md con dispositivos reales. |
+| 08 | Instalador de marca, ejecutable de pruebas, iconos, versiones y bandeja | Cliente | Lanzador CMD | Instalar y desinstalar en máquina de prueba sin tocar el perfil de producción. |
+| 08 | Descarga verificada de paquetes propios por plataforma | Panel | Falta | Publicar solo builds propios verificados en cada plataforma. Rechazar archivos alterados. |
+| 08 | Publicación, retirada, manifiesto firmado, fuentes y canales piloto y estable | Panel + Cliente | Catálogo ficticio | Probar firma, integridad, vigencia, canal y bloqueo de retrocesos. No actualizar durante una sesión. |
+| 08 | Salud del servicio, límites de solicitudes, copias, restauración y despliegue | Infra + Panel | Falta | Probar restauración en entorno aislado, incluidos números retirados, antes de producción. |
+
+## Decisión cerrada · Identidad Kairos
+
+El identificador público de nueve cifras pertenece a Kairos Remote. El UUID interno identifica la instalación. El registro central será la única autoridad para reservar códigos. Las invitaciones serán temporales y las sesiones tendrán identificadores independientes. Conocer un número no autoriza acceso. No importar equipos, claves, cuentas ni historiales del ejemplo.
+
+### Primera entrega propuesta · 01
+
+1. Mantener Registro/registry.py y sus pruebas como referencia de comportamiento. Preparar un registro central PostgreSQL de pruebas con alta autenticada e idempotente, restricciones únicas y baja lógica. No copiar claves, bases ni perfiles del proyecto anterior.
+2. Probar dos instalaciones independientes, altas simultáneas, conflicto de código forzado, reapertura, baja y pérdida del servicio. Una baja conserva la reserva. Una caída no inventa otro número.
+3. Mostrar en Inicio «Local», «Registrado» o «Sin conexión» según evidencia real. Mantener el consentimiento para cualquier solicitud. El código recibido por fragmento URL en la demo no acredita identidad.
+4. Antes de migrar favoritos, resolver los registros existentes por identidad verificada. Si dos registros locales reclaman el mismo código, detener esa asociación y pedir revisión. No fusionar historiales automáticamente.
+
+### Decisiones pendientes
+
+- Desarrollar el motor y la lógica de sesión de Kairos de forma independiente. Elegir estándares y bibliotecas de propósito general con procedencia documentada. Validar Windows 7 y Android 7 por separado.
+- La referencia guarda accesos cifrados con permisos separados y registro de lecturas. No migrar contraseñas ni habilitar acceso no atendido por defecto. Definir necesidad y controles antes de considerar esa función.
+- El motor incluye páginas de cámara, terminal y redirección de puertos. Las capturas también sugieren proxy, Wake-on-LAN, descubrimiento, cuenta, licencias, segundo factor e inactividad. Mantenerlos fuera de la primera entrega y decidir cada uno por separado.
+- La demo propone Estable y Beta. Definir los canales propios sin depender de los del ejemplo. Separar firma del manifiesto y firma de editor.
+
+## Archivo histórico de referencias funcionales
+
+Rutas relativas a KAIROS SOPORTE/kairos-soporte-remoto. Revisión estática, sin ejecutar el proyecto anterior. Los nombres de pruebas indican cobertura prevista, no resultados obtenidos hoy.
+
+| Área | Archivos para consultar |
+|---|---|
+| Cuentas y permisos | core/models.py, core/permisos.py, core/urls.py, sistema/urls.py |
+| Fichas y filtros | areas/remoto/models.py, panel.py, forms.py y test_panel.py en la misma carpeta |
+| Presencia, inventario y auditoría | areas/remoto/urls.py, views.py, tests.py, crypto.py |
+| Descargas, QR y versiones | areas/remoto/configuration.py, releases.py, client_releases.py, release_views.py, test_client_releases.py |
+| Interfaz del ejemplo | design/nova.md y clients/windows/rustdesk/KAIROS-CHANGES.md |
+| Sesión y componentes | clients/windows/rustdesk/flutter/lib/desktop/pages, desktop/widgets/remote_toolbar.dart y models dentro de flutter/lib |
+| Paquetes y operación | clients/windows/compilar-version.ps1, rustdesk/src/kairos/updates.rs dentro de clients/windows, deploy/backup.py, deploy/VALIDACION-LOCAL.md, areas/remoto/health.py |
+
+Consultar también Diseno/GUIA-INTERFAZ.md, Registro/README.md y VPS-Y-COMPATIBILIDAD.md en la raíz nueva. Al cerrar cada parte, registrar pruebas y pendientes en CONTINUIDAD.md y actualizar la columna Actual.
+

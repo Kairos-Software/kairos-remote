@@ -1,0 +1,60 @@
+# Kairos Remote · Continuidad entre Claude y ChatGPT
+
+**Vigente desde 013** · ID, registro y motor propios. Las entradas 001–012 se conservan como historial. Queda descartada toda propuesta de adaptar RustDesk o vincular su ID. Leer CLAUDE.md y la última entrada.
+
+## Acuerdo de trabajo
+Leer esta guía al empezar. Al terminar cada intervención, añadir una entrada con autor, objetivo, archivos modificados, pruebas reales, decisiones del usuario, dudas y siguiente paso. Conservar el historial y revisar entradas concurrentes antes de guardar. No incluir secretos. Si ambos trabajan al mismo tiempo, coordinar archivos separados.
+
+## Encargo
+Nueva aplicación de asistencia remota. Avanzar por etapas con el usuario. KAIROS SOPORTE es solo referencia. Imagenes contiene los originales. Hay una VPS operativa según el usuario. Mantener las pruebas locales separadas de producción.
+
+## 001 · ChatGPT / Codex · Exploración e identidad
+- Revisados README.md y clients/windows/rustdesk/KAIROS-CHANGES.md bajo KAIROS SOPORTE/kairos-soporte-remoto. Documentan panel Django/PostgreSQL, cliente Windows RustDesk 1.5.3 con Flutter/Rust y actualizaciones firmadas. No se ejecutó el sistema anterior ni se comprobó la VPS. La arquitectura nueva sigue abierta.
+- Revisados GrupoKairos.png y los tres JPEG. El primero destaca equipos, el segundo seguridad, el tercero combina K y soporte. Propuesta pendiente de aprobación en Diseno/Identidad.html. Incluye boceto SVG, paleta, tipografía y ejemplo estático con código ficticio. Los botones son ilustrativos. No hay servicio remoto.
+- Creados AGENTS.md y CLAUDE.md. Claude Code no estaba disponible en PATH. No hubo revisión de Claude.
+- Próximo paso para Claude o ChatGPT: revisar con el usuario la referencia 03, la K a tamaño pequeño y el fondo oscuro. Registrar su elección antes de finalizar el logo y exportar SVG, PNG e ICO. Después diseñar solicitud, consentimiento explícito, sesión visible y desconexión. Más adelante decidir plataformas, motor y compatibilidad con VPS, y probar en entorno aislado.
+
+## 002 · ChatGPT / Codex · Propuestas de logo
+El usuario eligió KairosRemote (3).jpeg como base. Diseno/Propuestas.png contiene tres opciones con vistas de icono grande y pequeño, revisadas visualmente. De arriba abajo, aro multicolor, flechas y monitor. Pendiente elegir diseño antes de preparar archivos finales y probarlos en Windows.
+
+## 003 · Codex · Marca
+Usuario eligió propuesta 1. Se redibujó en vectores con Montserrat ExtraBold Italic en curvas y degradados ajustados. Diseno/Marca contiene Logo e Icono en SVG, PNG e ICO. Diseno/KairosRemote-Marca.zip reúne los seis. Vista-Marca.png muestra el conjunto. SVG son los originales editables. Usar Icono.ico en Windows y Logo.svg sobre oscuro. Verificados formatos y resoluciones, pendiente prueba integrada cuando exista la aplicación. Próximo paso revisar la marca con el usuario y diseñar la pantalla principal.
+
+## 004 · Codex · Ventana principal
+Diseno/Ventanas/ contiene tres maquetas estáticas HTML y PNG de 960 × 600 con el logo elegido e iconos Lucide. 1 doble panel, 2 código destacado, 3 panel del técnico. Revisadas en Edge. Estado y datos simulados. Pendiente elección del usuario antes de desarrollar.
+
+## 005 · Codex · Combinación 1 + 3
+Diseno/Ventanas/4.html y 4.png combinan menú lateral, paneles y recientes. Maqueta estática revisada en Edge a 1080 × 666. Pendiente validación visual del usuario. Consultar y actualizar VPS-Y-COMPATIBILIDAD.md al recibir datos de la VPS. Objetivos Windows 7+ y Android 7+ en ambas direcciones y entre equipos del mismo sistema. Sin pruebas de conexión ni cambios en servidor.
+
+## 006 · Codex · Diseño aprobado y VPS
+El usuario eligió la propuesta 4 (Diseno/Ventanas/4.html) como base. VPS-Y-COMPATIBILIDAD.md contiene la ficha de la captura y escenarios de transferencia, sin acceso al servidor. Próximo paso de diseño: trabajar sobre 4. Antes de fijar capacidad, verificar tráfico facturado y realizar pruebas con dispositivos reales.
+
+## 007 · Codex · Primera demo interactiva
+Kairos Remote.cmd abre App/index.html en Edge en modo aplicación. App/app.js gestiona la interfaz y localStorage, symbols.js incorpora los SVG de App/icons. Diseño 4 actualizado con paneles iluminados y navegación. Vista en Diseno/Ventanas/Inicio.png. Pruebas en Edge de navegación, renovación, botón copiar, solicitudes simuladas, favoritos, ajuste persistente y ayuda. Lanzador verificado. Sin red, sin VPS, sin cliente nativo ni pruebas en Windows 7 o Android. Códigos ficticios. Esperar comentarios de uso antes de avanzar.
+
+## 008 · Codex · Ajustes y apertura maximizada
+Kairos Remote.cmd usa /max y --start-maximized. Apertura comprobada en Edge mediante IsZoomed. App/settings.js y settings.css integrados con index.html y app.js. Guardado local de densidad, acento, animaciones, ocultar código, renovación al terminar y registro de recientes. Restablecer conserva equipos. Pruebas en Edge de navegación sin desborde horizontal a 320, 390, 820, 1024 y 1366 px, persistencia, ocultación, renovación y restablecimiento. Capturas Diseno/Ventanas/Ajustes1366.png y Ajustes390.png. Móvil simulado, sin Android real. Pendiente valorar ajustes de permisos y calidad para el futuro motor.
+
+## 009 · Codex · Adaptación de la ventana maximizada
+El usuario pide conservar siempre esta guía. Actualizarla al finalizar cada intervención. El lanzador ya maximizaba, pero el contenido excedía la altura en 83 px en Inicio y 94 en Ajustes a 1366 × 695. El límite de 1250 px de main dejaba márgenes en pantallas anchas. App/index.html carga App/viewport.css al final para usar todo el ancho disponible, descontar la cabecera y distribuir el alto con flex y medidas fluidas. No ocultar desbordamientos. Ver Diseno/Ventanas/Inicio-maximizado.png y Ajustes-maximizado.png.
+Prueba repetible para Claude: abrir Kairos Remote.cmd y revisar Inicio, Recientes, Favoritos y Ajustes. Con datos iniciales, comparar document.documentElement.scrollHeight/scrollWidth con innerHeight/innerWidth en Edge. Sin exceso en 1366×695, 1280×640, 1024×600, 850×550, 1101×662, 1536×780 y 1920×1010. En 320×640 hay desplazamiento vertical intencional, sin exceso horizontal. Listas largas pueden requerir desplazamiento. No se cambió el motor ni la VPS.
+
+## 010 · Codex · Categorías y códigos de prueba
+App/settings.js contiene diez categorías con controles, previsualizaciones y guardado local. App/viewport.css adapta los paneles. App/icons y symbols.js incluyen nuevos iconos Lucide. App/index.html carga codes.js antes de app.js. Inicio, idioma (saludo solamente), bandeja, seguridad, pantalla, audio salvo tonos, red, transferencias y actualizaciones son simulaciones. Versión 0.1.0 ilustrativa. Sin VPS ni cambios en Windows.
+App/codes.js usa crypto.getRandomValues con rechazo para 9 dígitos, excluye equipos guardados y últimos 10000 códigos del perfil. No garantiza unicidad entre instancias ni dispositivos. Futuro: reservar en servidor mediante inserción atómica con restricción UNIQUE y reintento de colisiones, expirar e invalidar códigos, separar identificación de autorización y no usar códigos temporales como identificador permanente de favoritos.
+Pruebas Edge aislado: 10 categorías y vistas previas antes y después de cambiar opciones, persistencia tras recarga, 200 códigos distintos, 6 tamaños de 320 a 1920 px. Capturas Diseno/Ventanas/Categoria2.png y Categoria6.png. Revisar con usuario antes de integrar servicios reales.
+
+## 011 · Codex · Registro SQLite e interfaz
+Leer Registro/README.md y Diseno/GUIA-INTERFAZ.md (23 capturas). Kairos Remote.cmd llama a Registro/registry.py y schema.sql. App/codes.js, app.js y settings.js separan el código permanente de la invitación simulada. Abrir por el CMD, no por index.html. Se optó por instalación por perfil de Windows. Datos fuera del proyecto en %LOCALAPPDATA%\KairosRemote. No copiar ni eliminar bases. Solo unicidad dentro de un registro compartido, sin despliegue VPS.
+Pruebas: python -B Registro/test_registry.py, cuatro exitosas, 100 instalaciones y 300 operaciones con 12 trabajadores, colisión forzada, baja y reinicio. Edge aislado verificó persistencia y renovación de invitación. Lanzador abierto en Windows. Próximo paso: servicio central autenticado y prueba entre equipos. Mantener guía al cerrar cada intervención.
+
+## 012 · Codex · Inventario unificado y orden de trabajo
+El usuario pidió cruzar el ejemplo completo con la demo y las capturas antes de programar por partes. Consultar PLAN-INTEGRACION.md, 28 grupos en ocho etapas, fuentes y criterios de aceptación. Revisión estática del proyecto anterior sin ejecutarlo, copiar código, tocar datos ni modificar la VPS. El ID del motor anterior, la identidad interna, el código público y la invitación son conceptos separados. No asumir que hay un motor elegido. Primer bloque sugerido: registro central de pruebas y asociación de identidad. Se ejecutó python -B Registro/test_registry.py en el proyecto nuevo, cuatro pruebas correctas. Se enlazó el plan en AGENTS.md y CLAUDE.md. Actualizar el inventario y esta guía tras cada entrega.
+
+## 013 · Codex · Decisión definitiva del propietario
+Kairos Remote será independiente. La referencia se consultó solo para comprender funciones. Se descarta integrar RustDesk, usar IDs ajenos o asociarlos al código de Kairos. Conservar el registro propio y la propuesta 4. El ID fijo y la invitación son distintos.
+Actualizados CLAUDE.md, AGENTS.md, PLAN-INTEGRACION.md, Registro/README.md, Diseno/GUIA-INTERFAZ.md, VPS-Y-COMPATIBILIDAD.md y esta bitácora. No se modificaron aplicación, datos, referencia ni VPS. Las cuatro pruebas locales del registro pasaron. Falta la unicidad global y el motor propio. Claude continúa en la etapa 01 según CLAUDE.md. Revisar recursos y licencias antes de distribuir. No se ha realizado una auditoría legal.
+
+## 014 · Codex · Etapa 01 PostgreSQL en laboratorio
+Registro/Central contiene SQL, API local, cliente, lanzador Node y prueba de integración. Kairos Registro Central.cmd y App/codes.js muestran el ID del laboratorio. SQLite y su lanzador conservados. Ver Registro/Central/README.md para reproducir, límites y próximos pasos. Actualizados PLAN-INTEGRACION.md, Registro/README.md, CLAUDE.md y AGENTS.md.
+Pruebas: npm.cmd test con 300 solicitudes HTTP para 100 instalaciones simuladas, reintentos acotados tras ECONNREFUSED en ráfaga, colisiones forzadas, 401/403/503, baja, resolución y reinicio. Dos ejecuciones --check y el CMD recuperaron el mismo número. Edge aislado mostró ambos estados a 1366 × 695. Cuatro pruebas SQLite correctas. No se midió capacidad de sesiones remotas. Sin acceso a VPS ni pruebas entre equipos físicos. Próximo paso: separar roles y servicio antes de una prueba central compartida. No copiar secretos ni IDs del laboratorio a producción.

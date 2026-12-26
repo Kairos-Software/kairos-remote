@@ -1,0 +1,20 @@
+body.blue{--a:#8cbfff}
+.blue .primary{background:linear-gradient(100deg,#8adfff,#70a8ff)}
+.blue aside .on{background:#163560}
+.still button{transition:none;transform:none}
+.head small{display:flex;align-items:center;gap:6px;color:#74e1c6}
+.head small i{width:16px}
+.prefs h2{margin-bottom:15px}
+.prefs label{display:flex;align-items:center;gap:12px;min-height:92px;border-top:1px solid #ffffff15;font-weight:600;cursor:pointer;padding:14px 0}
+.prefs small{display:block;font-weight:400;margin-top:4px}
+.prefs select{font:14px 'Segoe UI';padding:9px;border-radius:9px;cursor:pointer}
+.prefs input{appearance:none;flex:none;width:46px;height:26px;border-radius:40px;background:#354967;cursor:pointer;padding:3px;margin:0;border:0}
+.prefs input:before{content:'';display:block;width:20px;height:20px;background:white;border-radius:100%}
+.prefs input:checked{background:var(--a)}
+.prefs input:checked:before{margin-left:20px;background:#09213b}
+.sample i:last-child{color:#ffbd48}
+.actions{margin-top:18px}
+aside{position:sticky;top:0;height:100vh;max-height:calc(100vh - 82px);overflow:auto}
+@media(max-width:1100px){strong{font-size:30px}.cards{gap:14px}article{padding:18px}h2{font-size:20px}}
+@media(max-width:790px){aside{height:auto;z-index:1;border-bottom:1px solid var(--l)}.head,.actions{flex-wrap:wrap;gap:5px}.head span,.actions span{display:none}.head{justify-content:space-between}.prefs label{min-height:74px}.head small{font-size:12px}.layout{min-height:0}}
+@media(max-width:420px){main{padding:12px}article{padding:14px}strong{font-size:25px}.cards .row{gap:4px}aside button{padding:12px}.actions button{font-size:13px;padding:6px}.device span{overflow-wrap:anywhere}.prefs label{font-size:14px}.prefs select{padding:6px}header img{width:134px}}

@@ -1,0 +1,15 @@
+# Guía de interfaz a partir de las 23 capturas aportadas
+
+**Decisión 013** · Desarrollo e ID propios de Kairos Remote. Las referencias solo orientan funciones. No importar identificadores, código ni servicios del ejemplo. Ver CLAUDE.md.
+Mantener la propuesta 4, el logo, el fondo azul y el cian. Usar estas referencias para organizar acciones. Opciones pendientes de evaluación, sin activar servicios.
+
+| Capturas | Lugar en Kairos | Propuesta y criterio de prueba |
+| --- | --- | --- |
+| 1–2, 21 | Inicio e identidad | Separar código estable e invitación (primera versión integrada). Añadir alias local editable y ficha del equipo. Cambiar alias no altera el número. |
+| 1–4 | Navegación | Buscar por nombre de ajuste, alternar tarjetas y lista de equipos, distinguir favoritos, recientes e invitaciones. Usar iconos sin capturar escritorios. |
+| 5–6, 9–10 | Conexión y acceso | Estado de ruta, aviso de inactividad y opciones de visibilidad. Dejar proxy, descubrimiento y encendido remoto para evaluación posterior. |
+| 11–13 | Permisos | Mostrar al receptor qué se solicita y permitir rechazar. Separar vista, interacción, archivos y audio. Mientras dure la sesión, mostrar borde visible y acción para terminar. |
+| 7–8, 14–18 | Sesión | Escala, cursor, fuente de audio y destino de archivos. Prototipar avisos de grabación con consentimiento e impresión con confirmación. |
+| 19–23 | Cuenta e información | Separar cuenta de identidad de instalación. Versión, licencias, privacidad y diagnóstico revisable antes de compartir. |
+
+Siguiente prototipo sugerido: ficha de identidad y buscador en Ajustes. Validar en 1366 × 695 y 390 × 844. No trasladar datos personales ni identificadores visibles de las capturas.

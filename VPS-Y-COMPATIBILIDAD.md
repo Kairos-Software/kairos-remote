@@ -1,0 +1,37 @@
+# Kairos Remote · VPS y compatibilidad
+
+**Decisión 013** · Desarrollo e ID propios de Kairos Remote. Las referencias solo orientan funciones. No importar identificadores, código ni servicios del ejemplo. Ver CLAUDE.md.
+
+Servidor propio operativo según el usuario. Sin acceso ni verificación. No asumir que los servicios de KAIROS SOPORTE están disponibles para este proyecto.
+
+## Ficha según captura del propietario
+- Hostinger (identificado por hstgr.cloud), KVM 1, São Paulo, Brasil. Ubuntu 24.04 LTS, en funcionamiento.
+- 1 vCPU, 4 GB RAM, 50 GB de disco (24 GB usados), transferencia mensual 4 TB (14 GB consumidos al tomar la captura).
+- Panel, últimas 24 h: CPU 19 %, memoria 56 %, tráfico entrante 2,6 MB y saliente 4,3 MB. Datos históricos, no mediciones de capacidad.
+- Actividad 70 días y 12 horas. Copias diarias, 4 instantáneas y copias según panel, 38 reglas de firewall, escáner de malware no instalado. Vencimiento mostrado 2027-08-07.
+- No se reproducen identificadores de acceso. Pendientes arquitectura, servicios existentes, velocidad efectiva, criterio de cómputo del tráfico y horas de uso.
+- Referencias: [oferta Hostinger](https://www.hostinger.com/vps-hosting?lang=en) y [panel VPS](https://www.hostinger.com/support/5726606-how-to-use-the-vps-dashboard-in-hostinger/).
+
+## Presupuesto orientativo de retransmisión
+Conexión directa: el vídeo viaja entre los equipos. El límite de señalización requiere medición aparte. Retransmisión sin recodificar: se reservan 800 GB de 4000 para otros usos y margen. Supuesto de 176 horas al mes (8 × 22). GB por sesión = Mbps medios × 0,45 × horas × sentidos contabilizados. Un flujo de pantalla entra y vuelve a salir. Confirmar con el proveedor qué tráfico descuenta.
+
+| Mbps por sesión (supuesto) | Sesiones medias si cuenta entrada y salida | Si solo cuenta salida |
+|---|---:|---:|
+| 1 | 20 | 40 |
+| 2 | 10 | 20 |
+| 4 | 5 | 10 |
+
+Son límites por cuota para ese horario, no máximos técnicos. A 2 Mbps y 720 h serían 2 o 4 sesiones continuas respectivamente. Probar en entorno aislado primero 5, luego 10 sesiones, midiendo CPU, RAM, latencia, pérdida y consumo real. No hay pruebas de carga realizadas.
+
+## Objetivos de prueba
+La flecha va desde quien da asistencia hacia quien la recibe. Mínimos deseados Windows 7 y Android 7. Validar también versiones recientes.
+
+| Origen → destino | Ver pantalla | Control autorizado | Directa / vía VPS |
+|---|---|---|---|
+| Windows → Windows | Pendiente | Pendiente | Pendiente |
+| Windows → Android | Pendiente | Pendiente | Pendiente |
+| Android → Windows | Pendiente | Pendiente | Pendiente |
+| Android → Android | Pendiente | Pendiente | Pendiente |
+
+Probar aceptación, rechazo y fin de sesión desde el receptor. Registrar versiones, modelo de Android, permisos, red, latencia, consumo de ancho de banda y estabilidad con varias sesiones. Separar pruebas de visualización de las de interacción. La maqueta no acredita compatibilidad.
+
