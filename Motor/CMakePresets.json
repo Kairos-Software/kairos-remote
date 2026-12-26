@@ -1,0 +1,29 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "win7-x64",
+      "displayName": "Windows 7 SP1+ x64 (MSVC v143)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "toolset": "v143",
+      "binaryDir": "${sourceDir}/build/win7-x64"
+    },
+    {
+      "name": "win7-x86",
+      "displayName": "Windows 7 SP1+ x86 (MSVC v143)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "Win32",
+      "toolset": "v143",
+      "binaryDir": "${sourceDir}/build/win7-x86"
+    }
+  ],
+  "buildPresets": [
+    { "name": "win7-x64", "configurePreset": "win7-x64", "configuration": "Release" },
+    { "name": "win7-x86", "configurePreset": "win7-x86", "configuration": "Release" }
+  ],
+  "testPresets": [
+    { "name": "win7-x64", "configurePreset": "win7-x64", "configuration": "Release", "output": { "outputOnFailure": true } },
+    { "name": "win7-x86", "configurePreset": "win7-x86", "configuration": "Release", "output": { "outputOnFailure": true } }
+  ]
+}

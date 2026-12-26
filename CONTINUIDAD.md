@@ -64,3 +64,12 @@ Repositorio git en la raíz, rama main, commit inicial 37cca9f con el estado de 
 El propietario fijó como obligatorios Windows 7 SP1+ y Android 7+. DECISION-TECNOLOGIA.md propone núcleo C++17 compartido (MSVC x86/x64 y NDK API 24), interfaz WPF sobre .NET Framework 4.8 en Windows y Kotlin + Compose en Android, TLS 1.3 con Mbed TLS, libsodium, Protocol Buffers (nanopb), VP8 con libvpx, captura GDI/DXGI, servicio Windows, MediaProjection + AccessibilityService y servidor Node + PostgreSQL. La demo HTML queda como especificación visual. El stack está pendiente de aprobación.
 Pruebas: las 4 del registro SQLite y npm test del registro central se ejecutaron correctamente antes del commit. No se escribió código del motor. En esta PC faltan Visual Studio/Build Tools, CMake y Android SDK/NDK. Para validar hacen falta una VM de Windows 7 SP1 de 32 y 64 bits y un Android 7.
 Próximo paso: con el stack aprobado, instalar las herramientas y empezar el hito de la sección 4 (sesión solo ver de Windows 7 a Windows 10 vía relay de pruebas). La etapa 01 (roles y servicio del registro) sigue pendiente y se puede hacer en paralelo, porque el servidor no depende de Windows 7.
+
+## 016 · Claude · Stack aprobado y esqueleto del motor
+El propietario aprobó el stack de DECISION-TECNOLOGIA.md. Se fija VS 2022 Build Tools (MSVC v143): las herramientas de VS 2026 (MSVC 14.50) ya no compilan para Windows 7 y CMake se detiene si las detecta.
+Archivos nuevos:
+- Herramientas/instalar-buildtools.ps1: instala con winget en D:\BuildTools\VS2022 el C++ x86/x64, CMake, el SDK y .NET 4.8. Pide al usuario aceptar la licencia.
+- Herramientas/verificar-win7.ps1: comprueba el subsistema 6.01 y que no haya DLL ausentes en Windows 7.
+- Motor/: API C (include/kairos/kairos.h), encuadre del protocolo (src/frame.cpp y PROTOCOLO.md), captura GDI (src/capture_gdi.cpp), pruebas, CMakeLists.txt y CMakePresets.json (win7-x64 y win7-x86).
+Pruebas: el código del motor todavía NO está compilado ni probado. La instalación de Build Tools quedó iniciada y espera que el usuario acepte la licencia en la terminal. En la PC solo había una carpeta vacía de Visual Studio 18.
+Próximo paso: terminada la instalación, compilar y probar los presets win7-x64 y win7-x86, ejecutar verificar-win7.ps1, registrar los resultados y luego integrar Mbed TLS, libvpx y nanopb con versiones fijadas y licencias registradas.

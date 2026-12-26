@@ -1,0 +1,88 @@
+/* Kairos Remote · núcleo del motor (API C estable).
+ * La interfaz WPF la usa por P/Invoke y Android por JNI. Ver Motor/PROTOCOLO.md. */
+#ifndef KAIROS_KAIROS_H
+#define KAIROS_KAIROS_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#if defined(_WIN32) && defined(KAIROS_BUILDING_DLL)
+#define KR_API __declspec(dllexport)
+#elif defined(_WIN32) && defined(KAIROS_USING_DLL)
+#define KR_API __declspec(dllimport)
+#elif defined(__GNUC__)
+#define KR_API __attribute__((visibility("default")))
+#else
+#define KR_API
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum kr_status {
+    KR_OK = 0,
+    KR_NEED_MORE = 1,        /* faltan bytes para completar la cabecera */
+    KR_ERR_ARGUMENT = -1,
+    KR_ERR_MAGIC = -2,
+    KR_ERR_VERSION = -3,
+    KR_ERR_TYPE = -4,
+    KR_ERR_TOO_LARGE = -5,
+    KR_ERR_BUFFER = -6,
+    KR_ERR_UNSUPPORTED = -7,
+    KR_ERR_SYSTEM = -8
+} kr_status;
+
+/* Versión del núcleo, por ejemplo "0.1.0". Cadena estática. */
+KR_API const char* kr_version(void);
+
+/* ---- Tramas del protocolo de aplicación ---------------------------------- */
+
+#define KR_FRAME_HEADER_SIZE 8u
+#define KR_PROTOCOL_VERSION 1u
+#define KR_MAX_PAYLOAD (4u * 1024u * 1024u)
+
+typedef enum kr_frame_type {
+    KR_FRAME_HELLO = 1,
+    KR_FRAME_SESSION_REQUEST = 2,
+    KR_FRAME_SESSION_ACCEPT = 3,
+    KR_FRAME_SESSION_REJECT = 4,
+    KR_FRAME_VIDEO = 5,
+    KR_FRAME_CLOSE = 6,
+    KR_FRAME_TYPE_MAX = KR_FRAME_CLOSE
+} kr_frame_type;
+
+typedef struct kr_frame_header {
+    uint8_t type;            /* kr_frame_type */
+    uint32_t payload_length; /* bytes que siguen a la cabecera */
+} kr_frame_header;
+
+/* Escribe la cabecera en out (al menos KR_FRAME_HEADER_SIZE bytes). */
+KR_API kr_status kr_frame_encode_header(const kr_frame_header* header, uint8_t* out, size_t out_size);
+
+/* Lee una cabecera. Con menos de KR_FRAME_HEADER_SIZE bytes devuelve KR_NEED_MORE
+ * sin tocar *header. Nunca lee fuera de [data, data + size). */
+KR_API kr_status kr_frame_decode_header(const uint8_t* data, size_t size, kr_frame_header* header);
+
+/* ---- Captura de pantalla (Windows) ---------------------------------------- */
+
+typedef struct kr_capturer kr_capturer;
+
+typedef struct kr_image {
+    const uint8_t* pixels; /* BGRA de 32 bits, de arriba abajo; válido hasta la próxima captura */
+    uint32_t width;
+    uint32_t height;
+    uint32_t stride;       /* bytes por fila */
+} kr_image;
+
+/* Abre el monitor principal con GDI (compatible con Windows 7). El proceso que llama
+ * debe declararse consciente de DPI para obtener la resolución real. */
+KR_API kr_status kr_capturer_open(kr_capturer** out);
+KR_API kr_status kr_capturer_frame(kr_capturer* capturer, kr_image* image);
+KR_API void kr_capturer_close(kr_capturer* capturer);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

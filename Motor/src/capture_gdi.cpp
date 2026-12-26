@@ -1,0 +1,92 @@
+// Captura del monitor principal con GDI. Es la ruta de Windows 7; en Windows 8+ se
+// agregará DXGI Desktop Duplication detectada en ejecución, conservando esta como respaldo.
+#include "kairos/kairos.h"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <new>
+
+struct kr_capturer {
+    HDC screen = nullptr;
+    HDC memory = nullptr;
+    HBITMAP bitmap = nullptr;
+    HGDIOBJ previous = nullptr;
+    void* bits = nullptr;
+    uint32_t width = 0;
+    uint32_t height = 0;
+};
+
+extern "C" void kr_capturer_close(kr_capturer* c) {
+    if (c == nullptr) return;
+    if (c->memory != nullptr && c->previous != nullptr) SelectObject(c->memory, c->previous);
+    if (c->bitmap != nullptr) DeleteObject(c->bitmap);
+    if (c->memory != nullptr) DeleteDC(c->memory);
+    if (c->screen != nullptr) ReleaseDC(nullptr, c->screen);
+    delete c;
+}
+
+extern "C" kr_status kr_capturer_open(kr_capturer** out) {
+    if (out == nullptr) return KR_ERR_ARGUMENT;
+    *out = nullptr;
+
+    auto* c = new (std::nothrow) kr_capturer();
+    if (c == nullptr) return KR_ERR_SYSTEM;
+
+    c->screen = GetDC(nullptr);
+    const int w = GetSystemMetrics(SM_CXSCREEN);
+    const int h = GetSystemMetrics(SM_CYSCREEN);
+    if (c->screen == nullptr || w <= 0 || h <= 0) {
+        kr_capturer_close(c);
+        return KR_ERR_SYSTEM;
+    }
+    c->width = static_cast<uint32_t>(w);
+    c->height = static_cast<uint32_t>(h);
+
+    BITMAPINFO info = {};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = w;
+    info.bmiHeader.biHeight = -h;  // negativo: filas de arriba abajo
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+
+    c->memory = CreateCompatibleDC(c->screen);
+    c->bitmap = c->memory ? CreateDIBSection(c->screen, &info, DIB_RGB_COLORS, &c->bits, nullptr, 0) : nullptr;
+    if (c->bitmap == nullptr || c->bits == nullptr) {
+        kr_capturer_close(c);
+        return KR_ERR_SYSTEM;
+    }
+    c->previous = SelectObject(c->memory, c->bitmap);
+    *out = c;
+    return KR_OK;
+}
+
+extern "C" kr_status kr_capturer_frame(kr_capturer* c, kr_image* image) {
+    if (c == nullptr || image == nullptr) return KR_ERR_ARGUMENT;
+    // CAPTUREBLT incluye ventanas en capas (transparentes) en la imagen.
+    if (!BitBlt(c->memory, 0, 0, static_cast<int>(c->width), static_cast<int>(c->height), c->screen, 0, 0,
+                SRCCOPY | CAPTUREBLT)) {
+        return KR_ERR_SYSTEM;
+    }
+    GdiFlush();
+    image->pixels = static_cast<const uint8_t*>(c->bits);
+    image->width = c->width;
+    image->height = c->height;
+    image->stride = c->width * 4u;
+    return KR_OK;
+}
+
+#else
+
+extern "C" kr_status kr_capturer_open(kr_capturer** out) {
+    if (out != nullptr) *out = nullptr;
+    return KR_ERR_UNSUPPORTED;
+}
+extern "C" kr_status kr_capturer_frame(kr_capturer*, kr_image*) { return KR_ERR_UNSUPPORTED; }
+extern "C" void kr_capturer_close(kr_capturer*) {}
+
+#endif

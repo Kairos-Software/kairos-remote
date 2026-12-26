@@ -3,7 +3,7 @@
 **Entrada 015 · 2026-12-26 · Claude**
 
 - **Requisito fijado por el propietario:** Windows 7 SP1 o superior y Android 7 (API 24) o superior. Ambos son obligatorios.
-- **Estado del stack:** es una propuesta pendiente de aprobación.
+- **Estado del stack:** aprobado por el propietario el 2026-12-26 (entrada 016).
 - **Alcance:** la decisión 013 sigue vigente: motor y protocolo propios, sin código de terceros de asistencia remota. Ningún componente de este documento proviene del ejemplo KAIROS SOPORTE.
 
 ## 1. Qué descarta el requisito de Windows 7
