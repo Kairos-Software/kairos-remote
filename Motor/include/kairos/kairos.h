@@ -23,6 +23,8 @@ extern "C" {
 typedef enum kr_status {
     KR_OK = 0,
     KR_NEED_MORE = 1,        /* faltan bytes para completar la cabecera */
+    KR_WANT_IO = 2,          /* el transporte no tiene datos o espacio ahora; reintentar */
+    KR_CLOSED = 3,           /* el otro extremo cerró la sesión TLS de forma ordenada */
     KR_ERR_ARGUMENT = -1,
     KR_ERR_MAGIC = -2,
     KR_ERR_VERSION = -3,
@@ -30,7 +32,10 @@ typedef enum kr_status {
     KR_ERR_TOO_LARGE = -5,
     KR_ERR_BUFFER = -6,
     KR_ERR_UNSUPPORTED = -7,
-    KR_ERR_SYSTEM = -8
+    KR_ERR_SYSTEM = -8,
+    KR_ERR_TLS = -9,         /* fallo del protocolo TLS o de la configuración criptográfica */
+    KR_ERR_PIN = -10,        /* la clave pública del servidor no coincide con la fijada */
+    KR_ERR_IO = -11          /* el transporte informó un error */
 } kr_status;
 
 /* Versión del núcleo, por ejemplo "0.1.0". Cadena estática. */
@@ -80,6 +85,31 @@ typedef struct kr_image {
 KR_API kr_status kr_capturer_open(kr_capturer** out);
 KR_API kr_status kr_capturer_frame(kr_capturer* capturer, kr_image* image);
 KR_API void kr_capturer_close(kr_capturer* capturer);
+
+/* ---- TLS 1.3 con clave del servidor fijada (Mbed TLS 4.1 LTS) -------------
+ * El núcleo no abre sockets: el llamador aporta el transporte con dos funciones.
+ * Devuelven los bytes transferidos (> 0), KR_IO_WOULD_BLOCK si no hay datos o
+ * espacio en este momento, o un valor negativo ante error o cierre del transporte. */
+
+#define KR_IO_WOULD_BLOCK 0
+#define KR_KEY_PIN_SIZE 32u
+
+typedef int (*kr_send_fn)(void* user, const uint8_t* data, size_t len);
+typedef int (*kr_recv_fn)(void* user, uint8_t* data, size_t len);
+
+typedef struct kr_tls kr_tls;
+
+/* Cliente TLS 1.3. Solo acepta el servidor cuya clave pública (SubjectPublicKeyInfo
+ * DER) tenga el SHA-256 indicado; no consulta autoridades certificadoras. */
+KR_API kr_status kr_tls_client_new(const char* server_name, const uint8_t server_key_sha256[KR_KEY_PIN_SIZE],
+                                   kr_send_fn send, kr_recv_fn recv, void* user, kr_tls** out);
+/* Avanza el handshake: KR_OK al terminar, KR_WANT_IO para reintentar, o error. */
+KR_API kr_status kr_tls_handshake(kr_tls* tls);
+KR_API kr_status kr_tls_write(kr_tls* tls, const uint8_t* data, size_t len, size_t* written);
+/* KR_CLOSED cuando el servidor cerró de forma ordenada. */
+KR_API kr_status kr_tls_read(kr_tls* tls, uint8_t* data, size_t len, size_t* received);
+/* Envía el aviso de cierre si la sesión estaba establecida y libera todo. */
+KR_API void kr_tls_free(kr_tls* tls);
 
 #ifdef __cplusplus
 }

@@ -6,9 +6,11 @@ Código propio (decisión 013). Expone una API C en `include/kairos/kairos.h` pa
 
 - `src/frame.cpp`: cabecera de tramas del protocolo con validación estricta.
 - `src/capture_gdi.cpp`: captura del monitor principal con GDI, la ruta de Windows 7.
+- `src/tls.cpp`: cliente TLS 1.3 con clave pública del servidor fijada (Mbed TLS 4.1 LTS). Transporte aportado por el llamador.
 - `tests/test_main.cpp`: pruebas sin dependencias externas (encuadre, rechazos, barrido de cabeceras y captura).
+- `tests/test_tls.cpp`: servidor legítimo, impostor, solo TLS 1.2, fallo de transporte y argumentos.
 
-Todavía no incluye TLS, VP8, red ni sesión. Se agregan en el hito 1 de DECISION-TECNOLOGIA.md.
+Dependencias, hashes y licencias en [DEPENDENCIAS.md](DEPENDENCIAS.md). Todavía no incluye VP8, sockets, relay ni sesión.
 
 ## Compilar y probar (Windows, VS 2022 Build Tools)
 

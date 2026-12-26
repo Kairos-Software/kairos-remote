@@ -82,3 +82,20 @@ Pruebas reales en esta PC (Windows 10 LTSC 2021):
 Corregido verificar-win7.ps1: separa la lista por comas al llamarse con -File y además revisa las funciones importadas.
 Límites: no se ejecutó en un Windows 7 real. La lista de funciones de Windows 8+ cubre casos habituales, no todas. Todavía no hay red, TLS, VP8 ni sesión.
 Próximo paso: ejecutar Motor\build\win7-x86\Release\kairos_tests.exe (junto a su DLL) en una VM con Windows 7 SP1. Después, integrar Mbed TLS, libvpx y nanopb con versiones y hashes fijados y licencias registradas, y avanzar al hito 1 (solo ver, de Windows 7 a Windows 10 vía relay de pruebas).
+
+## 018 · Claude · Mbed TLS integrado: cliente TLS 1.3 con clave fijada
+El usuario autorizó descargar las fuentes oficiales de Mbed TLS, libvpx y nanopb.
+- Mbed TLS 4.1.2: la rama 4.1 es LTS hasta marzo de 2029 (la 3.6 termina en marzo de 2027). Hash igual al publicado.
+- nanopb 0.4.9.3: hash igual al publicado.
+- libvpx 1.17.0: hash calculado, porque el proyecto no publica uno.
+Todo queda registrado en Motor/DEPENDENCIAS.md.
+Mbed TLS entra por FetchContent con URL y SHA-256 fijados, CRT estático y _WIN32_WINNT=0x0601 global.
+Motor/src/tls.cpp es un cliente TLS 1.3 (solo 1.3) que acepta únicamente la clave pública del servidor cuyo SHA-256 está fijado. No consulta autoridades certificadoras ni el almacén de Windows 7.
+Hallazgo: con VERIFY_OPTIONAL, Mbed TLS convierte CERT_VERIFY_FAILED en éxito. Por eso el callback devuelve un error fatal y la clave se comprueba otra vez al terminar el handshake.
+Pruebas reales:
+- ctest en x64 y x86: 2 de 2 suites (núcleo y TLS) con servidor válido, impostor, solo TLS 1.2, fallo de transporte y argumentos.
+- Prueba de mutación: con el callback anulado, la segunda comprobación siguió rechazando al impostor. Con ambas anuladas, la prueba falló como corresponde. Se restauró el original.
+- verificar-win7.ps1: subsistema 6.01. Mbed TLS solo agrega BCryptGenRandom e inet_pton (Vista+).
+Claves de prueba autofirmadas en Motor/tests/claves_prueba.h (pruebas.kairos.invalid), nunca para un servicio.
+Límites: sin sockets, relay, VP8 ni sesión. No se ejecutó en un Windows 7 real.
+Pendiente: libvpx necesita make y nasm/yasm, y el generador de nanopb necesita protobuf y grpcio-tools de PyPI. Ninguno está instalado. Próximo paso: autorizar esas herramientas, integrar libvpx y nanopb, y luego el transporte TCP con el relay de pruebas en Node.

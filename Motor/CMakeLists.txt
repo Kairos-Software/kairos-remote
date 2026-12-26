@@ -1,5 +1,5 @@
-cmake_minimum_required(VERSION 3.21)
-project(KairosMotor VERSION 0.1.0 LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.25)
+project(KairosMotor VERSION 0.1.0 LANGUAGES C CXX)
 
 # Requisito del propietario: Windows 7 SP1+ (x86 y x64) y Android 7 (API 24). Ver DECISION-TECNOLOGIA.md.
 set(CMAKE_CXX_STANDARD 17)
@@ -8,11 +8,36 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(KAIROS_BUILD_TESTS "Compilar pruebas del núcleo" ON)
 
+# CRT estático en todo el árbol, incluidas las dependencias.
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+if(WIN32)
+    # Mínimo Windows 7 también para las dependencias: el SDK no expone APIs posteriores.
+    add_compile_definitions(_WIN32_WINNT=0x0601 WINVER=0x0601)
+endif()
+
+# ---- Dependencias con versión y hash fijados (ver DEPENDENCIAS.md) ----------
+include(FetchContent)
+set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+set(USE_STATIC_MBEDTLS_LIBRARY ON CACHE BOOL "" FORCE)
+set(USE_SHARED_MBEDTLS_LIBRARY OFF CACHE BOOL "" FORCE)
+set(MSVC_STATIC_RUNTIME ON CACHE BOOL "" FORCE)
+FetchContent_Declare(mbedtls
+    URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.1.2/mbedtls-4.1.2.tar.bz2
+    URL_HASH SHA256=392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SYSTEM)
+FetchContent_MakeAvailable(mbedtls)
+
 add_library(kairos_core SHARED
     src/frame.cpp
     src/capture_gdi.cpp
+    src/tls.cpp
 )
 target_include_directories(kairos_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(kairos_core PRIVATE mbedtls)
 target_compile_definitions(kairos_core
     PRIVATE KAIROS_BUILDING_DLL KAIROS_VERSION="${PROJECT_VERSION}"
     INTERFACE KAIROS_USING_DLL)
@@ -50,4 +75,12 @@ if(KAIROS_BUILD_TESTS)
         target_link_libraries(kairos_tests PRIVATE user32)
     endif()
     add_test(NAME nucleo COMMAND kairos_tests)
+
+    add_executable(kairos_tls_tests tests/test_tls.cpp)
+    target_link_libraries(kairos_tls_tests PRIVATE kairos_core mbedtls)
+    if(MSVC)
+        target_compile_options(kairos_tls_tests PRIVATE /W4 /WX /permissive- /utf-8)
+        target_link_options(kairos_tls_tests PRIVATE /SUBSYSTEM:CONSOLE,6.01)
+    endif()
+    add_test(NAME tls COMMAND kairos_tls_tests)
 endif()

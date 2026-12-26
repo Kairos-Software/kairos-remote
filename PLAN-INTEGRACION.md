@@ -30,7 +30,7 @@ Origen **Panel** o **Cliente** significa que se encontró implementación en Kai
 | 03 | Ficha de identidad, buscador de ajustes, ayuda y accesos rápidos | Capturas | Ayuda y diez categorías | Buscar por función y llegar al ajuste en un paso. |
 | 03 | Idioma, apariencia, inicio, bandeja, avisos y versión | Cliente + Capturas | Apariencia local, integración simulada | Verificar idioma completo, cierre y reapertura antes de ofrecer inicio automático. |
 | 04 | Servidores de encuentro, retransmisión y API, perfiles y QR Android | Panel + Infra | Selección simulada | Panel. Validar configuración y QR de prueba sin exponer secretos. |
-| 04 | Conexión directa, retransmisión y reconexión | Motor | Simulación | Probar ambas rutas en laboratorio, identificar la ruta real y manejar cortes. |
+| 04 | Conexión directa, retransmisión y reconexión | Motor | Núcleo: cliente TLS 1.3 con clave del servidor fijada (Mbed TLS 4.1 LTS), probado en memoria. Sin sockets ni relay todavía | Probar ambas rutas en laboratorio, identificar la ruta real y manejar cortes. |
 | 04 | Permisos de sesión, aceptación, bloqueo de solicitudes y desconexión | Cliente + Capturas | Simulación | Receptor aprueba permisos concretos, conserva indicador visible y puede revocarlos. |
 | 04 | Historial por sesión, inicio, autorización, fin, eventos repetidos y desordenados | Panel | Lista local | Auditoría. Un reintento no duplica una sesión. Separar rechazo de conexión aceptada. |
 | 05 | Primer escritorio compartido | Motor | Núcleo C++ propio: captura GDI y encuadre probados en x86/x64. Sin red, TLS ni video | Windows a Windows, primero solo ver. Cerrar en cualquiera de los extremos detiene la transmisión. |
