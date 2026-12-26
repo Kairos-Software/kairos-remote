@@ -13,3 +13,5 @@ El cliente, el servicio de registro, la lógica del protocolo de aplicación y e
 5. Al terminar cada intervención, actualizar CONTINUIDAD.md con autor, cambios, archivos, pruebas, límites y próximos pasos. Actualizar la columna Actual del plan cuando cambie una función. Conservar el historial y omitir secretos.
 
 Actualización 014 · La parte local del registro central ya está implementada. Leer Registro/Central/README.md antes de retomar la etapa 01. No desplegar el laboratorio como servidor de producción.
+
+Actualización 015 · El repositorio git está en la raíz (rama main) y excluye KAIROS SOPORTE. Windows 7 SP1+ y Android 7+ son obligatorios. Leer DECISION-TECNOLOGIA.md antes de escribir código del cliente o del motor. Hacer commit al cerrar cada intervención.

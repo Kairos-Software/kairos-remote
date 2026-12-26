@@ -24,7 +24,7 @@ Conexión directa: el vídeo viaja entre los equipos. El límite de señalizaci�
 Son límites por cuota para ese horario, no máximos técnicos. A 2 Mbps y 720 h serían 2 o 4 sesiones continuas respectivamente. Probar en entorno aislado primero 5, luego 10 sesiones, midiendo CPU, RAM, latencia, pérdida y consumo real. No hay pruebas de carga realizadas.
 
 ## Objetivos de prueba
-La flecha va desde quien da asistencia hacia quien la recibe. Mínimos deseados Windows 7 y Android 7. Validar también versiones recientes.
+La flecha va desde quien da asistencia hacia quien la recibe. Mínimos obligatorios (propietario, entrada 015): Windows 7 SP1 y Android 7 (API 24), incluidos equipos de 32 bits. Ver DECISION-TECNOLOGIA.md. Validar también versiones recientes.
 
 | Origen → destino | Ver pantalla | Control autorizado | Directa / vía VPS |
 |---|---|---|---|

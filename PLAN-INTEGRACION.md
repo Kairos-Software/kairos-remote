@@ -59,7 +59,7 @@ El identificador público de nueve cifras pertenece a Kairos Remote. El UUID int
 
 ### Decisiones pendientes
 
-- Desarrollar el motor y la lógica de sesión de Kairos de forma independiente. Elegir estándares y bibliotecas de propósito general con procedencia documentada. Validar Windows 7 y Android 7 por separado.
+- Desarrollar el motor y la lógica de sesión de Kairos de forma independiente. Stack propuesto en DECISION-TECNOLOGIA.md (entrada 015): núcleo C++17, WPF .NET Framework 4.8, Kotlin, TLS 1.3 con Mbed TLS y VP8. Pendiente de aprobación. Windows 7 SP1 y Android 7 son obligatorios y se validan por separado.
 - La referencia guarda accesos cifrados con permisos separados y registro de lecturas. No migrar contraseñas ni habilitar acceso no atendido por defecto. Definir necesidad y controles antes de considerar esa función.
 - El motor incluye páginas de cámara, terminal y redirección de puertos. Las capturas también sugieren proxy, Wake-on-LAN, descubrimiento, cuenta, licencias, segundo factor e inactividad. Mantenerlos fuera de la primera entrega y decidir cada uno por separado.
 - La demo propone Estable y Beta. Definir los canales propios sin depender de los del ejemplo. Separar firma del manifiesto y firma de editor.
