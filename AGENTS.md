@@ -74,7 +74,7 @@ Diseno/                 marca, maquetas y guía de interfaz
 Registro/               registro local SQLite y registro central de laboratorio (Node)
 Motor/                  núcleo C++ (API C, TLS, VP8, mensajes, captura) + pruebas
 Herramientas/           preparar/verificar entorno, probar todo, compilar libvpx
-Panel/                  (próximo) panel web Django + API de dispositivos
+Panel/                  panel web Django + API de alta y señal de dispositivos (ver Panel/README.md)
 Windows/                (próximo) aplicación Win32 C++
 Android/                (próximo) aplicación Kotlin + motor por JNI
 KAIROS SOPORTE/         referencia funcional, fuera de Git, no modificar

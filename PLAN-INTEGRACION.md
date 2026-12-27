@@ -17,14 +17,14 @@ Origen **Panel** o **Cliente** significa que se encontró implementación en Kai
 
 | Parte | Función que se reúne | Origen | Actual | Destino y criterio de aceptación |
 |---|---|---|---|---|
-| 01 | Código permanente, UUID y estado de registro | Panel + Cliente | PostgreSQL de laboratorio (Node) y SQLite separados. Se portará a Django con alta automática `POST /api/v1/enroll` (entrada 020) | Registro central. Dos altas simultáneas de una misma instalación devuelven el mismo código. |
+| 01 | Código permanente, UUID y estado de registro | Panel + Cliente | **Django:** alta automática `POST /api/v1/enroll` idempotente, ID atómico, colisiones y bajas sin reutilización, probada con concurrencia real (entrada 021). Falta el cliente en la app | Registro central. Dos altas simultáneas de una misma instalación devuelven el mismo código. |
 | 01 | Resolver el ID público de Kairos contra su registro propio | Kairos Remote | Resolución interna probada en PostgreSQL | Una instalación activa por código. No existe mapeo con identificadores de terceros. |
-| 02 | Usuarios técnicos, ingreso, salida y administración | Panel | Falta. Decidido Django + PostgreSQL en kairosremote.grupokairosarg.com (entrada 020) | Panel. Separar la cuenta de quien opera de la identidad del dispositivo. |
-| 02 | Roles y excepciones individuales | Panel | Falta | Verificar permisos en cada operación del servidor, incluso sin interfaz. |
-| 02 | Clientes, asignación, alias y equipos sin cliente | Panel + Capturas | Solo nombres de muestra | Ficha. Editar el alias conserva el código y el historial. |
+| 02 | Usuarios técnicos, ingreso, salida y administración | Panel | Ingreso y salida en el panel Django; usuarios en /admin/ (entrada 021) | Panel. Separar la cuenta de quien opera de la identidad del dispositivo. |
+| 02 | Roles y excepciones individuales | Panel | Roles Técnico, Supervisor y Administrador (grupos de Django) más permisos individuales, verificados en cada vista (entrada 021) | Verificar permisos en cada operación del servidor, incluso sin interfaz. |
+| 02 | Clientes, asignación, alias y equipos sin cliente | Panel + Capturas | Clientes en /admin/; alias y cliente en la ficha; la señal nunca los pisa (entrada 021) | Ficha. Editar el alias conserva el código y el historial. |
 | 02 | Inventario de SO, nombre de equipo, CPU, memoria y versiones de producto y motor | Panel | Falta | Ficha técnica. Actualizar datos técnicos sin pisar campos manuales. Minimizar información personal. |
-| 02 | Presencia, última actividad y versión de inventario | Panel | Estado demo | Pasar a desconectado tras vencer el plazo. No confundir presencia con sesión activa. |
-| 02 | Búsqueda y filtros por cliente, estado, sin asignar y contadores | Panel | Falta | Panel. Comprobar filtros combinados y listas vacías. |
+| 02 | Presencia, última actividad y versión de inventario | Panel | `POST /api/v1/heartbeat`; en línea si hubo señal en los últimos 60 s (entrada 021) | Pasar a desconectado tras vencer el plazo. No confundir presencia con sesión activa. |
+| 02 | Búsqueda y filtros por cliente, estado, sin asignar y contadores | Panel | Hecho en Equipos, con pruebas (entrada 021) | Panel. Comprobar filtros combinados y listas vacías. |
 | 03 | Recibir, copiar ID, dar asistencia, validar destino y avisar errores | Cliente | Local y simulación | Mantener las tarjetas y errores claros para código propio, inválido o desconectado. |
 | 03 | Agenda, grupos, favoritos, recientes, invitaciones, lista o tarjetas | Motor + Capturas | Favoritos y recientes locales, invitación simulada | Guardar por identidad interna. Separar los ejemplos de datos reales. |
 | 03 | Ficha de identidad, buscador de ajustes, ayuda y accesos rápidos | Capturas | Ayuda y diez categorías | Buscar por función y llegar al ajuste en un paso. |

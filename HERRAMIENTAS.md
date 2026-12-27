@@ -31,7 +31,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Herramientas\probar-todo.ps1
 | Git for Windows (Git Bash) | 2.56 | `C:\Program Files\Git` | Control de versiones y scripts `.sh` | GPL-2.0 |
 | Python | 3.13 | `%LOCALAPPDATA%\Programs\Python\Python313` | Entornos aislados de abajo | PSF |
 | Entorno generador nanopb | protobuf 7.37.0, grpcio-tools 1.86.0 (`Herramientas/requirements-generador.txt`) | `%LOCALAPPDATA%\KairosRemote\herramientas\nanopb-venv` | Generar `kairos.pb.c/h` al compilar | BSD-3 / Apache-2.0 |
-| Entorno del panel | `Panel/requirements.txt` (cuando exista) | `%LOCALAPPDATA%\KairosRemote\herramientas\panel-venv` | Django + PostgreSQL | Varias |
+| Entorno del panel | `Panel/requirements.txt`: Django 5.2.20 LTS, psycopg 3.3.10 | `%LOCALAPPDATA%\KairosRemote\herramientas\panel-venv` | Panel web y API | BSD-3 / LGPL-3.0 |
+| PostgreSQL de desarrollo | 17.12 (binarios embebidos `@embedded-postgres/windows-x64@17.12.0-beta.19`) | `%LOCALAPPDATA%\KairosRemote\lab` (binarios), `...\panel\pgdata` (datos del panel, puerto 55440) | Pruebas del panel y del laboratorio | PostgreSQL |
 | Node.js | 26.x | Sistema | Registro central de laboratorio (`Registro/Central`) | MIT |
 | JDK | Microsoft OpenJDK 17 | `C:\Program Files\Microsoft\jdk-17*` | Gradle y SDK de Android | GPL-2.0 + Classpath |
 | Android cmdline-tools | 24.0 (SHA-1 verificado), incluye el «Android CLI» (`android.exe`) | `D:\Android\Sdk\cmdline-tools\latest` | Instalar paquetes del SDK (`android --no-metrics sdk install ...`; sdkmanager está obsoleto) | Términos del SDK de Android: https://developer.android.com/studio/terms |
@@ -57,6 +58,9 @@ Las bibliotecas que se compilan dentro del producto (Mbed TLS, libvpx, nanopb), 
 | MSBuild: `error MSB1016` | PowerShell 5.1 parte `-v:minimal` | Se pasa como `'-v:minimal'` |
 | `Falta libvpx en .../libvpx/x64` tras cambiar de carpeta | Valor viejo en la caché de CMake | La ruta ya no se guarda en caché |
 | Captura «OMITIDA» o `captura GDI: 0x0` | PC bloqueada o aviso de UAC: el escritorio visible es el seguro | Desbloquear y repetir. A futuro, el servicio deberá capturar Winlogon |
+| `pg_local.py iniciar` no termina nunca | `pg_ctl start` deja el servidor heredando las tuberías de subprocess | `pg_ctl start` se ejecuta sin capturar la salida (va a `postgres.log`) |
+| `FileNotFoundError` al crear la base | El paquete embebido no trae `psql.exe` | La base se crea con psycopg |
+| La búsqueda no encuentra «Óptica» buscando «óptica» | Configuración regional `C`: solo distingue mayúsculas en ASCII | El clúster se crea con `--locale-provider=builtin --builtin-locale=C.UTF-8` |
 | sdkmanager: `Package platforms not found` o muestra su ayuda | sdkmanager 24.0 está obsoleto, `;` en nombres pasados a un `.bat` y no acepta `--no-metrics` | Se usa el Android CLI (`android.exe --no-metrics --sdk=... sdk install nombre/version`) |
 | El CLI descarga «Android CLI» y muestra un aviso de métricas | Google recolecta estadísticas de uso salvo `--no-metrics` | Siempre se pasa `--no-metrics` |
 

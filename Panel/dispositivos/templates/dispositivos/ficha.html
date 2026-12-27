@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block titulo %}Equipo {{ equipo.codigo_formateado }}{% endblock %}
+{% block contenido %}
+<a href="{% url 'equipos' %}">← Equipos</a>
+<div class="etiqueta" style="margin-top:14px">Ficha del equipo</div>
+<h1>{{ equipo.alias|default:equipo.nombre_equipo|default:"Sin nombre" }}</h1>
+<p><span class="codigo">{{ equipo.codigo_formateado }}</span>
+  {% if equipo.baja %}<span class="estado">Dado de baja</span>{% elif equipo.en_linea %}<span class="estado en-linea">En línea</span>{% else %}<span class="estado">Sin conexión</span>{% endif %}</p>
+
+<div class="ficha">
+  <section class="tarjeta">
+    <h2 style="margin-top:0">Datos técnicos</h2>
+    <p class="tenue">Los informa la aplicación en cada señal. No se editan a mano.</p>
+    <dl class="datos">
+      <dt>Nombre del equipo</dt><dd>{{ equipo.nombre_equipo|default:"—" }}</dd>
+      <dt>Sistema</dt><dd>{{ equipo.get_sistema_display|default:"—" }} {{ equipo.version_sistema }}</dd>
+      <dt>Arquitectura</dt><dd>{{ equipo.get_arquitectura_display|default:"—" }}</dd>
+      <dt>Versión de Kairos</dt><dd>{{ equipo.version_kairos|default:"—" }}</dd>
+      <dt>Última señal</dt><dd>{{ equipo.ultima_senal|date:"d/m/Y H:i:s"|default:"—" }}</dd>
+      <dt>Última IP</dt><dd>{{ equipo.ultima_ip|default:"—" }}</dd>
+      <dt>Alta</dt><dd>{{ equipo.alta|date:"d/m/Y H:i" }}</dd>
+      {% if equipo.baja %}<dt>Baja</dt><dd>{{ equipo.baja|date:"d/m/Y H:i" }}</dd>{% endif %}
+    </dl>
+  </section>
+
+  <div class="pila">
+    <section class="tarjeta">
+      <h2 style="margin-top:0">Asignación</h2>
+      {% if puede_editar %}
+        <form method="post" class="pila">{% csrf_token %}
+          <div><label for="id_alias">Alias</label>{{ formulario.alias }}{{ formulario.alias.errors }}</div>
+          <div><label for="id_cliente">Cliente</label>{{ formulario.cliente }}{{ formulario.cliente.errors }}</div>
+          <button class="boton" type="submit">Guardar</button>
+        </form>
+      {% else %}
+        <dl class="datos"><dt>Alias</dt><dd>{{ equipo.alias|default:"—" }}</dd><dt>Cliente</dt><dd>{{ equipo.cliente|default:"Sin asignar" }}</dd></dl>
+      {% endif %}
+    </section>
+    {% if puede_dar_baja %}
+    <section class="tarjeta">
+      <h2 style="margin-top:0">{% if equipo.baja %}Reactivar{% else %}Dar de baja{% endif %}</h2>
+      <p class="tenue">{% if equipo.baja %}El equipo vuelve a recibir señales con el mismo ID.{% else %}Deja de aceptar señales de este equipo. Su ID queda reservado y nunca se reutiliza.{% endif %}</p>
+      <form method="post" action="{% url 'cambiar_baja' equipo.pk %}" class="pila">{% csrf_token %}
+        <label><input type="checkbox" name="confirmo" value="si"> Confirmo</label>
+        <button class="boton {% if not equipo.baja %}peligro{% else %}secundario{% endif %}" type="submit">{% if equipo.baja %}Reactivar{% else %}Dar de baja{% endif %}</button>
+      </form>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

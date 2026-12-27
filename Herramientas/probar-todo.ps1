@@ -28,6 +28,17 @@ try {
     Ejecutar 'Registro central (npm test)' { Push-Location (Join-Path $raiz 'Registro\Central'); npm.cmd test; Pop-Location }
   }
 
+  # Panel web Django: PostgreSQL de desarrollo, chequeos, migraciones al dia y pruebas.
+  $pyPanel = Join-Path $env:LOCALAPPDATA 'KairosRemote\herramientas\panel-venv\Scripts\python.exe'
+  $env:PYTHONIOENCODING = 'utf-8'
+  Push-Location (Join-Path $raiz 'Panel')
+  try {
+    Ejecutar 'Panel: PostgreSQL de desarrollo' { & $pyPanel pg_local.py iniciar }
+    Ejecutar 'Panel: manage.py check' { & $pyPanel manage.py check }
+    Ejecutar 'Panel: migraciones al dia' { & $pyPanel manage.py makemigrations --check --dry-run }
+    Ejecutar 'Panel: pruebas (manage.py test)' { & $pyPanel manage.py test dispositivos }
+  } finally { Pop-Location }
+
   # Motor C++: libvpx precompilada por arquitectura, luego CMake + ctest + verificacion de Windows.
   foreach ($preset in $Presets) {
     $arq = if ($preset -like '*x86') { 'x86' } else { 'x64' }

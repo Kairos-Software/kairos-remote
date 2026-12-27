@@ -85,6 +85,22 @@ if (Test-Path $reqPanel) {
 Paso 'Node.js'
 if (Get-Command node -ErrorAction SilentlyContinue) { Write-Host "  ya instalado: node $(node --version)" } else { Instalar-Winget 'OpenJS.NodeJS.LTS' }
 
+# ---- 4b. PostgreSQL 17 de desarrollo (binarios embebidos, solo esta PC) ----------------------
+# Los usan el registro central de laboratorio (puerto 55439) y el panel (Panel/pg_local.py, 55440).
+Paso 'PostgreSQL 17 de desarrollo (binarios embebidos)'
+$lab = Join-Path $env:LOCALAPPDATA 'KairosRemote\lab'
+$pgCtl = Join-Path $lab 'node_modules\@embedded-postgres\windows-x64\native\bin\pg_ctl.exe'
+if (Test-Path $pgCtl) { Write-Host '  ya instalado' } else {
+  New-Item -ItemType Directory -Force -Path $lab | Out-Null
+  npm.cmd install --prefix $lab --ignore-scripts --no-audit --no-fund '@embedded-postgres/windows-x64@17.12.0-beta.19'
+  if ($LASTEXITCODE -ne 0) { throw 'Fallo la instalacion de los binarios de PostgreSQL' }
+}
+foreach ($carpeta in @('Registro\Central')) {
+  if (-not (Test-Path (Join-Path $raiz "$carpeta\node_modules"))) {
+    Push-Location (Join-Path $raiz $carpeta); npm.cmd ci --ignore-scripts --no-audit --no-fund; Pop-Location
+  }
+}
+
 # ---- 5. Android: JDK 17, SDK de linea de comandos, NDK y CMake --------------------------------
 if (-not $SinAndroid) {
   Paso 'JDK 17 (Microsoft Build of OpenJDK)'

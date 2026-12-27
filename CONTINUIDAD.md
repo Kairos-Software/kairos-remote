@@ -4,47 +4,39 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 020 · Claude · 2026-12-26
+**Actualizado:** entrada 021 · Claude · 2026-12-26
 
-**Funciona y está probado** (`Herramientas\probar-todo.ps1` da TODO OK en 18 verificaciones):
-- Registro local SQLite (4 pruebas) y registro central de laboratorio en Node + PostgreSQL embebido (`npm test`).
-- Motor C++ (`Motor/`) con API C `kr_*`:
-  - Encuadre del protocolo.
-  - Captura GDI.
-  - Cliente TLS 1.3 con clave fijada (Mbed TLS 4.1.2 LTS, con entropía propia compatible con Vista).
-  - Video VP8 (libvpx 1.17.0).
-  - Mensajes de sesión (nanopb 0.4.9.3).
-- Compila y pasa las pruebas en cuatro presets:
-  - `vista-x64` y `vista-x86`: toolset v141_xp, subsistema 6.00. Es el producto.
-  - `win7-x64` y `win7-x86`: toolset v143. Son de pruebas.
-- Los binarios se verifican compatibles con Vista o 7 con `Herramientas\verificar-windows.ps1`.
+**Funciona y está probado** (`Herramientas\probar-todo.ps1`):
+- **Panel web y API** (`Panel/`, Django 5.2 LTS + PostgreSQL), 35 pruebas:
+  - Alta automática `POST /api/v1/enroll`: idempotente, ID atómico de 9 cifras, colisiones con reintento, sin reutilizar números.
+  - Señal `POST /api/v1/heartbeat` y `GET /salud/`.
+  - Ingreso, vista Equipos (contadores, búsqueda, filtros), ficha (alias, cliente, baja y reactivación) y roles Técnico, Supervisor y Administrador.
+  - Probado de punta a punta con `Panel/simular_dispositivo.py`: el equipo aparece solo en el panel.
+- **Registro local SQLite** y **registro central de laboratorio en Node.** Este último queda como referencia: la lógica ya vive en Django.
+- **Motor C++** (`Motor/`): encuadre, captura GDI, TLS 1.3 con clave fijada, VP8 y mensajes, en los presets `vista-x64`, `vista-x86` (producto, v141_xp), `win7-x64` y `win7-x86`.
 
 **No existe todavía:**
-- Aplicación Win32 (interfaz).
-- Panel web Django y API de alta automática.
+- Aplicación Win32 (interfaz) y su conexión al panel.
 - Sockets y relay.
 - Aplicación Android.
-- Instalador.
+- En el panel: versiones, descargas, configuración, historial de sesiones y auditoría.
+- Despliegue en la VPS.
 
-**Sin probar:**
-- Ejecución en Vista y 7 reales.
-- Rendimiento en equipos antiguos.
+**Sin probar:** ejecución en Vista y 7 reales, y Android real.
 
-**Decisiones vigentes (entrada 020):**
-- Interfaz Windows Win32 nativa en C++ con GDI+.
-- Panel y API en Django + PostgreSQL en kairosremote.grupokairosarg.com.
-- Toolset v141_xp para Vista.
-- Detalle en DECISION-TECNOLOGIA.md.
+**Decisiones vigentes:**
+- Interfaz Win32 C++ (GDI+).
+- Panel Django + PostgreSQL en kairosremote.grupokairosarg.com.
+- v141_xp para Vista.
+- Detalle en DECISION-TECNOLOGIA.md y Panel/README.md (contrato de la API).
 
-**Próximo paso:** etapa 01/02 del panel.
-1. Crear `Panel/` con Django + PostgreSQL de laboratorio, `Panel/requirements.txt` y sus pruebas.
-2. Pasar a Django la lógica del registro central (alta idempotente, ID atómico, colisiones, bajas sin reutilización).
-3. Agregar `POST /api/v1/enroll` (alta automática) y `POST /api/v1/heartbeat` (presencia e inventario).
-4. Armar la vista Equipos con contadores, búsqueda y filtros (REQUISITOS.md §5).
-Después: sockets y relay de pruebas, y la aplicación Win32 que se registre sola y muestre su ID.
+**Próximo paso:** que la app de Windows se registre sola.
+1. Agregar al motor C++ un cliente HTTP mínimo con WinHTTP (Vista+) para el alta y la señal, según el contrato de Panel/README.md.
+2. Guardar el token protegido con DPAPI.
+3. Crear la primera ventana Win32 (diseño 4, maximizada, consciente del DPI) que muestre el ID recibido y el estado «Registrado», «Sin conexión» o «Local».
+Después: sockets y relay de pruebas para la primera sesión «solo ver».
 
 **Para retomar:** AGENTS.md → «Cómo retomar el trabajo».
-
 ## Encargo
 Nueva aplicación de asistencia remota. Avanzar por etapas con el usuario. KAIROS SOPORTE es solo referencia. Imagenes contiene los originales. Hay una VPS operativa según el usuario. Mantener las pruebas locales separadas de producción.
 
@@ -209,3 +201,29 @@ Límites:
 - La entropía propia está probada en Windows 10 vía TLS, no en Vista.
 - Asistir equipos con la sesión bloqueada o con UAC requerirá que el servicio de Windows capture el escritorio seguro (Winlogon).
 Próximo paso: el indicado en Estado actual (panel Django y alta automática).
+
+## 021 · Claude · Panel web Django y alta automática de dispositivos
+Pedido del usuario: continuar con el panel web y el alta automática (aprobado: «Sí, seguí»).
+Decisiones del propietario: ninguna nueva (Django + PostgreSQL ya aprobado en 020).
+Cambios y archivos:
+- `Panel/` nuevo: kairos_panel/ (settings con modos desarrollo y producción, urls, wsgi), dispositivos/ (models, servicios, api, vistas, forms, admin, migraciones 0001 y 0002 con trigger, plantillas y 4 archivos de prueba), templates/, static/panel/ (CSS del diseño 4 e icono de la marca), pg_local.py (PostgreSQL de desarrollo), simular_dispositivo.py, requirements.txt (Django 5.2.20, psycopg 3.3.10) y README.md con el contrato de la API.
+- Herramientas: preparar-entorno instala los binarios de PostgreSQL 17 y el entorno del panel; verificar-entorno los muestra; probar-todo agrega check, migraciones al día y pruebas del panel.
+Pruebas ejecutadas:
+- `manage.py test dispositivos`: 35 de 35 OK, contra PostgreSQL 17.
+  - API: validación, límites, clave de alta, bajas, ID que no sirve como credencial.
+  - Base de datos: trigger de inmutabilidad, unicidad y 9 cifras.
+  - Concurrencia real con hilos: 12 altas simultáneas del mismo token dan 1 ID; 40 instalaciones dan 40 IDs; 8 instalaciones con 8 códigos posibles, todas resueltas.
+  - Panel: ingreso, 403 sin permiso, contadores, búsqueda con acentos y por ID parcial o con espacios, filtros, edición por rol, baja y reactivación.
+- De punta a punta con runserver: dos equipos simulados se dieron de alta (IDs 140 256 574 y 362 393 762) y aparecieron solos en Equipos como «Sin asignar» y «En línea». Pasado un minuto pasaron a «Sin conexión».
+- Navegador integrado a 390, 1024 y 1920 px: sin desplazamiento horizontal. La tabla se desplaza dentro de su recuadro.
+Problemas encontrados y resueltos:
+- `pg_ctl start` colgaba a subprocess porque el servidor heredaba las tuberías.
+- El paquete embebido no trae psql: la base se crea con psycopg.
+- Con la configuración regional `C`, la búsqueda no encontraba «Óptica» buscando «óptica». Se recreó el clúster con el proveedor builtin C.UTF-8; en producción la base debe ser UTF-8 con mayúsculas Unicode.
+- Filtros desbordados en anchos medianos y página ensanchada en móvil por `1fr` en la grilla.
+Cuenta local de prueba: `admin-prueba`, con la contraseña en %LOCALAPPDATA%\KairosRemote\panel\admin-prueba.txt (solo esta PC, fuera del repositorio).
+Límites:
+- El panel no está desplegado.
+- La API todavía no la usa ninguna app real, solo el simulador.
+- Sin auditoría de accesos ni historial de sesiones.
+Próximo paso: el indicado en Estado actual.

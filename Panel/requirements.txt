@@ -1,0 +1,6 @@
+# Panel web y API de Kairos Remote. Versiones con más de dos semanas de publicación al
+# 2026-12-26. Django 5.2 es LTS (soporte hasta abril de 2028) y funciona con Python 3.12
+# (Ubuntu 24.04 en la VPS) y 3.13 (desarrollo en Windows).
+Django==5.2.20
+psycopg==3.3.10
+psycopg-binary==3.3.10

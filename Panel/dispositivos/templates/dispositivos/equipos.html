@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block titulo %}Equipos{% endblock %}
+{% block contenido %}
+<div class="etiqueta">Centro de soporte</div>
+<h1>Equipos</h1>
+<p class="tenue">Cada instalación de Kairos Remote aparece sola al abrir la aplicación por primera vez.</p>
+
+<section class="contadores">
+  <div class="tarjeta contador"><span class="tenue">Equipos registrados</span><b>{{ contadores.registrados }}</b></div>
+  <div class="tarjeta contador destacado"><span class="estado en-linea">En línea</span><b>{{ contadores.en_linea }}</b></div>
+  <div class="tarjeta contador"><span class="tenue">Por asignar a cliente</span><b>{{ contadores.sin_cliente }}</b></div>
+</section>
+
+<form method="get" class="tarjeta filtros">
+  <div><label for="id_q">{{ filtro.q.label }}</label>{{ filtro.q }}</div>
+  <div><label for="id_cliente">{{ filtro.cliente.label }}</label>{{ filtro.cliente }}</div>
+  <div><label for="id_estado">{{ filtro.estado.label }}</label>{{ filtro.estado }}</div>
+  <button class="boton" type="submit">Buscar</button>
+  <a class="boton secundario" href="{% url 'equipos' %}">Limpiar</a>
+</form>
+
+<div class="tabla">
+  <table>
+    <thead><tr><th>Equipo</th><th>Cliente</th><th>ID de conexión</th><th>Estado</th><th>Última señal</th><th></th></tr></thead>
+    <tbody>
+    {% for e in pagina %}
+      <tr>
+        <td><div class="equipo-nombre">{{ e.alias|default:e.nombre_equipo|default:"Sin nombre" }}</div>
+            <div class="tenue">{{ e.get_sistema_display|default:"—" }}{% if e.version_sistema %} · {{ e.version_sistema }}{% endif %}{% if e.arquitectura %} · {{ e.arquitectura }}{% endif %}</div></td>
+        <td>{{ e.cliente|default:"Sin asignar" }}</td>
+        <td><span class="codigo">{{ e.codigo_formateado }}</span></td>
+        <td>{% if e.en_linea %}<span class="estado en-linea">En línea</span>{% else %}<span class="estado">Sin conexión</span>{% endif %}</td>
+        <td>{{ e.ultima_senal|date:"d/m/Y H:i:s"|default:"—" }}</td>
+        <td><a class="boton secundario" href="{% url 'ficha' e.pk %}">Ver ficha</a></td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="6" class="vacio">
+        {% if contadores.registrados %}Ningún equipo coincide con la búsqueda.{% else %}Todavía no hay equipos. Aparecen solos cuando se instala y abre Kairos Remote en un dispositivo.{% endif %}
+      </td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if pagina.paginator.num_pages > 1 %}
+<div class="paginas">
+  {% if pagina.has_previous %}<a class="boton secundario" href="?{{ parametros }}&pagina={{ pagina.previous_page_number }}">Anterior</a>{% endif %}
+  <span class="tenue">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} · {{ pagina.paginator.count }} equipos</span>
+  {% if pagina.has_next %}<a class="boton secundario" href="?{{ parametros }}&pagina={{ pagina.next_page_number }}">Siguiente</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,70 @@
+# Panel web y API de dispositivos · Kairos Remote
+
+Django 5.2 LTS + PostgreSQL. En producción vivirá en **https://kairosremote.grupokairosarg.com**; todavía no está desplegado. Es código nuevo y no copia nada del panel de KAIROS SOPORTE (decisión 013). Los requisitos están en [../REQUISITOS.md](../REQUISITOS.md) §4 y §5.
+
+## Qué funciona hoy
+
+- **Alta automática:** `POST /api/v1/enroll`.
+  - La app se registra sola y recibe su ID de 9 cifras.
+  - Es idempotente: el mismo token devuelve siempre el mismo ID, también ante altas simultáneas.
+  - Asigna el ID de forma atómica y reintenta si el número ya existe.
+  - Nunca reutiliza IDs: las bajas son lógicas y un trigger de PostgreSQL impide cambiar o borrar.
+- **Presencia e inventario:** `POST /api/v1/heartbeat` (cada 30 s). Nunca pisa alias ni cliente.
+- **Estado del servicio:** `GET /salud/`.
+- **Panel:**
+  - Ingreso con usuario y contraseña.
+  - Equipos: contadores de registrados, en línea y sin cliente; búsqueda por alias, nombre, cliente o ID, incluso con espacios o parcial; filtros por cliente y estado; paginación.
+  - Ficha del equipo: datos técnicos, alias y cliente, baja y reactivación con confirmación.
+  - Se adapta a teléfonos y a monitores grandes.
+- **Administración (`/admin/`):**
+  - Clientes.
+  - Usuarios y permisos.
+  - Roles iniciales: **Técnico** (ver), **Supervisor** (ver, editar equipos y clientes) y **Administrador** (todo, incluidas las bajas). Los permisos se verifican en el servidor en cada vista.
+
+**Pendiente:** versiones de la app, descargas, configuración, historial de sesiones, auditoría y despliegue en la VPS.
+
+## Ejecutar en desarrollo
+
+Requisitos: `Herramientas\preparar-entorno.ps1`, que crea el entorno `panel-venv` e instala los binarios de PostgreSQL 17.
+
+```powershell
+$py = "$env:LOCALAPPDATA\KairosRemote\herramientas\panel-venv\Scripts\python.exe"
+cd Panel
+& $py pg_local.py iniciar          # PostgreSQL solo en 127.0.0.1:55440
+& $py manage.py migrate
+& $py manage.py createsuperuser    # cuenta local de prueba
+& $py manage.py runserver 127.0.0.1:8770
+& $py simular_dispositivo.py       # en otra terminal: un "equipo" se da de alta y aparece en el panel
+```
+
+Pruebas: `& $py manage.py test dispositivos`, o todo el proyecto con `Herramientas\probar-todo.ps1`.
+
+- **Secretos de desarrollo:** se generan solos en `%LOCALAPPDATA%\KairosRemote\panel\` (`django.secret` y `pg.secret`), fuera del repositorio.
+- **Base de desarrollo:** usa el proveedor `builtin C.UTF-8`, para que las búsquedas sin distinguir mayúsculas funcionen con acentos.
+
+## Contrato de la API (lo implementan las apps de Windows y Android)
+
+| | Alta `POST /api/v1/enroll` | Señal `POST /api/v1/heartbeat` |
+|---|---|---|
+| Autenticación | `Authorization: Bearer <64 hex>`: 32 bytes aleatorios que la app genera una vez y guarda protegidos (DPAPI / Keystore). El servidor solo guarda su SHA-256 | Igual |
+| Clave del instalador | `X-Kairos-Alta`, solo si se configura `KAIROS_CLAVE_ALTA` | No se usa |
+| Cuerpo (JSON, máx. 16 KiB, todo opcional) | `nombre_equipo` (≤128), `sistema` (`windows`, `android`), `version_sistema` (≤128), `arquitectura` (`x86`, `x64`, `arm`, `arm64`, `x86_64`), `version_kairos` (≤32) | Igual |
+| Respuesta correcta | `201` nuevo o `200` existente, con `{"codigo": 123456789, "nuevo": bool, "intervalo": 30}` | `200` con `{"codigo": ..., "intervalo": 30}` |
+| Errores | `400` JSON o campo inválido, `401` token, `403` clave de alta o equipo dado de baja, `413` cuerpo grande, `429` límite por IP, `503` sin servicio | `400`, `401`, `403` desconocido o dado de baja, `429`, `503` |
+
+- **Límites por IP**, compartidos entre procesos mediante PostgreSQL: 60 altas por hora y 600 señales por minuto. Se configuran con variables de entorno.
+- **Proxies:** solo se confía en `X-Real-IP` si `REMOTE_ADDR` está en `KAIROS_PROXIES_CONFIABLES`.
+- **El ID no es una credencial.** Ninguna operación acepta un ID como autorización, y estar registrado no da acceso a nada.
+
+## Producción (cuando el propietario lo pida)
+
+Con `KAIROS_ENTORNO=produccion` son obligatorias:
+- `KAIROS_SECRET_KEY`
+- `KAIROS_DB_CLAVE`
+
+Son opcionales:
+- `KAIROS_HOSTS`, por defecto `kairosremote.grupokairosarg.com`.
+- `KAIROS_DB_NOMBRE`, `KAIROS_DB_USUARIO`, `KAIROS_DB_HOST` y `KAIROS_DB_PUERTO`.
+- `KAIROS_CLAVE_ALTA` y `KAIROS_PROXIES_CONFIABLES`.
+
+Se activan cookies seguras, HSTS y redirección a HTTPS. La base PostgreSQL de producción debe crearse en UTF-8, con una configuración regional que convierta mayúsculas y minúsculas Unicode (por ejemplo `es_AR.UTF-8` o `C.UTF-8` builtin). El despliegue (Gunicorn, Nginx y systemd en la VPS) se preparará en su propia etapa, sin tocar soporte.grupokairosarg.com.

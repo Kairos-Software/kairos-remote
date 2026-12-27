@@ -28,6 +28,11 @@ $pyGen = Join-Path $herr 'nanopb-venv\Scripts\python.exe'
 $pyOk = Test-Path $pyGen
 $pyVer = if ($pyOk) { (& $pyGen -c "import google.protobuf, grpc_tools; print('protobuf', google.protobuf.__version__)") } else { '' }
 Fila 'Python generador nanopb' $pyVer ($pyOk -and $LASTEXITCODE -eq 0)
+$pyPanel = Join-Path $herr 'panel-venv\Scripts\python.exe'
+$panelVer = if (Test-Path $pyPanel) { (& $pyPanel -c "import django, psycopg; print('Django', django.get_version(), '/ psycopg', psycopg.__version__)") } else { '' }
+Fila 'Python del panel (Django)' $panelVer ((Test-Path $pyPanel) -and $LASTEXITCODE -eq 0)
+$pg = Join-Path $env:LOCALAPPDATA 'KairosRemote\lab\node_modules\@embedded-postgres\windows-x64\native\bin\pg_ctl.exe'
+Fila 'PostgreSQL 17 de desarrollo' '' (Test-Path $pg)
 $node = Get-Command node -ErrorAction SilentlyContinue
 Fila 'Node.js' ($(if ($node) { node --version } else { '' })) ([bool]$node)
 
