@@ -42,6 +42,23 @@ const wchar_t kPanelProduccion[] = L"https://kairosremote.grupokairosarg.com";
 constexpr UINT WM_APP_ESTADO = WM_APP + 1;
 
 Configuracion g_config;
+RectF boton, demo;
+bool prueba = false;
+bool copiado = false;
+Image* logo = nullptr;
+IStream* datosLogo = nullptr;
+
+void cargar_logo(HINSTANCE instancia) {
+    HRSRC r = FindResourceW(instancia, MAKEINTRESOURCEW(2), RT_RCDATA);
+    if (!r) return;
+    DWORD n = SizeofResource(instancia, r);
+    const void* src = LockResource(LoadResource(instancia, r));
+    if (!src || CreateStreamOnHGlobal(nullptr, TRUE, &datosLogo) != S_OK) return;
+    LARGE_INTEGER inicio = {};
+    if (datosLogo->Write(src, n, nullptr) != S_OK ||
+        datosLogo->Seek(inicio, STREAM_SEEK_SET, nullptr) != S_OK) return;
+    logo = Image::FromStream(datosLogo);
+}
 
 // ---- Paleta del diseño 4 ------------------------------------------------------------
 
@@ -77,7 +94,8 @@ Presentacion presentar(const Vista& v) {
             break;
         case Estado::EnLinea:
             p.chip = verde;
-            p.detalle = L"Registrado en el panel de soporte. Compartí este ID con tu técnico.";
+            p.detalle = prueba ? L"Registro local activo. Las sesiones de asistencia aún son simuladas."
+                               : L"Registrado en el panel de soporte. Compartí este ID con tu técnico.";
             break;
         case Estado::SinConexion:
             p.chip = ambar;
@@ -188,8 +206,13 @@ void dibujar(HDC hdc, int ancho, int alto) {
     Pen linea(rgb(kLinea), 1.0f);
     g.DrawLine(&linea, 0.0f, barra - 0.5f, W, barra - 0.5f);
 
-    const REAL tamMarca = std::max(15.0f, 22.0f * s);
-    {
+    if (logo && logo->GetLastStatus() == Ok) {
+        const REAL wLogo = std::min(W * 0.4f, barra * 2.7f);
+        const REAL hLogo = wLogo * 240.0f / 984.0f;
+        g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+        g.DrawImage(logo, RectF(margen, (barra - hLogo) / 2, wLogo, hLogo));
+    } else {
+        const REAL tamMarca = std::max(15.0f, 22.0f * s);
         // Formato tipográfico: sin el margen extra de GDI+, el espacio entre palabras no
         // depende del tamaño de la ventana.
         Font f(fuente, tamMarca, FontStyleBold, UnitPixel);
@@ -249,7 +272,9 @@ void dibujar(HDC hdc, int ancho, int alto) {
     }
     const REAL altoEtiqueta = tamEtiqueta * 1.8f, altoCodigo = tamCodigo * 1.3f;
     const REAL altoAcento = std::max(2.0f, 3.0f * s), aire = std::max(10.0f, 18.0f * s);
-    const REAL altoAyuda = v.codigo != 0 ? tamAyuda * 2.0f : 0.0f;
+    boton = RectF();
+    demo = RectF();
+    const REAL altoAyuda = v.codigo != 0 ? tamAyuda * 3.2f + aire : 0.0f;
     const REAL th = std::min(libreAlto - 16.0f,
                              relleno + altoEtiqueta + altoCodigo + aire + altoAcento + aire + altoDetalle + altoAyuda +
                                  relleno);
@@ -281,8 +306,22 @@ void dibujar(HDC hdc, int ancho, int alto) {
               StringAlignmentCenter);
         y += altoDetalle;
         if (v.codigo != 0) {
-            texto(g, L"Ctrl+C copia el ID", fuente, FontStyleRegular, tamAyuda, kTenue,
-                  RectF(ix, y, interior, altoAyuda), StringAlignmentCenter);
+            const REAL bw = std::min(prueba ? (interior - aire) / 2 : interior, tamAyuda * 16);
+            boton = RectF((W - (prueba ? 2 * bw + aire : bw)) / 2, y + aire, bw, altoAyuda - aire);
+            GraphicsPath forma;
+            redondeado(forma, boton.X, boton.Y, boton.Width, boton.Height, tamAyuda * 0.75f);
+            LinearGradientBrush tinta(boton, rgb(copiado ? 0x69e7c3 : kAcento), rgb(0x48baff), 0.0f);
+            g.FillPath(&tinta, &forma);
+            texto(g, copiado ? L"ID copiado" : L"Copiar ID   ·   Ctrl+C", fuente, FontStyleBold,
+                  tamAyuda, kFondo, boton, StringAlignmentCenter);
+            if (prueba) {
+                demo = RectF(boton.X + bw + aire, boton.Y, bw, boton.Height);
+                GraphicsPath marco;
+                redondeado(marco, demo.X, demo.Y, bw, demo.Height, tamAyuda * 0.75f);
+                Pen borde(rgb(kAcento), 1.0f);
+                g.DrawPath(&borde, &marco);
+                texto(g, L"Probar menú  ·  F2", fuente, FontStyleBold, tamAyuda, kAcento, demo, StringAlignmentCenter);
+            }
         }
     }
 
@@ -325,11 +364,23 @@ void copiar_codigo(HWND hwnd) {
             memcpy(dst, t, bytes);
             GlobalUnlock(mem);
             if (SetClipboardData(CF_UNICODETEXT, mem) == nullptr) GlobalFree(mem);
+            else {
+                copiado = true;
+                SetTimer(hwnd, 1, 1600, nullptr);
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
         } else {
             GlobalFree(mem);
         }
     }
     CloseClipboard();
+}
+
+void abrir_demo(HWND hwnd) {
+    const Vista v = leer_vista();
+    if (!prueba || !v.codigo) return;
+    const std::wstring url = g_config.url_texto + L"/App/index.html#device=" + std::to_wstring(v.codigo);
+    ShellExecuteW(hwnd, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -365,7 +416,17 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                          SWP_NOZORDER | SWP_NOACTIVATE);
             return 0;
         }
+        case WM_TIMER:
+            KillTimer(hwnd, 1);
+            copiado = false;
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        case WM_LBUTTONUP:
+            if (demo.Contains(static_cast<REAL>(LOWORD(lp)), static_cast<REAL>(HIWORD(lp)))) abrir_demo(hwnd);
+            if (boton.Contains(static_cast<REAL>(LOWORD(lp)), static_cast<REAL>(HIWORD(lp)))) copiar_codigo(hwnd);
+            return 0;
         case WM_KEYDOWN:
+            if (wp == VK_F2) abrir_demo(hwnd);
             if (wp == 'C' && (GetKeyState(VK_CONTROL) & 0x8000) != 0) copiar_codigo(hwnd);
             return 0;
         case WM_DESTROY:
@@ -407,7 +468,9 @@ bool configurar(Configuracion* c) {
     for (int i = 1; i < argc && ok; ++i) {
         const std::wstring a = argv[i];
         const bool hay_valor = i + 1 < argc;
-        if (a == L"--panel" && hay_valor) {
+        if (a == L"--demo-local") {
+            prueba = true;
+        } else if (a == L"--panel" && hay_valor) {
             c->url_texto = argv[++i];
         } else if (a == L"--ca-prueba" && hay_valor) {
             ca_prueba = argv[++i];
@@ -428,6 +491,7 @@ bool configurar(Configuracion* c) {
         error_y_salir(error);
         return false;
     }
+    prueba = prueba && c->url.loopback;
     if (!ca_prueba.empty()) {
         // Reemplazar las raíces solo tiene sentido contra un panel de pruebas en este equipo.
         if (!c->url.loopback || !leer_texto(ca_prueba, &c->ca_pem)) {
@@ -476,6 +540,7 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
         return 3;
     }
 
+    cargar_logo(instancia);
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof wc;
     wc.lpfnWndProc = procedimiento;
@@ -503,6 +568,8 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
     }
 
     detener_trabajador(3000);
+    delete logo;
+    if (datosLogo) datosLogo->Release();
     GdiplusShutdown(gdiplus);
     WSACleanup();
     if (unica != nullptr) CloseHandle(unica);

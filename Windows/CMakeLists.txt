@@ -6,12 +6,13 @@ add_executable(kairos_remote WIN32
     src/conexion.cpp
     src/identidad.cpp
     src/inventario.cpp
+    marca.rc
     KairosRemote.manifest)
 set_target_properties(kairos_remote PROPERTIES
     OUTPUT_NAME KairosRemote
     # Junto a kairos_core.dll y las pruebas: build/<preset>/Release
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-target_link_libraries(kairos_remote PRIVATE kairos_core ws2_32 crypt32 gdiplus shell32 user32 gdi32)
+target_link_libraries(kairos_remote PRIVATE kairos_core ws2_32 crypt32 gdiplus ole32 shell32 user32 gdi32)
 
 if(MSVC)
     set_property(TARGET kairos_remote PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

@@ -76,5 +76,16 @@ El equipo aparece en la vista Equipos del panel como «Sin asignar» y «En lín
 
 - Servicio de Windows e instalador (identidad por máquina, inicio con el sistema).
 - Sesiones: sockets, relay y la primera sesión «solo ver».
-- Icono y recurso de versión.
+- Recurso de versión.
 - Probar en Vista y 7 reales.
+
+## Prueba integrada local · entrada 023
+
+Ejecutar **Probar Kairos Windows.cmd** en la raíz después de compilar vista-x86. Inicia PostgreSQL de desarrollo y aplica las migraciones locales de Django. El servidor HTTP escucha solo en http://127.0.0.1:8771/ y termina al cerrar la ventana nativa. No cerrar la consola antes que la ventana. PostgreSQL de desarrollo permanece disponible. Si el puerto está ocupado no se utiliza el servicio ajeno.
+
+- El ID proviene del panel Django. Identidad de prueba separada en %LOCALAPPDATA%/KairosRemote/panel/prueba-interactiva. No copiarla a otras máquinas.
+- Copiar ID o Ctrl+C copia las nueve cifras. El aviso dura 1,6 s.
+- Probar menú o F2 abre en el navegador la propuesta 4 con el ID público de esta prueba. Solo se habilita con --demo-local y panel local. Mantener abierta la app nativa. La demo guarda ajustes y favoritos por origen del navegador, separados de las demos de archivo y de la base de Django.
+- La página de ingreso del panel está en la dirección local indicada. Usar cuenta de desarrollo existente. No se necesita iniciar sesión para probar el menú.
+- Ni el ID visible ni el fragmento URL conceden acceso. La asistencia, los permisos y las invitaciones de la vista web siguen simulados. No abre sesiones remotas.
+- Kairos Remote.cmd y Kairos Registro Central.cmd siguen siendo las demostraciones anteriores (SQLite y laboratorio Node). No usar esos números para comprobar persistencia en Django.

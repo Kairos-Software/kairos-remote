@@ -4,13 +4,14 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 022 · Claude · 2026-12-26
+**Actualizado:** entrada 023 · ChatGPT · 2026-12-26
 
 **Funciona y está probado** (`Herramientas\probar-todo.ps1`, TODO OK en 22 verificaciones):
 - **App de Windows** (`Windows/`, Win32 C++ con GDI+), en los 4 presets:
   - Se registra sola en el panel: crea un token, lo guarda con DPAPI y conserva el ID entre arranques.
   - Envía la señal cada 30 s. Sin red muestra «Sin conexión», conserva el ID, reintenta y se recupera sola.
-  - Ventana maximizada, adaptable a cualquier tamaño y DPI, con el diseño 4. Muestra el ID y el estado; Ctrl+C copia el ID.
+  - Probar Kairos Windows.cmd inicia el panel de desarrollo en 127.0.0.1:8771 y la app nativa vista-x86. En la ventana maximizada están el logo, el ID real del panel local, Copiar ID y Probar menú (F2). Este último abre la propuesta 4 en el navegador con el mismo ID. Mantener abierta la ventana nativa.
+  - El menú y las sesiones simuladas siguen siendo HTML. No hay control de otro equipo. Ver Windows/README.md. Los lanzadores anteriores son demos independientes.
   - Probada de punta a punta en Windows 10 contra el panel local, por HTTP y por TLS 1.3 (proxy de pruebas), con los binarios vista-x86 y win7-x64.
 - **Motor C++** (`Motor/`): encuadre, captura GDI, VP8, mensajes, TLS 1.3 con clave fijada o con autoridades propias (panel), y armado y validación de las peticiones al panel (`kr_panel_*`).
 - **Panel web y API** (`Panel/`, Django 5.2 LTS + PostgreSQL), 35 pruebas: alta idempotente, señal, Equipos, ficha y roles.
@@ -32,7 +33,9 @@
 - La app no usa WinHTTP: usa Winsock más el TLS 1.3 del motor, con raíces ISRG incluidas (entrada 022).
 - Detalle en DECISION-TECNOLOGIA.md, Panel/README.md y Windows/README.md.
 
-**Próximo paso** (elegir con el propietario):
+**Próximo paso** · Recoger la evaluación del propietario sobre la prueba 023. Para completar el diseño 4 en Win32, trasladar primero la navegación y las dos tarjetas conservando la presencia real. Cerrar la ventana de prueba antes de recompilar vista-x86 para no bloquear el ejecutable.
+
+**Otros hitos pendientes** (elegir con el propietario):
 1. Primera sesión «solo ver» Windows → Windows: un relay de pruebas (TCP + TLS con clave fijada) y la máquina de estados HELLO → SESSION_REQUEST → ACCEPT → VIDEO → CLOSE, con un indicador visible en el equipo asistido.
 2. O bien preparar el despliegue del panel en la VPS (Gunicorn, Nginx con TLS 1.3, systemd), solo con pedido explícito del propietario.
 3. Probar los binarios vista-x86 y vista-x64 en máquinas virtuales Vista SP2 y 7 SP1.
@@ -291,3 +294,37 @@ Límites, riesgos o pendientes:
 - Los equipos de prueba creados quedan en la base de desarrollo local, no en producción.
 - En esta sesión de escritorio remoto minimizada la prueba de captura GDI queda «OMITIDA»; no es una falla del código.
 Próximo paso: el indicado en Estado actual.
+
+## 023 · ChatGPT · Prueba integrada del cliente Windows y revisión visual
+Pedido del usuario: retomar la entrega de Claude, revisar funcionamiento y diseño y dejar una versión para probar.
+Decisiones del propietario: ninguna nueva.
+Cambios y archivos: Probar Kairos Windows.cmd, Panel/prueba_windows.py y verificar_prueba.py, Windows/src/principal.cpp, marca.rc y CMakeLists.txt. Marca embebida, botón de copia y F2 para el menú web solo en la prueba local. Guías de Windows, diseño y plan actualizadas.
+Pruebas: entorno completo. Batería antes y después, 22 OK cada vez, 35 pruebas Django, 6 suites por preset. Resumen final:
+```
+OK     Registro SQLite (python -B Registro/test_registry.py)
+OK     Registro central (npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+Primera alta 201, reapertura 200, una fila en PostgreSQL y heartbeat 200 cada 30 s. Capturas Win32 de 1366×715, 984×581 y 364×581 sin solapamientos. Con la prueba abierta, python -B Panel/verificar_prueba.py dio 3 OK. Edge aislado comprobó la demo por URL con ID del registro, sus diez categorías, solicitud simulada, recientes y favoritos. Diseño web probado en siete tamaños de escritorio y ancho 320 con desplazamiento vertical.
+Límites: el menú sigue siendo demo web. No verificados directamente F2 ni la escritura al portapapeles. Se observó demora por permisos de renombrado de pg_wal durante limpieza de la base temporal, terminó correctamente. Revisar si persiste sin manipular archivos internos. Vista y 7 reales y sesiones pendientes. VPS intacta. Cerrar la ventana antes de recompilar.
+Próximo paso: evaluar la prueba con el usuario y trasladar navegación y tarjetas a Win32.

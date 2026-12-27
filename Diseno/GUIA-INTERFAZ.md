@@ -13,3 +13,6 @@ Mantener la propuesta 4, el logo, el fondo azul y el cian. Usar estas referencia
 | 19–23 | Cuenta e información | Separar cuenta de identidad de instalación. Versión, licencias, privacidad y diagnóstico revisable antes de compartir. |
 
 Siguiente prototipo sugerido: ficha de identidad y buscador en Ajustes. Validar en 1366 × 695 y 390 × 844. No trasladar datos personales ni identificadores visibles de las capturas.
+
+## Prueba 023
+El cliente Windows muestra la marca, el indicador de presencia, el ID y las acciones de prueba. El logotipo e icono provienen de Diseno/Marca mediante Windows/marca.rc. El menú y los dos paneles de la propuesta 4 permanecen en la vista web de prueba (F2), sin sesión real. Al trasladar esos controles a Win32 comprobar que el ID coincide, que el estado refleja la señal real y que la acción de terminar es accesible en tamaños pequeños.
