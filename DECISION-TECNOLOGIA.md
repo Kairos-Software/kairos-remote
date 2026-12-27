@@ -18,6 +18,15 @@ Alta automática (diseño):
 3. El panel la muestra como "Sin asignar".
 Inscribirse no da acceso a nada. El servicio limita la frecuencia de altas por IP para que no puedan llenar el panel con altas falsas.
 
+### Conexión de la app con el panel (entrada 022)
+
+| Pieza | Decisión | Motivo |
+|---|---|---|
+| HTTP | Cliente propio mínimo: el motor arma la petición HTTP/1.0 y valida la respuesta (`kr_panel_*`); la app aporta el socket (Winsock) | **No se usa WinHTTP**: en Windows Vista no negocia TLS 1.2 ni 1.3, así que no podría conectarse a un servidor HTTPS actual. HTTP/1.0 con `Connection: close` evita respuestas fragmentadas y conexiones persistentes |
+| TLS | El mismo Mbed TLS 4.1 del motor, solo TLS 1.3, con un segundo modo de confianza (`kr_tls_client_new_ca`): cadena validada contra raíces incluidas en la app, vigencia y nombre | El certificado del panel se renueva solo, así que fijar la clave no sirve. No se usa el almacén de Windows, que en Vista y 7 está desactualizado. Raíces: ISRG Root X1 y X2 (Let's Encrypt) |
+| Identidad | Token de 32 bytes del generador del motor, guardado con DPAPI en `%LOCALAPPDATA%` | DPAPI existe desde Windows 2000. Con el servicio y el instalador pasará a `%ProgramData%` con alcance de máquina |
+| Servidor | El panel debe ofrecer **TLS 1.3** con un certificado de Let's Encrypt | Si se usa otra autoridad, hay que agregar su raíz en `Windows/src/raices_panel.h` |
+
 Las secciones siguientes son el análisis de 015 y se mantienen como historial. Donde digan WPF o .NET 4.8, rige lo anterior.
 
 ---

@@ -1,20 +1,22 @@
 # Motor · núcleo C++17 de Kairos Remote
 
-Código propio (decisión 013). Expone una API C en `include/kairos/kairos.h` para la interfaz WPF (P/Invoke) y Android (JNI). Protocolo en [PROTOCOLO.md](PROTOCOLO.md). Stack en [../DECISION-TECNOLOGIA.md](../DECISION-TECNOLOGIA.md).
+Código propio (decisión 013). Expone una API C en `include/kairos/kairos.h` que usa la app Win32 (`../Windows/`) y usará Android (JNI). Protocolo en [PROTOCOLO.md](PROTOCOLO.md). Stack en [../DECISION-TECNOLOGIA.md](../DECISION-TECNOLOGIA.md).
 
 ## Contenido actual
 
 - `src/frame.cpp`: cabecera de tramas del protocolo con validación estricta.
 - `src/capture_gdi.cpp`: captura del monitor principal con GDI, la ruta de Windows 7.
-- `src/tls.cpp`: cliente TLS 1.3 con clave pública del servidor fijada (Mbed TLS 4.1 LTS). Transporte aportado por el llamador.
+- `src/tls.cpp`: cliente TLS 1.3 (Mbed TLS 4.1 LTS) con dos modos: clave pública del servidor fijada (servicio Kairos) o cadena validada contra autoridades propias (panel web). Transporte aportado por el llamador. También `kr_random_bytes`.
+- `src/panel.cpp`: arma las peticiones de alta y señal del panel (HTTP/1.0 + JSON) y valida sus respuestas (estado, cabeceras, tamaño, JSON y código de 9 cifras).
 - `src/video_vp8.cpp`: codificador y decodificador VP8 en tiempo real (libvpx) con conversión BGRA/I420 propia.
 - `src/messages.cpp` y `proto/kairos.proto`: mensajes de sesión con nanopb y validación de contenido.
 - `tests/test_main.cpp`: pruebas sin dependencias externas (encuadre, rechazos, barrido de cabeceras y captura).
-- `tests/test_tls.cpp`: servidor legítimo, impostor, solo TLS 1.2, fallo de transporte y argumentos.
+- `tests/test_tls.cpp`: servidor legítimo, impostor, solo TLS 1.2, fallo de transporte y argumentos; con autoridades: cadenas EC y RSA con intermedio, nombre distinto, vencido, autoridad desconocida y falta de intermedio.
+- `tests/test_panel.cpp`: peticiones (escape, recorte por caracteres, inyección de cabeceras, UTF-8 inválido) y respuestas (cada prefijo incompleto, 2 000 respuestas al azar, JSON hostil y límites).
 - `tests/test_video.cpp`: ida y vuelta VP8, fotogramas clave, tamaños impares, datos corruptos y medición con la pantalla real.
 - `tests/test_messages.cpp`: ida y vuelta, mensajes hostiles armados a mano y 12 000 decodificaciones aleatorias.
 
-Dependencias, hashes y licencias en [DEPENDENCIAS.md](DEPENDENCIAS.md). Todavía no incluye sockets, relay, máquina de estados de sesión ni control remoto.
+Dependencias, hashes y licencias en [DEPENDENCIAS.md](DEPENDENCIAS.md). Todavía no incluye relay, máquina de estados de sesión ni control remoto. Los sockets los pone la app (ver `../Windows/`).
 
 ## Compilar y probar (Windows, VS 2022 Build Tools)
 

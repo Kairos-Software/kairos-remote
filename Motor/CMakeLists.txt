@@ -8,6 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(KAIROS_BUILD_TESTS "Compilar pruebas del núcleo" ON)
+option(KAIROS_BUILD_APP "Compilar la aplicación Win32 (Windows/)" ON)
 
 # CRT estático en todo el árbol, incluidas las dependencias.
 set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
@@ -121,6 +122,7 @@ add_library(kairos_core SHARED
     src/tls.cpp
     src/video_vp8.cpp
     src/messages.cpp
+    src/panel.cpp
 )
 target_include_directories(kairos_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(kairos_core PRIVATE mbedtls kairos_vpx kairos_pb)
@@ -186,4 +188,17 @@ if(KAIROS_BUILD_TESTS)
         target_link_options(kairos_msg_tests PRIVATE /SUBSYSTEM:CONSOLE,${_kairos_subsistema})
     endif()
     add_test(NAME mensajes COMMAND kairos_msg_tests)
+
+    add_executable(kairos_panel_tests tests/test_panel.cpp)
+    target_link_libraries(kairos_panel_tests PRIVATE kairos_core)
+    if(MSVC)
+        target_compile_options(kairos_panel_tests PRIVATE /W4 /WX ${_kairos_estricto} /utf-8)
+        target_link_options(kairos_panel_tests PRIVATE /SUBSYSTEM:CONSOLE,${_kairos_subsistema})
+    endif()
+    add_test(NAME panel COMMAND kairos_panel_tests)
+endif()
+
+# Aplicación Win32 (después de enable_testing para que ctest vea sus pruebas).
+if(WIN32 AND KAIROS_BUILD_APP)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../Windows" "${CMAKE_BINARY_DIR}/app")
 endif()

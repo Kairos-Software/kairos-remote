@@ -105,6 +105,13 @@ static void test_capture() {
     CHECK(kr_capturer_open(&c) == KR_OK);
     if (c == nullptr) return;
     kr_image img{};
+    // En una sesión de escritorio remoto con la ventana del cliente minimizada no hay
+    // superficie que copiar y BitBlt falla: también se omite y se informa.
+    if (kr_capturer_frame(c, &img) != KR_OK && GetSystemMetrics(SM_REMOTESESSION) != 0) {
+        std::printf("captura GDI: OMITIDA (sesión remota sin pantalla visible; restaurar la ventana y repetir)\n");
+        kr_capturer_close(c);
+        return;
+    }
     for (int i = 0; i < 3; ++i) CHECK(kr_capturer_frame(c, &img) == KR_OK);
     CHECK(img.pixels != nullptr && img.width > 0 && img.height > 0 && img.stride == img.width * 4u);
     std::printf("captura GDI: %ux%u\n", img.width, img.height);

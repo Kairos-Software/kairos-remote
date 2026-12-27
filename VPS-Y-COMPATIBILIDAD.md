@@ -12,6 +12,11 @@ Servidor propio operativo según el usuario. Sin acceso ni verificación. No asu
 - No se reproducen identificadores de acceso. Pendientes arquitectura, servicios existentes, velocidad efectiva, criterio de cómputo del tráfico y horas de uso.
 - Referencias: [oferta Hostinger](https://www.hostinger.com/vps-hosting?lang=en) y [panel VPS](https://www.hostinger.com/support/5726606-how-to-use-the-vps-dashboard-in-hostinger/).
 
+## Requisitos del panel en la VPS para la app (entrada 022)
+- HTTPS con **TLS 1.3** activo (Nginx con OpenSSL 1.1.1 o posterior; Ubuntu 24.04 lo trae).
+- Certificado de Let's Encrypt para kairosremote.grupokairosarg.com. La app confía solo en ISRG Root X1 y X2.
+- Proxy hacia Gunicorn con `X-Real-IP`, y la IP del proxy en `KAIROS_PROXIES_CONFIABLES`.
+
 ## Presupuesto orientativo de retransmisión
 Conexión directa: el vídeo viaja entre los equipos. El límite de señalización requiere medición aparte. Retransmisión sin recodificar: se reservan 800 GB de 4000 para otros usos y margen. Supuesto de 176 horas al mes (8 × 22). GB por sesión = Mbps medios × 0,45 × horas × sentidos contabilizados. Un flujo de pantalla entra y vuelve a salir. Confirmar con el proveedor qué tráfico descuenta.
 
@@ -32,6 +37,13 @@ La flecha va desde quien da asistencia hacia quien la recibe. Mínimos obligator
 | Windows → Android | Pendiente | Pendiente | Pendiente |
 | Android → Windows | Pendiente | Pendiente | Pendiente |
 | Android → Android | Pendiente | Pendiente | Pendiente |
+
+Alta automática de la app de Windows contra el panel (entrada 022):
+
+| Sistema | Binario | Resultado |
+|---|---|---|
+| Windows 10 21H2 x64 (PC de desarrollo) | vista-x86 (32 bits en WOW64) y win7-x64 | Alta, señal, corte y recuperación probados contra el panel local; con TLS 1.3 mediante un proxy de pruebas |
+| Windows Vista SP2 y 7 SP1 (32 y 64 bits) | vista-x86 y vista-x64 | Pendiente: requiere máquinas virtuales |
 
 Probar aceptación, rechazo y fin de sesión desde el receptor. Registrar versiones, modelo de Android, permisos, red, latencia, consumo de ancho de banda y estabilidad con varias sesiones. Separar pruebas de visualización de las de interacción. La maqueta no acredita compatibilidad.
 

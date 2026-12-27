@@ -44,6 +44,8 @@ Pruebas: `& $py manage.py test dispositivos`, o todo el proyecto con `Herramient
 
 ## Contrato de la API (lo implementan las apps de Windows y Android)
 
+La app de Windows ([../Windows/README.md](../Windows/README.md)) ya lo implementa. El panel de producción debe ofrecer **TLS 1.3** con un certificado de Let's Encrypt: la app no acepta TLS 1.2 ni otras autoridades (ver DECISION-TECNOLOGIA.md, entrada 022).
+
 | | Alta `POST /api/v1/enroll` | Señal `POST /api/v1/heartbeat` |
 |---|---|---|
 | Autenticación | `Authorization: Bearer <64 hex>`: 32 bytes aleatorios que la app genera una vez y guarda protegidos (DPAPI / Keystore). El servidor solo guarda su SHA-256 | Igual |

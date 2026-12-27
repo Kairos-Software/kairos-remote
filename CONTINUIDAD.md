@@ -4,37 +4,38 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 021 · Claude · 2026-12-26
+**Actualizado:** entrada 022 · Claude · 2026-12-26
 
-**Funciona y está probado** (`Herramientas\probar-todo.ps1`):
-- **Panel web y API** (`Panel/`, Django 5.2 LTS + PostgreSQL), 35 pruebas:
-  - Alta automática `POST /api/v1/enroll`: idempotente, ID atómico de 9 cifras, colisiones con reintento, sin reutilizar números.
-  - Señal `POST /api/v1/heartbeat` y `GET /salud/`.
-  - Ingreso, vista Equipos (contadores, búsqueda, filtros), ficha (alias, cliente, baja y reactivación) y roles Técnico, Supervisor y Administrador.
-  - Probado de punta a punta con `Panel/simular_dispositivo.py`: el equipo aparece solo en el panel.
-- **Registro local SQLite** y **registro central de laboratorio en Node.** Este último queda como referencia: la lógica ya vive en Django.
-- **Motor C++** (`Motor/`): encuadre, captura GDI, TLS 1.3 con clave fijada, VP8 y mensajes, en los presets `vista-x64`, `vista-x86` (producto, v141_xp), `win7-x64` y `win7-x86`.
+**Funciona y está probado** (`Herramientas\probar-todo.ps1`, TODO OK en 22 verificaciones):
+- **App de Windows** (`Windows/`, Win32 C++ con GDI+), en los 4 presets:
+  - Se registra sola en el panel: crea un token, lo guarda con DPAPI y conserva el ID entre arranques.
+  - Envía la señal cada 30 s. Sin red muestra «Sin conexión», conserva el ID, reintenta y se recupera sola.
+  - Ventana maximizada, adaptable a cualquier tamaño y DPI, con el diseño 4. Muestra el ID y el estado; Ctrl+C copia el ID.
+  - Probada de punta a punta en Windows 10 contra el panel local, por HTTP y por TLS 1.3 (proxy de pruebas), con los binarios vista-x86 y win7-x64.
+- **Motor C++** (`Motor/`): encuadre, captura GDI, VP8, mensajes, TLS 1.3 con clave fijada o con autoridades propias (panel), y armado y validación de las peticiones al panel (`kr_panel_*`).
+- **Panel web y API** (`Panel/`, Django 5.2 LTS + PostgreSQL), 35 pruebas: alta idempotente, señal, Equipos, ficha y roles.
+- **Registro local SQLite** y **registro central de laboratorio en Node**. Este último queda como referencia.
 
 **No existe todavía:**
-- Aplicación Win32 (interfaz) y su conexión al panel.
-- Sockets y relay.
+- Servicio de Windows e instalador. Hoy la identidad es por usuario de Windows (DPAPI de usuario).
+- Sockets de sesión y relay.
 - Aplicación Android.
 - En el panel: versiones, descargas, configuración, historial de sesiones y auditoría.
 - Despliegue en la VPS.
 
-**Sin probar:** ejecución en Vista y 7 reales, y Android real.
+**Sin probar:** ejecución en Vista y 7 reales, Android real, y el panel de producción. Requiere TLS 1.3 y un certificado de Let's Encrypt (ver VPS-Y-COMPATIBILIDAD.md).
 
 **Decisiones vigentes:**
 - Interfaz Win32 C++ (GDI+).
 - Panel Django + PostgreSQL en kairosremote.grupokairosarg.com.
 - v141_xp para Vista.
-- Detalle en DECISION-TECNOLOGIA.md y Panel/README.md (contrato de la API).
+- La app no usa WinHTTP: usa Winsock más el TLS 1.3 del motor, con raíces ISRG incluidas (entrada 022).
+- Detalle en DECISION-TECNOLOGIA.md, Panel/README.md y Windows/README.md.
 
-**Próximo paso:** que la app de Windows se registre sola.
-1. Agregar al motor C++ un cliente HTTP mínimo con WinHTTP (Vista+) para el alta y la señal, según el contrato de Panel/README.md.
-2. Guardar el token protegido con DPAPI.
-3. Crear la primera ventana Win32 (diseño 4, maximizada, consciente del DPI) que muestre el ID recibido y el estado «Registrado», «Sin conexión» o «Local».
-Después: sockets y relay de pruebas para la primera sesión «solo ver».
+**Próximo paso** (elegir con el propietario):
+1. Primera sesión «solo ver» Windows → Windows: un relay de pruebas (TCP + TLS con clave fijada) y la máquina de estados HELLO → SESSION_REQUEST → ACCEPT → VIDEO → CLOSE, con un indicador visible en el equipo asistido.
+2. O bien preparar el despliegue del panel en la VPS (Gunicorn, Nginx con TLS 1.3, systemd), solo con pedido explícito del propietario.
+3. Probar los binarios vista-x86 y vista-x64 en máquinas virtuales Vista SP2 y 7 SP1.
 
 **Para retomar:** AGENTS.md → «Cómo retomar el trabajo».
 ## Encargo
@@ -226,4 +227,67 @@ Límites:
 - El panel no está desplegado.
 - La API todavía no la usa ninguna app real, solo el simulador.
 - Sin auditoría de accesos ni historial de sesiones.
+Próximo paso: el indicado en Estado actual.
+
+## 022 · Claude · La app de Windows se registra sola en el panel
+Pedido del usuario: seguir con el próximo paso: que la app de Windows se registre sola (aprobado: «Sí, seguí»).
+Decisiones del propietario: ninguna nueva. Decisión técnica propia, registrada en DECISION-TECNOLOGIA.md: no se usa WinHTTP, porque en Vista no negocia TLS 1.2 ni 1.3. En su lugar, Winsock más el TLS 1.3 del motor, con raíces ISRG X1 y X2 incluidas.
+Cambios y archivos:
+- Motor:
+  - `kairos.h`: `kr_random_bytes`, `kr_tls_client_new_ca`, `kr_panel_build_request`, `kr_panel_parse_response` y los errores `KR_ERR_CERT` y `KR_ERR_FORMAT`.
+  - `src/tls.cpp`: modo de autoridades con doble comprobación.
+  - `src/panel.cpp`: nuevo, HTTP/1.0 + JSON con validación estricta.
+  - Pruebas: `tests/test_panel.cpp` (nuevo), casos con autoridades en `test_tls.cpp` y `tests/ca_prueba.h` con autoridades de prueba.
+  - `test_main.cpp`: la captura se omite en una sesión RDP minimizada.
+- `Windows/` nuevo:
+  - Código en `src/`: `principal.cpp` (ventana), `trabajador.cpp` (alta y señal), `conexion.cpp` (URL, socket y TLS), `identidad.cpp` (DPAPI), `inventario.cpp` y `raices_panel.h`.
+  - `KairosRemote.manifest` (Vista a 11, asInvoker, DPI).
+  - `tests/test_app.cpp`, `CMakeLists.txt` y `README.md`.
+  - `Motor/CMakeLists.txt` lo compila con los mismos presets (opción `KAIROS_BUILD_APP`).
+- Documentación: DECISION-TECNOLOGIA (022), DEPENDENCIAS (raíces y material de prueba), PROTOCOLO (HTTP del panel), Motor/README, Panel/README, HERRAMIENTAS (3 problemas nuevos), VPS-Y-COMPATIBILIDAD (requisitos del servidor y matriz), PLAN y AGENTS.
+Pruebas ejecutadas y resultado real:
+- `probar-todo.ps1` (resumen copiado de la salida):
+    OK     Registro SQLite (python -B Registro/test_registry.py)
+    OK     Registro central (npm test)
+    OK     Panel: PostgreSQL de desarrollo
+    OK     Panel: manage.py check
+    OK     Panel: migraciones al dia
+    OK     Panel: pruebas (manage.py test)
+    OK     Motor vista-x64 configurar
+    OK     Motor vista-x64 compilar
+    OK     Motor vista-x64 pruebas
+    OK     Motor vista-x64 compatible con vista
+    OK     Motor vista-x86 configurar
+    OK     Motor vista-x86 compilar
+    OK     Motor vista-x86 pruebas
+    OK     Motor vista-x86 compatible con vista
+    OK     Motor win7-x64 configurar
+    OK     Motor win7-x64 compilar
+    OK     Motor win7-x64 pruebas
+    OK     Motor win7-x64 compatible con win7
+    OK     Motor win7-x86 configurar
+    OK     Motor win7-x86 compilar
+    OK     Motor win7-x86 pruebas
+    OK     Motor win7-x86 compatible con win7
+    TODO OK
+- Antes de empezar, la misma batería dio TODO OK en 22 verificaciones.
+- ctest en cada preset: 6 suites (núcleo, tls, video, mensajes, panel y app), todas correctas.
+- `verificar-windows`: KairosRemote.exe vista-x86 importa solo funciones de Vista (subsistema 6.00). El manifiesto queda embebido, incluido `dpiAwareness`.
+- De punta a punta en esta PC (Windows 10 21H2 x64), con el panel de desarrollo:
+  - Primer arranque: alta nueva, ID 778 177 712. En el panel figuran el nombre del equipo, «Windows 10 (10.0.19044)», x64 y 0.1.0, en línea.
+  - Segundo arranque con la misma identidad: mismo ID (respuesta 200), sin crear otro equipo.
+  - Señal renovada cada ~31 s (última señal 22:46:13 → 22:46:44).
+  - Panel apagado: «Sin conexión» con el ID visible, reintentos a los 5, 10 y 20 s. Al levantarlo, volvió sola a «En línea».
+  - TLS 1.3 mediante un proxy Python con una autoridad de prueba para localhost:
+    - Con la autoridad equivocada, la app cortó la conexión (alerta unknown_ca), mostró «Conexión no segura» y no envió el token.
+    - Con la correcta, TLS 1.3 con TLS_AES_256_GCM_SHA384 y alta correcta (ID 340 654 349).
+  - Binario de producto vista-x86 (32 bits en WOW64) por TLS: ID 763 065 417, arquitectura informada x64, que es la real.
+- Ventana capturada con PrintWindow a 1366×715 (maximizada), 1000×650, 784×561 y 364×601, sin texto superpuesto. Se corrigieron un solapamiento en ancho chico y el espacio variable entre «KAIROS» y «REMOTE».
+Límites, riesgos o pendientes:
+- Sin probar en Vista ni en 7 reales (hacen falta máquinas virtuales).
+- Ctrl+C y el control de instancia única no se probaron en forma automática.
+- La identidad es por usuario de Windows hasta que existan el servicio y el instalador.
+- El panel de producción debe ofrecer TLS 1.3 con Let's Encrypt.
+- Los equipos de prueba creados quedan en la base de desarrollo local, no en producción.
+- En esta sesión de escritorio remoto minimizada la prueba de captura GDI queda «OMITIDA»; no es una falla del código.
 Próximo paso: el indicado en Estado actual.

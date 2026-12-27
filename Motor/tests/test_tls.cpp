@@ -1,5 +1,6 @@
 // Pruebas del cliente TLS del núcleo contra un servidor Mbed TLS en memoria.
 #include "kairos/kairos.h"
+#include "ca_prueba.h"
 #include "claves_prueba.h"
 
 #include <mbedtls/ssl.h>
@@ -193,6 +194,85 @@ void test_arguments() {
     kr_tls_free(nullptr);
 }
 
+// ---- Modo de autoridades (panel web) -----------------------------------------
+
+kr_status ca_handshake(const char* host, const char* ca, const char* cert, size_t cert_len, const char* key,
+                       size_t key_len, mbedtls_ssl_protocol_version max_version, bool exchange = false) {
+    Link link;
+    Server server(cert, cert_len, key, key_len, &link, max_version);
+    CHECK(server.ok);
+    kr_tls* client = nullptr;
+    const kr_status created = kr_tls_client_new_ca(host, ca, client_send, client_recv, &link, &client);
+    CHECK(created == KR_OK);
+    if (client == nullptr) return created;
+    const kr_status st = run_handshake(client, server);
+    if (st == KR_OK && exchange) {
+        size_t n = 0;
+        const char req[] = "GET / HTTP/1.0";
+        CHECK(kr_tls_write(client, reinterpret_cast<const uint8_t*>(req), sizeof req - 1, &n) == KR_OK);
+        unsigned char sbuf[64] = {};
+        int got = MBEDTLS_ERR_SSL_WANT_READ;
+        for (int i = 0; i < 10 && got < 0; ++i) got = mbedtls_ssl_read(&server.ssl, sbuf, sizeof sbuf);
+        CHECK(got == static_cast<int>(sizeof req - 1));
+    }
+    if (st != KR_OK) {
+        size_t n = 0;
+        const uint8_t data[] = {1};
+        CHECK(kr_tls_write(client, data, 1, &n) == KR_ERR_TLS && n == 0);  // nada viaja sin validar
+    }
+    kr_tls_free(client);
+    return st;
+}
+
+void test_ca_mode() {
+    const auto v13 = MBEDTLS_SSL_VERSION_TLS1_3;
+    // Cadena EC válida.
+    CHECK(ca_handshake(kHost, kCaPrueba_raiz_ec, kCaPrueba_hoja_ec, sizeof kCaPrueba_hoja_ec, kCaPrueba_hoja_ec_KEY,
+                       sizeof kCaPrueba_hoja_ec_KEY, v13, true) == KR_OK);
+    // Cadena RSA con intermedio (como Let's Encrypt R10/R11 bajo ISRG Root X1).
+    CHECK(ca_handshake(kHost, kCaPrueba_raiz_rsa, kCaPrueba_cadena_rsa, sizeof kCaPrueba_cadena_rsa,
+                       kCaPrueba_hoja_rsa_KEY, sizeof kCaPrueba_hoja_rsa_KEY, v13, true) == KR_OK);
+    // Varias raíces en el mismo PEM.
+    const std::string ambas = std::string(kCaPrueba_raiz_rsa) + kCaPrueba_raiz_ec;
+    CHECK(ca_handshake(kHost, ambas.c_str(), kCaPrueba_hoja_ec, sizeof kCaPrueba_hoja_ec, kCaPrueba_hoja_ec_KEY,
+                       sizeof kCaPrueba_hoja_ec_KEY, v13) == KR_OK);
+    std::printf("TLS 1.3 con autoridades propias: cadenas EC y RSA válidas\n");
+
+    // Nombre distinto del certificado.
+    CHECK(ca_handshake("otro.kairos.invalid", kCaPrueba_raiz_ec, kCaPrueba_hoja_ec, sizeof kCaPrueba_hoja_ec,
+                       kCaPrueba_hoja_ec_KEY, sizeof kCaPrueba_hoja_ec_KEY, v13) == KR_ERR_CERT);
+    // Certificado vencido (misma clave que la hoja válida).
+    CHECK(ca_handshake(kHost, kCaPrueba_raiz_ec, kCaPrueba_vencido_ec, sizeof kCaPrueba_vencido_ec,
+                       kCaPrueba_hoja_ec_KEY, sizeof kCaPrueba_hoja_ec_KEY, v13) == KR_ERR_CERT);
+    // Autoridad desconocida y certificado autofirmado.
+    CHECK(ca_handshake(kHost, kCaPrueba_raiz_rsa, kCaPrueba_hoja_ec, sizeof kCaPrueba_hoja_ec, kCaPrueba_hoja_ec_KEY,
+                       sizeof kCaPrueba_hoja_ec_KEY, v13) == KR_ERR_CERT);
+    CHECK(ca_handshake(kHost, kCaPrueba_raiz_ec, kPrueba_valido_CERT, sizeof kPrueba_valido_CERT, kPrueba_valido_KEY,
+                       sizeof kPrueba_valido_KEY, v13) == KR_ERR_CERT);
+    // Sin el intermedio la cadena RSA no se puede armar.
+    const char* fin_hoja = std::strstr(kCaPrueba_cadena_rsa, "-----END CERTIFICATE-----");
+    const std::string solo_hoja(kCaPrueba_cadena_rsa, static_cast<size_t>(fin_hoja - kCaPrueba_cadena_rsa) + 26);
+    CHECK(ca_handshake(kHost, kCaPrueba_raiz_rsa, solo_hoja.c_str(), solo_hoja.size() + 1, kCaPrueba_hoja_rsa_KEY,
+                       sizeof kCaPrueba_hoja_rsa_KEY, v13) == KR_ERR_CERT);
+    // Servidor solo TLS 1.2.
+    CHECK(ca_handshake(kHost, kCaPrueba_raiz_ec, kCaPrueba_hoja_ec, sizeof kCaPrueba_hoja_ec, kCaPrueba_hoja_ec_KEY,
+                       sizeof kCaPrueba_hoja_ec_KEY, MBEDTLS_SSL_VERSION_TLS1_2) == KR_ERR_TLS);
+    std::printf("nombre distinto, vencido, autoridad desconocida y TLS 1.2 rechazados\n");
+
+    Link link;
+    kr_tls* client = reinterpret_cast<kr_tls*>(&link);
+    CHECK(kr_tls_client_new_ca(kHost, kCaPrueba_raiz_ec, client_send, client_recv, &link, nullptr) == KR_ERR_ARGUMENT);
+    CHECK(kr_tls_client_new_ca(kHost, nullptr, client_send, client_recv, &link, &client) == KR_ERR_ARGUMENT);
+    CHECK(client == nullptr);
+    CHECK(kr_tls_client_new_ca(kHost, "", client_send, client_recv, &link, &client) == KR_ERR_ARGUMENT);
+    CHECK(kr_tls_client_new_ca(kHost, "no es un PEM", client_send, client_recv, &link, &client) == KR_ERR_ARGUMENT);
+    const std::string medio_roto = std::string(kCaPrueba_raiz_ec) + "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+    CHECK(kr_tls_client_new_ca(kHost, medio_roto.c_str(), client_send, client_recv, &link, &client) == KR_ERR_ARGUMENT);
+    CHECK(kr_tls_client_new_ca(nullptr, kCaPrueba_raiz_ec, client_send, client_recv, &link, &client) == KR_ERR_ARGUMENT);
+    CHECK(kr_tls_client_new_ca(kHost, kCaPrueba_raiz_ec, client_send, nullptr, &link, &client) == KR_ERR_ARGUMENT);
+    CHECK(client == nullptr);
+}
+
 }  // namespace
 
 int main() {
@@ -205,6 +285,7 @@ int main() {
     test_tls12_rejected();
     test_transport_error();
     test_arguments();
+    test_ca_mode();
     if (failures == 0) std::printf("OK: todas las pruebas de TLS\n");
     return failures == 0 ? 0 : 1;
 }

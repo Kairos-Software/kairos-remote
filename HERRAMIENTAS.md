@@ -58,6 +58,9 @@ Las bibliotecas que se compilan dentro del producto (Mbed TLS, libvpx, nanopb), 
 | MSBuild: `error MSB1016` | PowerShell 5.1 parte `-v:minimal` | Se pasa como `'-v:minimal'` |
 | `Falta libvpx en .../libvpx/x64` tras cambiar de carpeta | Valor viejo en la caché de CMake | La ruta ya no se guarda en caché |
 | Captura «OMITIDA» o `captura GDI: 0x0` | PC bloqueada o aviso de UAC: el escritorio visible es el seguro | Desbloquear y repetir. A futuro, el servicio deberá capturar Winlogon |
+| Captura «OMITIDA (sesión remota...)» | Sesión de escritorio remoto con la ventana del cliente minimizada: no hay superficie y BitBlt falla | Restaurar la ventana de RDP y repetir. La prueba lo informa como omitida |
+| `shlobj.h(1151): warning C4091` con v141_xp | Encabezado del SDK 7.1A con un compilador nuevo | `#pragma warning(disable : 4091)` solo alrededor de ese include (`Windows/src/identidad.cpp`) |
+| `manifest authoring warning 81010002: Unrecognized Element "dpiAwareness"` con v141_xp | El `mt.exe` del SDK 7.1A es anterior a ese elemento | Es solo un aviso: el elemento queda dentro del `.exe` (verificado) y Windows 10 lo usa |
 | `pg_local.py iniciar` no termina nunca | `pg_ctl start` deja el servidor heredando las tuberías de subprocess | `pg_ctl start` se ejecuta sin capturar la salida (va a `postgres.log`) |
 | `FileNotFoundError` al crear la base | El paquete embebido no trae `psql.exe` | La base se crea con psycopg |
 | La búsqueda no encuentra «Óptica» buscando «óptica» | Configuración regional `C`: solo distingue mayúsculas en ASCII | El clúster se crea con `--locale-provider=builtin --builtin-locale=C.UTF-8` |

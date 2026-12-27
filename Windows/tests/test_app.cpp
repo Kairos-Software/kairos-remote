@@ -1,0 +1,271 @@
+// Pruebas de la app Win32: dirección del panel, identidad con DPAPI, inventario e
+// intercambio HTTP completo contra un servidor local de prueba (sin TLS; el TLS lo prueba el motor).
+#include "conexion.h"
+#include "identidad.h"
+#include "inventario.h"
+
+#include <windows.h>
+#include <process.h>
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+static int failures = 0;
+#define CHECK(cond)                                                       \
+    do {                                                                  \
+        if (!(cond)) {                                                    \
+            std::printf("FALLA %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                   \
+        }                                                                 \
+    } while (0)
+
+namespace {
+
+void test_url() {
+    PanelUrl u;
+    std::wstring e;
+    CHECK(parse_panel_url(L"https://kairosremote.grupokairosarg.com", &u, &e));
+    CHECK(u.https && u.port == 443 && u.host == "kairosremote.grupokairosarg.com" &&
+          u.host_header == "kairosremote.grupokairosarg.com" && !u.loopback);
+    CHECK(parse_panel_url(L"https://Panel.Ejemplo.com:8443/", &u, &e));
+    CHECK(u.host == "panel.ejemplo.com" && u.port == 8443 && u.host_header == "panel.ejemplo.com:8443");
+    CHECK(parse_panel_url(L"http://127.0.0.1:8770", &u, &e));
+    CHECK(!u.https && u.loopback && u.host_header == "127.0.0.1:8770");
+    CHECK(parse_panel_url(L"http://localhost", &u, &e) && u.port == 80 && u.host_header == "localhost");
+    CHECK(parse_panel_url(L"https://[::1]:8771", &u, &e));
+    CHECK(u.host == "::1" && u.host_header == "[::1]:8771" && u.loopback);
+
+    const wchar_t* malas[] = {
+        L"http://kairosremote.grupokairosarg.com",  // sin cifrar hacia afuera
+        L"http://192.168.0.10:8770",
+        L"ftp://panel",
+        L"kairosremote.grupokairosarg.com",
+        L"https://",
+        L"https://panel/api",
+        L"https://usuario@panel",
+        L"https://panel:0",
+        L"https://panel:65536",
+        L"https://panel:80a",
+        L"https://panel:123456",
+        L"https://pa nel",
+        L"https://panel\r\nX: 1",
+        L"https://[::1",
+        L"https://[::1]x",
+    };
+    for (const wchar_t* m : malas) {
+        e.clear();
+        CHECK(!parse_panel_url(m, &u, &e));
+        CHECK(!e.empty());
+    }
+    std::printf("direcciones del panel: correctas e inválidas\n");
+}
+
+std::wstring carpeta_temporal() {
+    wchar_t base[MAX_PATH];
+    GetTempPathW(MAX_PATH, base);
+    wchar_t nombre[64];
+    swprintf(nombre, 64, L"kairos_prueba_%lu_%lu", GetCurrentProcessId(), GetTickCount());
+    return std::wstring(base) + nombre;
+}
+
+void borrar_carpeta(const std::wstring& c) {
+    const wchar_t* archivos[] = {L"\\identidad.bin", L"\\identidad.bin.danado", L"\\identidad.bin.nuevo"};
+    for (const wchar_t* a : archivos) DeleteFileW((c + a).c_str());
+    RemoveDirectoryW(c.c_str());
+}
+
+void test_identidad() {
+    const std::wstring c = carpeta_temporal() + L"\\sub\\equipo";  // también crea carpetas intermedias
+    Identidad id;
+    CHECK(cargar_identidad(c, &id) == Carga::NoExiste);
+    Identidad nueva;
+    CHECK(nueva_identidad(&nueva));
+    Identidad otra;
+    CHECK(nueva_identidad(&otra));
+    CHECK(std::memcmp(nueva.token, otra.token, sizeof nueva.token) != 0);
+    CHECK(guardar_identidad(c, nueva));
+    CHECK(cargar_identidad(c, &id) == Carga::Ok);
+    CHECK(std::memcmp(id.token, nueva.token, sizeof id.token) == 0 && id.codigo == 0);
+
+    nueva.codigo = 778177712u;
+    CHECK(guardar_identidad(c, nueva));
+    CHECK(cargar_identidad(c, &id) == Carga::Ok && id.codigo == 778177712u);
+
+    // El archivo está cifrado: el token no aparece en claro.
+    HANDLE h = CreateFileW((c + L"\\identidad.bin").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                           0, nullptr);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    std::vector<uint8_t> datos(4096);
+    DWORD n = 0;
+    ReadFile(h, datos.data(), static_cast<DWORD>(datos.size()), &n, nullptr);
+    CloseHandle(h);
+    datos.resize(n);
+    bool en_claro = false;
+    for (size_t i = 0; i + sizeof nueva.token <= datos.size(); ++i) {
+        if (std::memcmp(&datos[i], nueva.token, sizeof nueva.token) == 0) en_claro = true;
+    }
+    CHECK(n > 0 && !en_claro);
+
+    // Archivo dañado: se detecta, se aparta y se puede crear otro.
+    h = CreateFileW((c + L"\\identidad.bin").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    DWORD w = 0;
+    WriteFile(h, "basura que no es DPAPI", 22, &w, nullptr);
+    CloseHandle(h);
+    CHECK(cargar_identidad(c, &id) == Carga::Danada);
+    CHECK(id.codigo == 0);
+    apartar_identidad_danada(c);
+    CHECK(cargar_identidad(c, &id) == Carga::NoExiste);
+    CHECK(GetFileAttributesW((c + L"\\identidad.bin.danado").c_str()) != INVALID_FILE_ATTRIBUTES);
+    CHECK(!guardar_identidad(L"", nueva));
+
+    borrar(&nueva);
+    uint8_t cero = 0;
+    for (const uint8_t b : nueva.token) cero |= b;
+    CHECK(cero == 0 && nueva.codigo == 0);
+    borrar_carpeta(c);
+    RemoveDirectoryW(c.substr(0, c.rfind(L'\\')).c_str());
+    RemoveDirectoryW(c.substr(0, c.rfind(L'\\', c.rfind(L'\\') - 1)).c_str());
+    std::printf("identidad con DPAPI: guardar, leer, cifrado y archivo dañado\n");
+}
+
+void test_inventario() {
+    const Inventario inv = leer_inventario();
+    CHECK(!inv.nombre_equipo.empty());
+    CHECK(inv.version_sistema.rfind("Windows", 0) == 0);
+    CHECK(inv.arquitectura == "x86" || inv.arquitectura == "x64" || inv.arquitectura == "arm64" ||
+          inv.arquitectura == "arm");
+    std::printf("inventario: %s | %s | %s\n", inv.nombre_equipo.c_str(), inv.version_sistema.c_str(),
+                inv.arquitectura.c_str());
+}
+
+// ---- Servidor HTTP mínimo de prueba ---------------------------------------------------
+
+struct Servidor {
+    SOCKET escucha = INVALID_SOCKET;
+    unsigned short puerto = 0;
+    std::string respuesta;  // lo que envía al recibir la petición completa
+    std::string recibido;
+    HANDLE hilo = nullptr;
+};
+
+unsigned __stdcall atender(void* p) {
+    auto* s = static_cast<Servidor*>(p);
+    SOCKET c = accept(s->escucha, nullptr, nullptr);
+    if (c == INVALID_SOCKET) return 0;
+    char buf[4096];
+    for (;;) {
+        const int n = recv(c, buf, sizeof buf, 0);
+        if (n <= 0) break;
+        s->recibido.append(buf, static_cast<size_t>(n));
+        const size_t fin = s->recibido.find("\r\n\r\n");
+        if (fin == std::string::npos) continue;
+        const size_t cl = s->recibido.find("Content-Length: ");
+        const size_t largo = cl == std::string::npos ? 0 : std::strtoul(s->recibido.c_str() + cl + 16, nullptr, 10);
+        if (s->recibido.size() >= fin + 4 + largo) break;
+    }
+    if (!s->respuesta.empty()) send(c, s->respuesta.data(), static_cast<int>(s->respuesta.size()), 0);
+    shutdown(c, SD_SEND);
+    closesocket(c);
+    return 0;
+}
+
+bool iniciar(Servidor* s, const std::string& respuesta) {
+    s->respuesta = respuesta;
+    s->escucha = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in a = {};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_port = 0;
+    if (bind(s->escucha, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || listen(s->escucha, 1) != 0) return false;
+    int len = sizeof a;
+    getsockname(s->escucha, reinterpret_cast<sockaddr*>(&a), &len);
+    s->puerto = ntohs(a.sin_port);
+    s->hilo = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, atender, s, 0, nullptr));
+    return s->hilo != nullptr;
+}
+
+void terminar(Servidor* s) {
+    WaitForSingleObject(s->hilo, 10000);
+    CloseHandle(s->hilo);
+    closesocket(s->escucha);
+}
+
+Intercambio pedir(const std::string& respuesta, Servidor* s) {
+    Intercambio r;
+    if (!iniciar(s, respuesta)) return r;
+    PanelUrl u;
+    std::wstring e;
+    wchar_t url[64];
+    swprintf(url, 64, L"http://127.0.0.1:%u", static_cast<unsigned>(s->puerto));
+    CHECK(parse_panel_url(url, &u, &e));
+    uint8_t token[KR_DEVICE_TOKEN_SIZE];
+    for (size_t i = 0; i < sizeof token; ++i) token[i] = static_cast<uint8_t>(0xA0 + i);
+    kr_inventory inv = {"PRUEBA", "windows", "Windows de prueba", "x64", "0.1.0"};
+    char peticion[KR_PANEL_MAX_REQUEST];
+    size_t n = 0;
+    CHECK(kr_panel_build_request(KR_PANEL_ENROLL, u.host_header.c_str(), token, nullptr, &inv, peticion,
+                                 sizeof peticion, &n) == KR_OK);
+    Cancelador cancelador;
+    r = panel_exchange(u, nullptr, peticion, n, &cancelador);
+    terminar(s);
+    return r;
+}
+
+void test_intercambio() {
+    Servidor s1;
+    const std::string cuerpo = "{\"codigo\": 340654349, \"nuevo\": true, \"intervalo\": 30}";
+    Intercambio r = pedir("HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: " +
+                              std::to_string(cuerpo.size()) + "\r\n\r\n" + cuerpo,
+                          &s1);
+    CHECK(r.resultado == Resultado::Ok && r.reply.http_status == 201 && r.reply.code == 340654349u &&
+          r.reply.is_new == 1);
+    CHECK(s1.recibido.rfind("POST /api/v1/enroll HTTP/1.0\r\n", 0) == 0);
+    CHECK(s1.recibido.find("\"nombre_equipo\":\"PRUEBA\"") != std::string::npos);
+
+    Servidor s2;  // 403 sin cuerpo y cierre
+    r = pedir("HTTP/1.1 403 Forbidden\r\n\r\n", &s2);
+    CHECK(r.resultado == Resultado::Ok && r.reply.http_status == 403);
+
+    Servidor s3;  // cierra sin responder
+    r = pedir("", &s3);
+    CHECK(r.resultado == Resultado::SinRed);
+
+    Servidor s4;  // responde algo que no es HTTP
+    r = pedir("SSH-2.0-OpenSSH\r\n\r\n", &s4);
+    CHECK(r.resultado == Resultado::Formato);
+
+    // Puerto cerrado: conexión rechazada, sin esperar el tiempo límite completo.
+    Servidor libre;
+    iniciar(&libre, "");
+    const unsigned short cerrado = libre.puerto;
+    closesocket(libre.escucha);
+    WaitForSingleObject(libre.hilo, 2000);
+    CloseHandle(libre.hilo);
+    PanelUrl u;
+    std::wstring e;
+    wchar_t url[64];
+    swprintf(url, 64, L"http://127.0.0.1:%u", static_cast<unsigned>(cerrado));
+    CHECK(parse_panel_url(url, &u, &e));
+    Cancelador cancelador;
+    const DWORD t0 = GetTickCount();
+    r = panel_exchange(u, nullptr, "x", 1, &cancelador);
+    CHECK(r.resultado == Resultado::SinRed && r.error_sistema == WSAECONNREFUSED);
+    CHECK(GetTickCount() - t0 < 9000);
+    std::printf("intercambio HTTP: 201, 403, cierre sin respuesta, basura y puerto cerrado\n");
+}
+
+}  // namespace
+
+int main() {
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 1;
+    test_url();
+    test_identidad();
+    test_inventario();
+    test_intercambio();
+    WSACleanup();
+    if (failures == 0) std::printf("OK: todas las pruebas de la app\n");
+    return failures == 0 ? 0 : 1;
+}

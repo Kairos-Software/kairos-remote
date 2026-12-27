@@ -1,0 +1,39 @@
+// Hilo que da de alta el equipo en el panel y mantiene la señal de presencia.
+#pragma once
+
+#include "conexion.h"
+
+#include <windows.h>
+
+#include <string>
+
+enum class Estado {
+    Iniciando,
+    Conectando,
+    EnLinea,       // alta correcta y última señal respondida
+    SinConexion,   // sin red, panel caído u ocupado: se reintenta solo
+    Seguridad,     // certificado inválido: no se envía el token
+    DadoDeBaja,    // el panel respondió 403 al alta
+    Rechazado,     // otra respuesta inesperada del panel (400, 401, ...)
+    ErrorLocal     // no se pudo crear o guardar la identidad
+};
+
+struct Vista {
+    Estado estado = Estado::Iniciando;
+    uint32_t codigo = 0;
+    int http_status = 0;
+};
+
+struct Configuracion {
+    PanelUrl url;
+    std::wstring url_texto;
+    std::string ca_pem;       // raíces de confianza (PEM)
+    std::string clave_alta;   // X-Kairos-Alta, opcional
+    std::wstring carpeta;     // datos del equipo
+};
+
+// Avisa a la ventana con PostMessage(ventana, mensaje, 0, 0) cada vez que cambia la vista.
+bool iniciar_trabajador(const Configuracion& config, HWND ventana, UINT mensaje);
+// Pide terminar, corta la conexión en curso y espera hasta espera_ms.
+void detener_trabajador(DWORD espera_ms);
+Vista leer_vista();

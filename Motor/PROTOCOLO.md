@@ -29,3 +29,10 @@ Reglas del decodificador (`kr_frame_decode_header`):
 | 6 | CLOSE | Fin de sesión desde cualquiera de los dos extremos |
 
 Conocer el ID público no autoriza nada. Toda sesión requiere SESSION_ACCEPT explícito del receptor.
+
+## Conexión con el panel web (HTTP)
+
+El alta y la señal de presencia no usan estas tramas: van por HTTPS al panel, con el contrato de [../Panel/README.md](../Panel/README.md). El motor arma la petición (`kr_panel_build_request`) y valida la respuesta (`kr_panel_parse_response`):
+- **Petición:** HTTP/1.0 con `Connection: close`, `Authorization: Bearer` y cuerpo JSON. Nunca se usa transferencia fragmentada.
+- **Respuesta:** hasta 64 KiB. Se rechazan `Transfer-Encoding` y un `Content-Length` repetido o inválido. Si es 2xx, exige un JSON con `codigo` entre 100000000 y 999999999. El intervalo se acota a [10, 3600] s.
+- **Transporte:** solo TLS 1.3, con la cadena validada contra las raíces que trae la app. Si falla, no se envía nada.

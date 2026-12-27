@@ -75,7 +75,7 @@ Registro/               registro local SQLite y registro central de laboratorio 
 Motor/                  núcleo C++ (API C, TLS, VP8, mensajes, captura) + pruebas
 Herramientas/           preparar/verificar entorno, probar todo, compilar libvpx
 Panel/                  panel web Django + API de alta y señal de dispositivos (ver Panel/README.md)
-Windows/                (próximo) aplicación Win32 C++
+Windows/                aplicación Win32 C++: ventana, alta y señal (ver Windows/README.md)
 Android/                (próximo) aplicación Kotlin + motor por JNI
 KAIROS SOPORTE/         referencia funcional, fuera de Git, no modificar
 ```

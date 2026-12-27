@@ -1,5 +1,5 @@
 /* Kairos Remote · núcleo del motor (API C estable).
- * La interfaz WPF la usa por P/Invoke y Android por JNI. Ver Motor/PROTOCOLO.md. */
+ * La app Win32 (Windows/) la enlaza directamente y Android la usará por JNI. Ver Motor/PROTOCOLO.md. */
 #ifndef KAIROS_KAIROS_H
 #define KAIROS_KAIROS_H
 
@@ -35,11 +35,16 @@ typedef enum kr_status {
     KR_ERR_SYSTEM = -8,
     KR_ERR_TLS = -9,         /* fallo del protocolo TLS o de la configuración criptográfica */
     KR_ERR_PIN = -10,        /* la clave pública del servidor no coincide con la fijada */
-    KR_ERR_IO = -11          /* el transporte informó un error */
+    KR_ERR_IO = -11,         /* el transporte informó un error */
+    KR_ERR_CERT = -12,       /* cadena de certificados, vigencia o nombre del servidor no válidos */
+    KR_ERR_FORMAT = -13      /* respuesta del servidor mal formada o fuera de los límites */
 } kr_status;
 
 /* Versión del núcleo, por ejemplo "0.1.0". Cadena estática. */
 KR_API const char* kr_version(void);
+
+/* Bytes aleatorios criptográficos (PSA; en Windows usa BCryptGenRandom, apto para Vista). */
+KR_API kr_status kr_random_bytes(uint8_t* out, size_t len);
 
 /* ---- Tramas del protocolo de aplicación ---------------------------------- */
 
@@ -199,6 +204,12 @@ typedef struct kr_tls kr_tls;
  * DER) tenga el SHA-256 indicado; no consulta autoridades certificadoras. */
 KR_API kr_status kr_tls_client_new(const char* server_name, const uint8_t server_key_sha256[KR_KEY_PIN_SIZE],
                                    kr_send_fn send, kr_recv_fn recv, void* user, kr_tls** out);
+/* Cliente TLS 1.3 que valida la cadena del servidor contra las autoridades raíz dadas
+ * (PEM terminado en cero, uno o varios certificados), su vigencia y que server_name
+ * figure en el certificado. No usa el almacén de Windows. Fallas de cadena, vigencia
+ * o nombre devuelven KR_ERR_CERT desde kr_tls_handshake. Lo usa el panel web. */
+KR_API kr_status kr_tls_client_new_ca(const char* server_name, const char* ca_pem, kr_send_fn send,
+                                      kr_recv_fn recv, void* user, kr_tls** out);
 /* Avanza el handshake: KR_OK al terminar, KR_WANT_IO para reintentar, o error. */
 KR_API kr_status kr_tls_handshake(kr_tls* tls);
 KR_API kr_status kr_tls_write(kr_tls* tls, const uint8_t* data, size_t len, size_t* written);
@@ -206,6 +217,52 @@ KR_API kr_status kr_tls_write(kr_tls* tls, const uint8_t* data, size_t len, size
 KR_API kr_status kr_tls_read(kr_tls* tls, uint8_t* data, size_t len, size_t* received);
 /* Envía el aviso de cierre si la sesión estaba establecida y libera todo. */
 KR_API void kr_tls_free(kr_tls* tls);
+
+/* ---- Panel web: alta automática y señal de presencia ------------------------
+ * Contrato en Panel/README.md. El núcleo arma la petición HTTP completa y lee la
+ * respuesta; el transporte (socket y TLS) lo pone la aplicación. */
+
+typedef enum kr_panel_op {
+    KR_PANEL_ENROLL = 1,     /* POST /api/v1/enroll */
+    KR_PANEL_HEARTBEAT = 2   /* POST /api/v1/heartbeat */
+} kr_panel_op;
+
+/* Inventario del equipo, en UTF-8. Todo es opcional (NULL o ""). Los textos libres se
+ * recortan a los límites del panel (128 caracteres; 32 para kairos_version). Se rechazan
+ * UTF-8 inválido, caracteres de control y valores fuera de las listas permitidas. */
+typedef struct kr_inventory {
+    const char* device_name;     /* nombre del equipo */
+    const char* os_name;         /* "windows" o "android" */
+    const char* os_version;      /* por ejemplo "Windows 10.0.19044" */
+    const char* arch;            /* "x86", "x64", "arm", "arm64" o "x86_64" */
+    const char* kairos_version;  /* versión de la app */
+} kr_inventory;
+
+#define KR_PANEL_MAX_REQUEST 4096u
+#define KR_PANEL_MAX_RESPONSE 65536u
+#define KR_PANEL_MIN_INTERVAL 10u
+#define KR_PANEL_MAX_INTERVAL 3600u
+
+/* Arma la petición HTTP/1.0 (sin keep-alive ni respuestas fragmentadas) en out, sin cero
+ * final. host es el valor de la cabecera Host: nombre o IP y, si no es el puerto por
+ * defecto, ":puerto". enroll_key (X-Kairos-Alta) es opcional y solo se envía en el alta. */
+KR_API kr_status kr_panel_build_request(kr_panel_op op, const char* host,
+                                        const uint8_t device_token[KR_DEVICE_TOKEN_SIZE],
+                                        const char* enroll_key, const kr_inventory* inventory, char* out,
+                                        size_t out_size, size_t* written);
+
+typedef struct kr_panel_reply {
+    int http_status;     /* 200, 201, 403, ... */
+    uint32_t code;       /* ID de 9 cifras; 0 si la respuesta no es 2xx */
+    uint32_t interval;   /* segundos entre señales, acotado a [MIN, MAX]; 30 si no vino */
+    int is_new;          /* 1 si el alta creó el equipo ahora */
+} kr_panel_reply;
+
+/* Lee la respuesta acumulada hasta ahora. KR_NEED_MORE si todavía faltan bytes (si
+ * peer_closed != 0 eso pasa a ser KR_ERR_FORMAT). En una respuesta 2xx exige un JSON
+ * con "codigo" entre 100000000 y 999999999. Nunca lee fuera de [data, data + size). */
+KR_API kr_status kr_panel_parse_response(const uint8_t* data, size_t size, int peer_closed,
+                                         kr_panel_reply* reply);
 
 #ifdef __cplusplus
 }
