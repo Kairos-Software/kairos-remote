@@ -101,3 +101,15 @@ summary {cursor:pointer;color:var(--acento)}
 .contador.destacado {background:linear-gradient(120deg,#0e343b,#112338)}
 .contenido {margin-inline:auto}
 @media(max-height:800px) and (min-width:901px){.contenido{padding-top:18px}.contador,.filtros{padding:15px}.toolbar{padding-block:4px}.contadores{margin:14px 0}}
+
+/* Densidad y foco compartidos */
+body{font-family:"Segoe UI",sans-serif;font-size:14px}
+.contenido{min-width:0;padding:clamp(16px,2.3vw,34px)}
+h1{font-size:clamp(23px,2vw,28px);font-weight:650}
+.menu a.activo{box-shadow:inset 3px 0 var(--acento)}
+.tabla, .tarjeta{border-radius:12px}
+.tabla tbody tr:hover{background:#15314d}
+.tabla input,.tabla select{max-width:100%}
+.tabla form,form.tabla p{overflow-wrap:anywhere}
+:focus-visible{outline:2px solid var(--acento);outline-offset:3px}
+@media(max-width:720px){.barra{flex-wrap:wrap;gap:8px;padding:10px 12px}.menu{display:flex;flex-wrap:wrap;gap:4px;padding:10px}.menu h2{display:none}.menu a{padding:8px}.tabla{overflow:auto}.packages{grid-template-columns:1fr}}

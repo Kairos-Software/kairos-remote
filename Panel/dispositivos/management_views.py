@@ -48,10 +48,11 @@ def server_config(request):
 
 
 def package(arch):
-    if settings.PRODUCCION or arch not in PLATFORMS:
+    if (settings.PRODUCCION and arch != 'android') or arch not in (*PLATFORMS, 'android'):
         raise Http404
-    name = f'KairosRemote-prueba-{arch}.zip'
-    path = settings.CASA_LOCAL / 'paquetes' / name
+    name = 'KairosRemote-prueba-android.apk' if arch == 'android' else f'KairosRemote-prueba-{arch}.zip'
+    folder = settings.BASE_DIR.parent / 'paquetes' if settings.PRODUCCION else settings.CASA_LOCAL / 'paquetes'
+    path = folder / name
     try:
         data = path.read_bytes()
         digest = sha256(data).hexdigest()
@@ -64,7 +65,7 @@ def package(arch):
 
 def catalog():
     rows = []
-    for arch, title in PLATFORMS.items():
+    for arch, title in {**PLATFORMS, 'android': 'Android 7 o posterior'}.items():
         try:
             _, data, digest = package(arch)
             rows.append(dict(arch=arch, title=title, size=len(data), digest=digest))
@@ -87,7 +88,7 @@ def download(request, arch):
             ServerConfig.objects.filter(pk=1, downloads_enabled=True).exists()):
         raise PermissionDenied
     name, data, _ = package(arch)
-    response = HttpResponse(data, content_type='application/zip')
+    response = HttpResponse(data, content_type='application/vnd.android.package-archive' if arch == 'android' else 'application/zip')
     response['Content-Disposition'] = f'attachment; filename="{name}"'
     response['Cache-Control'] = 'private, no-store'
     return response
@@ -96,18 +97,22 @@ def download(request, arch):
 class DraftForm(forms.Form):
     version = forms.RegexField(r'\A(?:0|[1-9][0-9]{0,6})(?:\.(?:0|[1-9][0-9]{0,6})){2}\Z',
                                label='Versión (ej. 1.2.3)')
-    arch = forms.ChoiceField(choices=list(PLATFORMS.items()), label='Arquitectura')
-    package = forms.FileField(label='Paquete ZIP de Windows (hasta 32 MiB)')
+    arch = forms.ChoiceField(choices=[*PLATFORMS.items(), ('apk', 'Android')], label='Arquitectura')
+    package = forms.FileField(label='ZIP de Windows o APK (hasta 32 MiB)')
 
     def clean_package(self):
         file = self.cleaned_data['package']
-        if file.size > 32 * 1024 * 1024 or not file.name.lower().endswith('.zip'):
-            raise forms.ValidationError('Elegí un ZIP de hasta 32 MiB.')
+        android = self.cleaned_data.get('arch') == 'apk'
+        if file.size > 32 * 1024 * 1024 or not file.name.lower().endswith('.apk' if android else '.zip'):
+            raise forms.ValidationError('Revisá la extensión y el límite de 32 MiB.')
         from zipfile import BadZipFile, ZipFile
         try:
             with ZipFile(file) as archive:
                 names = archive.namelist()
-                if names.count('bin/KairosRemote.exe') != 1 or names.count('bin/kairos_core.dll') != 1:
+                if android:
+                    if names.count('AndroidManifest.xml') != 1 or names.count('classes.dex') != 1:
+                        raise forms.ValidationError('APK incompleto.')
+                elif names.count('bin/KairosRemote.exe') != 1 or names.count('bin/kairos_core.dll') != 1:
                     raise forms.ValidationError('Faltan los binarios de Kairos Remote o están duplicados.')
         except (BadZipFile, ValueError, OSError):
             raise forms.ValidationError('El ZIP no es válido.')

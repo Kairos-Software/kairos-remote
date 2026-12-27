@@ -73,3 +73,6 @@ ChatGPT en el navegador no puede instalar ni ejecutar nada en esta PC. En ese ca
 - Le pide al usuario que ejecute los tres comandos de arriba y que pegue la salida.
 - Nunca supone que una prueba pasó sin ver su resultado.
 - Codex con acceso al repositorio usa los mismos scripts.
+
+## 026 · Android
+JDK 17, SDK 36, build-tools 36.0.0 y Kotlin 2.2.10 de https://github.com/JetBrains/kotlin/releases/download/v2.2.10/kotlin-compiler-2.2.10.zip. SHA-256 verificado 302d1d8e671e5c3207e6ed62ff11fb555462a628e22a1158254dcaaf7e7394bc. Extraer en %LOCALAPPDATA%/KairosRemote/herramientas/k26 y ejecutar Android/compilar.ps1. Usar solo para laboratorio, clave de prueba local fuera de Git.

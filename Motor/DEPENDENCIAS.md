@@ -49,3 +49,6 @@ Instaladas el 2026-12-26 con autorización del propietario:
 ## Avisos para la distribución
 
 Al distribuir binarios hay que incluir los textos de licencia de cada biblioteca: LICENSE de Mbed TLS (Apache-2.0), LICENSE y PATENTS de libvpx, y LICENSE.txt de nanopb. Esto queda para el instalador (etapa 08).
+
+## Android 026
+El APK incorpora kotlin-stdlib 2.2.10 (Apache 2.0) del compilador oficial, hash del ZIP en HERRAMIENTAS.md. No incorpora todavía el motor C++ por JNI.

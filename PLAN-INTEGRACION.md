@@ -90,3 +90,6 @@ Consultar también Diseno/GUIA-INTERFAZ.md, Registro/README.md y VPS-Y-COMPATIBI
 ## 025 · Distribución
 
 Carga privada de ZIP en Versiones. Faltan firma, publicación, instalador y actualización administrada. Ver Panel/README.md.
+
+## 026 · Pruebas multiplataforma
+Android Kotlin 0.1.0 con alta y señal en primer plano programadas, sin validar en dispositivo. El panel permite descargar el APK de prueba y guardar borradores APK. Administración integrada visualmente. Windows muestra la vigencia de cada opción. Piloto en VPS-PILOTO.md.

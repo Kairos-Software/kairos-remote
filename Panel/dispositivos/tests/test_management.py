@@ -76,3 +76,18 @@ class DraftTests(TestCase):
         self.assertEqual(upload(buf.getvalue()).status_code, 302)
         self.assertContains(upload(buf.getvalue()), 'ya existe')
         self.assertEqual(ReleaseDraft.objects.count(), 1)
+
+
+class AndroidTests(TestCase):
+    def test_download(self):
+        self.client.force_login(User.objects.create_superuser('movil'))
+        with TemporaryDirectory() as d, override_settings(CASA_LOCAL=Path(d), PRODUCCION=False):
+            path = Path(d)/'paquetes'/'KairosRemote-prueba-android.apk'
+            path.parent.mkdir()
+            path.write_bytes(b'apk')
+            path.with_suffix('.sha256').write_text(sha256(b'apk').hexdigest())
+            self.assertEqual(self.client.get('/descargas/android/').content,b'apk')
+            path.write_bytes(b'bad')
+            self.assertEqual(self.client.get('/descargas/android/').status_code,404)
+            for url in ['/admin/auth/user/', '/admin/auth/group/']:
+                self.assertContains(self.client.get(url), 'panel/admin.css')

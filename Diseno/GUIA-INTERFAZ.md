@@ -23,3 +23,6 @@ F2 abre Ajustes dentro de Windows. Conservar la navegación local y el acento co
 
 ## 025 · Inicio nativo
 Barra de marca y presencia, menú de Inicio, Recientes, Favoritos y Ajustes. Dos tarjetas, apiladas bajo 760 px de ancho. El ID de la izquierda es estable y solo se copia si la privacidad lo permite. La derecha valida el destino. Las listas quedan vacías hasta implementar sesiones y favoritos.
+
+## 026 · Densidad
+Windows limita el tamaño de las tarjetas, el menú y las filas. Los ajustes identifican opciones locales y futuras. Administración usa el mismo azul noche y acento cian del panel. Android usa tarjetas verticales con desplazamiento y dos columnas desde 680 dp.

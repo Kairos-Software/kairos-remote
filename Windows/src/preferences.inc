@@ -75,9 +75,9 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL s) {
     }
     const bool narrow = w < 620;
     const REAL pad = narrow ? 9.0f : 20.0f*s;
-    const REAL textSize = std::max(12.0f, 16.0f*s);
-    const REAL tabWidth = narrow ? (w-3*pad)/2 : std::max(170.0f,w*0.245f);
-    const REAL tabHeight = narrow ? std::min(40.0f,(h-top)*0.38f/5) : (h-top-2*pad)/10;
+    const REAL textSize = std::max(12.0f, std::min(15.f,14.0f*s));
+    const REAL tabWidth = narrow ? (w-3*pad)/2 : std::min(212.f,std::max(162.f,w*0.20f));
+    const REAL tabHeight = narrow ? std::min(40.0f,(h-top)*0.38f/5) : std::min(45.f,(h-top-2*pad)/10);
     auto box = [&](RectF r, uint32_t color, bool active) {
         GraphicsPath path;
         redondeado(path,r.X,r.Y,r.Width,r.Height,std::min(10.0f,r.Height/3));
@@ -101,10 +101,11 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL s) {
         label(groups[i].name,r,i==selected?accent():kTenue,i==selected);
     }
     const REAL x = narrow ? pad : 2*pad+tabWidth, y = top+pad+(narrow?5*tabHeight:0);
-    const REAL width = w-x-pad, height = h-y-pad;
+    const REAL width = std::min(900.f,w-x-pad), height = std::min(426.f,h-y-pad);
     box(RectF(x,y,width,height),kTarjeta,false);
     const REAL line = height/6;
-    label(groups[selected].name,RectF(x,y,width,line),accent(),true);
+    const std::wstring title=std::wstring(L"Ajustes   /   ")+groups[selected].name;
+    label(title.c_str(),RectF(x,y,width,line),accent(),true);
     for(int i=0;i<4;++i){
         fieldBox[i]=RectF();
         const Option& f=groups[selected].fields[i];
@@ -112,15 +113,23 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL s) {
         RectF r(x+pad,y+line*static_cast<REAL>(i+1),width-2*pad,line-4);
         fieldBox[i]=r;
         box(r,0x112941,focused==i);
-        label(f.caption,RectF(r.X,r.Y,r.Width*0.57f,r.Height),kTexto,false);
+        const bool live=selected==1 || (selected==0 && i==0) || (selected==3 && i<2);
+        const REAL offset=narrow?6.f:16.f;
+        const REAL cap=r.Width*.60f-offset;
+        const REAL first=r.Height>43?r.Height*.62f:r.Height;
+        texto(g,f.caption,L"Segoe UI",0,ajustar(g,f.caption,L"Segoe UI",0,textSize,cap),kTexto,
+              RectF(r.X+offset,r.Y,cap,first),StringAlignmentNear);
+        if(first<r.Height)texto(g,live?(selected==0?L"Al reiniciar":L"Aplicación inmediata"):L"Solo preferencia · en desarrollo",
+            L"Segoe UI",0,narrow?9.f:12.f,live?accent():kTenue,RectF(r.X+offset,r.Y+first-4,cap,r.Height-first),StringAlignmentNear);
         if (wcscmp(f.values[0], L"Desactivado")==0) {
-            const REAL size = std::min(r.Height * 0.55f, std::max(16.0f, 23.0f*s));
-            const REAL left = r.X+r.Width*0.785f-size, topSwitch = r.Y+(r.Height-size)/2;
+            const REAL size = std::min(r.Height * 0.55f, std::max(16.0f, 18.0f*s));
+            const REAL left = r.X+r.Width-2*size-offset, topSwitch = r.Y+(r.Height-size)/2;
             box(RectF(left,topSwitch,2*size,size), f.value ? accent() : 0x354967, false);
             SolidBrush thumb(rgb(f.value ? kFondo : kTexto));
             g.FillEllipse(&thumb,left+(f.value?size:0)+3,topSwitch+3,size-6,size-6);
         } else {
-            label(f.values[f.value],RectF(r.X+r.Width*0.57f,r.Y,r.Width*0.43f,r.Height),accent(),true);
+            const std::wstring value=std::wstring(f.values[f.value])+L"    ›";
+            label(value.c_str(),RectF(r.X+r.Width*.61f,r.Y,r.Width*.38f,r.Height),accent(),true);
         }
     }
     if(selected==9){
@@ -131,8 +140,8 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL s) {
         label(L"Grupo Kairos",RectF(x,y+3*line,width,line),accent(),true);
     }
     const wchar_t* hint = selected==1 ? L"Clic para cambiar · Guardado local automático" :
-        L"Preferencias locales · Funciones de sesión pendientes";
-    if(selected==0)hint=L"Abrir en Ajustes se aplica al reiniciar";
+        L"Clic para cambiar · Se guarda para futuras versiones";
+    if(selected==0)hint=L"Clic para cambiar · Guardado automático en esta PC";
     if(selected==3)hint=L"Solo los controles del ID están activos";
     if(selected==9)hint=L"Configuración guardada en este dispositivo";
     label(saveFailed?L"No se pudo guardar el ajuste":hint,RectF(x+pad,y+5*line,width-2*pad,line),

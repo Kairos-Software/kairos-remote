@@ -203,7 +203,7 @@ void dibujar(HDC hdc, int ancho, int alto) {
     }
 
     // Barra superior: marca y estado.
-    const REAL barra = std::max(52.0f, 76.0f * s);
+    const REAL barra = std::max(52.0f, std::min(68.f,60.0f * s));
     const REAL margen = std::max(16.0f, 32.0f * s);
     SolidBrush bBarra(rgb(kBarra));
     g.FillRectangle(&bBarra, 0.0f, 0.0f, W, barra);

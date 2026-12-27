@@ -4,12 +4,12 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 025 · ChatGPT · 2026-12-26
+**Actualizado:** entrada 026 · ChatGPT · 2026-12-26
 
-Etapa de registro, administración local e interfaz nativa. Las 22 verificaciones pasaron, incluidas 40 pruebas Django. Consultar Windows/README.md para ejecutar los dos accesos independientes y Panel/README.md para las descargas.
+Etapa de registro, administración local e interfaz nativa. Las 22 verificaciones pasaron, incluidas 41 pruebas Django. Consultar Windows/README.md para ejecutar los dos accesos independientes y Panel/README.md para las descargas.
 - El cliente conserva su ID por perfil con DPAPI. Informa CPU y RAM, envía señales cada 30 s por defecto y abre Ajustes nativos con F2.
 - Django y PostgreSQL gestionan equipos, clientes, roles, configuración, versiones observadas y ZIP locales. SQLite y Node siguen separados.
-- Motor propio con captura GDI, VP8, mensajes y TLS. Faltan instalador, servicio, publicación firmada, sesiones, relay, auditoría, Android y despliegue. Vista y 7 pendientes en hardware o VM.
+- Motor propio con captura GDI, VP8, mensajes y TLS. Faltan instalador, servicio, publicación firmada, sesiones, relay, auditoría, sesiones Android y despliegue. Vista y 7 pendientes en hardware o VM.
 
 - Inicio Win32 con menú, dos tarjetas, validación local y listas vacías. Versiones admite borradores ZIP privados (0004), sin publicarlos. Ver Panel/README.md para el piloto y Windows/README.md para probar.
 
@@ -20,7 +20,9 @@ Etapa de registro, administración local e interfaz nativa. Las 22 verificacione
 - La app no usa WinHTTP: usa Winsock más el TLS 1.3 del motor, con raíces ISRG incluidas (entrada 022).
 - Detalle en DECISION-TECNOLOGIA.md, Panel/README.md y Windows/README.md.
 
-**Próximo paso** · Preparar instalador de laboratorio y publicación firmada para dos PC antes de implementar el actualizador. Cerrar la instancia local antes de compilar. No desplegar sin autorización.
+- Android 0.1.0 de laboratorio compilado y firmado. Ver Android/compilar.ps1. Administración oscura, descargas APK y ajustes Windows compactos. Ver VPS-PILOTO.md.
+
+**Próximo paso** · Validar APK en teléfono y registro HTTPS contra piloto autorizado. Revisar versiones disponibles de requirements, proxy y DNS antes de desplegar. Cerrar Windows antes de recompilar.
 
 **Otros hitos pendientes** (elegir con el propietario):
 1. Primera sesión «solo ver» Windows → Windows: un relay de pruebas (TCP + TLS con clave fijada) y la máquina de estados HELLO → SESSION_REQUEST → ACCEPT → VIDEO → CLOSE, con un indicador visible en el equipo asistido.
@@ -393,3 +395,42 @@ TODO OK
 Límites, riesgos o pendientes: ZIP solo para localhost. Un borrador no acredita autenticidad. No hay actualización, servicio, instalación, sesiones, historial ni favoritos operativos. Sin acceso a producción. La cuenta local usa el archivo privado del entorno.
 
 Próximo paso: seguir el piloto de Panel/README.md. Preparar firma fuera de la VPS, instalador y pruebas de recuperación antes de distribuir. Mantener la bitácora al terminar.
+
+## 026 · ChatGPT · Interfaces compactas, APK y piloto Ubuntu
+Pedido del usuario: revisar panel y Windows, simplificar ajustes, generar APK y comandos VPS.
+
+Decisiones del propietario: mantener identidad propia y adaptar la interfaz a distintos tamaños.
+
+Cambios y archivos: Android/ con Kotlin y herramientas SDK, Panel/ con tema administrativo y soporte de borradores y descargas APK, Windows/src con escala y explicación de ajustes. VPS-PILOTO.md contiene los comandos. APK local en %LOCALAPPDATA%/KairosRemote/panel/paquetes y borrador 0.1.0 en el panel local.
+
+Pruebas ejecutadas y resultado real: inicial 22 OK. Edge 10 vistas a 1366 y 390 sin desborde de página. Descargas Windows x86 y x64 y APK con hash coincidente. Carga del APK como borrador local confirmada. Windows x64 a 1366×715 con F2, x86 a 389×651 y maximizado. apksigner v2 y v3 OK, aapt API 24 a 36 objetivo. Bash -n correcto. Final con 41 pruebas Django
+
+```
+OK     Registro SQLite (python -B Registro/test_registry.py)
+OK     Registro central (npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+
+Límites, riesgos o pendientes: sin teléfono conectado ni emulador. No se ejecutó Android ni se desplegó el piloto. Sin sesiones reales, actualizador o firma de producción. El APK contacta el dominio del piloto en primer plano, sin usar localhost. No subir la clave de prueba. Mantener los borradores separados de la publicación.
+
+Próximo paso: registrar pruebas de teléfono y piloto autorizado en esta guía y VPS-Y-COMPATIBILIDAD.md.
