@@ -85,3 +85,6 @@ El equipo aparece en la vista Equipos del panel como «Sin asignar» y «En lín
 2. Probar Kairos Windows.cmd abre el cliente vista-x86 por separado. El alta y la señal actualizan Equipos. La identidad está en %LOCALAPPDATA%/KairosRemote/panel/prueba-interactiva. No copiarla. Cerrar el cliente antes de recompilar.
 3. Ajustes o F2 abre diez categorías nativas incluso sin conexión. Flechas horizontales para categorías, verticales para opciones, Enter o espacio para cambiar y Esc para volver. preferencias.ini conserva los cambios. Inicio, color, fondo, tamaño y privacidad del ID tienen efecto local. Las opciones de sesiones, idioma y actualizaciones quedan guardadas para etapas futuras.
 4. En Clientes crear el cliente y en Equipos abrir la ficha para asignarlo y editar el alias. Cerrar la app deja el panel activo. Las demos anteriores de HTML, SQLite y Node son independientes.
+
+## Inicio · 025
+Escribir nueve cifras en Inicio y pulsar Enter o Solicitar acceso. Retroceso corrige y Esc limpia o vuelve desde las listas. F2 abre y cierra Ajustes. El destino se valida localmente, sin enviar solicitudes. No hay servicio ni actualización de binarios implementada.

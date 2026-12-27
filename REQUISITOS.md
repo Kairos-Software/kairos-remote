@@ -71,3 +71,6 @@ El proyecto se desarrolla alternando Claude y ChatGPT/Codex. Cualquiera de las d
 ## Decisión 024 · Separación de funciones
 
 Mantener los ajustes locales en la aplicación instalada. Al ejecutarse, registrar automáticamente el equipo y su ficha técnica en el panel independiente. Administrar allí clientes, asignaciones, configuración del servidor y descargas.
+
+## Decisión 025 · Actualización administrada
+El administrador debe poder subir versiones al panel. En instalaciones gestionadas con la política automática habilitada, buscar y aplicar versiones válidas con Internet mientras la aplicación esté abierta, también en segundo plano, sin pedir confirmación en cada versión. Conservar el ID y los ajustes. No interrumpir asistencias.

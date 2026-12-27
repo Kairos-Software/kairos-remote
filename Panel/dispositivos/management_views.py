@@ -9,7 +9,9 @@ from django.forms import modelform_factory
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_safe
-from .models import Cliente, Equipo, ServerConfig
+from django import forms
+from django.db import IntegrityError, transaction
+from .models import ReleaseDraft, Cliente, Equipo, ServerConfig
 
 ClientForm = modelform_factory(Cliente, fields=['nombre', 'notas'])
 ConfigForm = modelform_factory(ServerConfig, fields=['interval_seconds', 'support', 'downloads_enabled'])
@@ -91,9 +93,49 @@ def download(request, arch):
     return response
 
 
+class DraftForm(forms.Form):
+    version = forms.RegexField(r'\A(?:0|[1-9][0-9]{0,6})(?:\.(?:0|[1-9][0-9]{0,6})){2}\Z',
+                               label='Versión (ej. 1.2.3)')
+    arch = forms.ChoiceField(choices=list(PLATFORMS.items()), label='Arquitectura')
+    package = forms.FileField(label='Paquete ZIP de Windows (hasta 32 MiB)')
+
+    def clean_package(self):
+        file = self.cleaned_data['package']
+        if file.size > 32 * 1024 * 1024 or not file.name.lower().endswith('.zip'):
+            raise forms.ValidationError('Elegí un ZIP de hasta 32 MiB.')
+        from zipfile import BadZipFile, ZipFile
+        try:
+            with ZipFile(file) as archive:
+                names = archive.namelist()
+                if names.count('bin/KairosRemote.exe') != 1 or names.count('bin/kairos_core.dll') != 1:
+                    raise forms.ValidationError('Faltan los binarios de Kairos Remote o están duplicados.')
+        except (BadZipFile, ValueError, OSError):
+            raise forms.ValidationError('El ZIP no es válido.')
+        file.seek(0)
+        return file.read()
+
+
 @login_required
 @permission_required('dispositivos.view_equipo', raise_exception=True)
 def versions(request):
+    allowed = request.user.is_superuser or request.user.has_perm('dispositivos.add_releasedraft')
+    form = DraftForm(request.POST, request.FILES) if request.method == 'POST' else DraftForm()
+    if request.method == 'POST':
+        if not allowed:
+            raise PermissionDenied
+        if form.is_valid():
+            data = form.cleaned_data
+            payload = data['package']
+            try:
+                with transaction.atomic():
+                    ReleaseDraft.objects.create(version=data['version'], arch=data['arch'],
+                        digest=sha256(payload).hexdigest(), payload=payload, author=request.user.get_username())
+            except IntegrityError:
+                form.add_error(None, 'Ese archivo o versión para esta arquitectura ya existe.')
+            else:
+                messages.success(request, 'Borrador guardado. La distribución sigue desactivada.')
+                return redirect('versions')
+    drafts = ReleaseDraft.objects.defer('payload').order_by('-created')[:20] if allowed else []
     versions = Equipo.objects.activos().values('version_kairos', 'arquitectura').annotate(
         total=Count('pk')).order_by('version_kairos', 'arquitectura')
-    return render(request, 'dispositivos/versions.html', dict(seccion='versiones', versions=versions))
+    return render(request, 'dispositivos/versions.html', dict(seccion='versiones', versions=versions, form=form if allowed else None, drafts=drafts))

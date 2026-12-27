@@ -109,3 +109,15 @@ class ServerConfig(models.Model):
     @classmethod
     def interval(cls):
         return cls.objects.filter(pk=1).values_list('interval_seconds', flat=True).first() or settings.KAIROS['INTERVALO_SENAL']
+
+
+class ReleaseDraft(models.Model):
+    version = models.CharField(max_length=32)
+    arch = models.CharField(max_length=3)
+    digest = models.CharField(max_length=64, unique=True)
+    payload = models.BinaryField()
+    author = models.CharField(max_length=150)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['version', 'arch'], name='unique_draft_arch')]

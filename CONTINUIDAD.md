@@ -4,12 +4,14 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 024 · ChatGPT · 2026-12-26
+**Actualizado:** entrada 025 · ChatGPT · 2026-12-26
 
-Etapa de registro, administración local e interfaz nativa. Las 22 verificaciones pasaron, incluidas 39 pruebas Django. Consultar Windows/README.md para ejecutar los dos accesos independientes y Panel/README.md para las descargas.
+Etapa de registro, administración local e interfaz nativa. Las 22 verificaciones pasaron, incluidas 40 pruebas Django. Consultar Windows/README.md para ejecutar los dos accesos independientes y Panel/README.md para las descargas.
 - El cliente conserva su ID por perfil con DPAPI. Informa CPU y RAM, envía señales cada 30 s por defecto y abre Ajustes nativos con F2.
 - Django y PostgreSQL gestionan equipos, clientes, roles, configuración, versiones observadas y ZIP locales. SQLite y Node siguen separados.
 - Motor propio con captura GDI, VP8, mensajes y TLS. Faltan instalador, servicio, publicación firmada, sesiones, relay, auditoría, Android y despliegue. Vista y 7 pendientes en hardware o VM.
+
+- Inicio Win32 con menú, dos tarjetas, validación local y listas vacías. Versiones admite borradores ZIP privados (0004), sin publicarlos. Ver Panel/README.md para el piloto y Windows/README.md para probar.
 
 **Decisiones vigentes:**
 - Interfaz Win32 C++ (GDI+).
@@ -18,7 +20,7 @@ Etapa de registro, administración local e interfaz nativa. Las 22 verificacione
 - La app no usa WinHTTP: usa Winsock más el TLS 1.3 del motor, con raíces ISRG incluidas (entrada 022).
 - Detalle en DECISION-TECNOLOGIA.md, Panel/README.md y Windows/README.md.
 
-**Próximo paso** · Recoger la evaluación del propietario sobre la prueba 024. Para completar el diseño 4 en Win32, trasladar primero la navegación y las dos tarjetas conservando la presencia real. Cerrar la ventana de prueba antes de recompilar vista-x86 para no bloquear el ejecutable.
+**Próximo paso** · Preparar instalador de laboratorio y publicación firmada para dos PC antes de implementar el actualizador. Cerrar la instancia local antes de compilar. No desplegar sin autorización.
 
 **Otros hitos pendientes** (elegir con el propietario):
 1. Primera sesión «solo ver» Windows → Windows: un relay de pruebas (TCP + TLS con clave fijada) y la máquina de estados HELLO → SESSION_REQUEST → ACCEPT → VIDEO → CLOSE, con un indicador visible en el equipo asistido.
@@ -352,3 +354,42 @@ TODO OK
 Límites, riesgos o pendientes: puede aparecer un segundo registro del perfil temporal. No borrar reservas. Los ZIP requieren servidor en la misma PC. Las preferencias de funciones futuras solo persisten. Sin cambios en VPS.
 
 Próximo paso: completar las dos tarjetas de la propuesta 4 en Win32 sin perder Ajustes ni el registro. Actualizar esta guía al terminar cada intervención.
+
+## 025 · ChatGPT · Inicio Win32 y borradores de versiones
+Pedido del usuario: propuesta 4 con ajustes, acceso al panel, requisitos VPS y actualización automática.
+
+Decisiones del propietario: carga administrativa y actualización automática en equipos gestionados con Internet, también en segundo plano. Ver REQUISITOS.md.
+
+Cambios y archivos: Windows/src/home.inc y destination.h, principal.cpp, Motor/tests/test_panel.cpp. Panel/dispositivos incorpora ReleaseDraft, migración 0004 aplicada localmente, permisos, formulario y pruebas. Se regeneraron los dos ZIP. Servidor y app independientes. Consultar ambos README.
+
+Pruebas ejecutadas y resultado real: antes de editar falló LNK1104 por la DLL vista-x86 abierta. Se cerró la instancia y se volvió a abrir tras compilar. Inicio 1366×715 y 389×651, F2 y rechazo del ID propio observados. Alta y señal HTTP 200. Edge autenticado, Versiones a 390 y 1366 px, descargas x86 y x64 con SHA-256 coincidente. 40 pruebas Django. Resumen final
+
+```
+OK     Registro SQLite (python -B Registro/test_registry.py)
+OK     Registro central (npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+
+Límites, riesgos o pendientes: ZIP solo para localhost. Un borrador no acredita autenticidad. No hay actualización, servicio, instalación, sesiones, historial ni favoritos operativos. Sin acceso a producción. La cuenta local usa el archivo privado del entorno.
+
+Próximo paso: seguir el piloto de Panel/README.md. Preparar firma fuera de la VPS, instalador y pruebas de recuperación antes de distribuir. Mantener la bitácora al terminar.

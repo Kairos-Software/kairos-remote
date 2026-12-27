@@ -42,7 +42,7 @@ const wchar_t kPanelProduccion[] = L"https://kairosremote.grupokairosarg.com";
 constexpr UINT WM_APP_ESTADO = WM_APP + 1;
 
 Configuracion g_config;
-RectF boton, demo;
+RectF boton;
 bool prueba = false;
 bool copiado = false;
 Image* logo = nullptr;
@@ -173,6 +173,8 @@ void texto(Graphics& g, const std::wstring& t, const wchar_t* familia, INT estil
 
 #include "preferences.inc"
 
+#include "home.inc"
+
 void dibujar(HDC hdc, int ancho, int alto) {
     if (ancho <= 0 || alto <= 0) return;
     const Vista v = leer_vista();
@@ -252,89 +254,7 @@ void dibujar(HDC hdc, int ancho, int alto) {
               RectF(px + punto + relleno * 0.6f, cy, cw, ch), StringAlignmentNear);
     }
 
-    // Tarjeta central con el ID. Su alto sale del contenido medido (el texto de estado puede
-    // ocupar varias líneas en pantallas angostas), centrada en el espacio libre.
-    const REAL pie = std::max(28.0f, 40.0f * s);
-    const REAL libreAlto = H - barra - pie;
-    const REAL tw = std::min(W - margen * 2, 820.0f * s);
-    const REAL relleno = std::max(16.0f, 30.0f * s);
-    const REAL interior = tw - relleno * 2;
-    const REAL tamEtiqueta = std::max(11.0f, 15.0f * s);
-    const REAL tamDetalle = std::max(12.0f, 16.0f * s);
-    const REAL tamAyuda = std::max(10.0f, 12.5f * s);
-    const std::wstring codigo = v.codigo && groups[3].fields[0].value ? L"••• ••• •••" : formatear_codigo(v.codigo);
-    const REAL tamCodigo = ajustar(g, codigo, fuente, FontStyleBold, std::max(30.0f, (groups[1].fields[1].value == 1 ? 100.0f : groups[1].fields[1].value == 2 ? 64.0f : 84.0f) * s), interior);
-    REAL altoDetalle = tamDetalle * 1.5f;
-    {
-        Font f(fuente, tamDetalle, FontStyleRegular, UnitPixel);
-        StringFormat fmt;
-        fmt.SetAlignment(StringAlignmentCenter);
-        RectF medida;
-        g.MeasureString(p.detalle.c_str(), -1, &f, RectF(0, 0, interior, 10000.0f), &fmt, &medida);
-        altoDetalle = std::max(altoDetalle, medida.Height + tamDetalle * 0.3f);
-    }
-    const REAL altoEtiqueta = tamEtiqueta * 1.8f, altoCodigo = tamCodigo * 1.3f;
-    const REAL altoAcento = std::max(2.0f, 3.0f * s), aire = std::max(10.0f, 18.0f * s);
-    boton = RectF();
-    demo = RectF();
-    const REAL altoAyuda = tamAyuda * 3.2f + aire;
-    const REAL th = std::min(libreAlto - 16.0f,
-                             relleno + altoEtiqueta + altoCodigo + aire + altoAcento + aire + altoDetalle + altoAyuda +
-                                 relleno);
-    const REAL tx = (W - tw) / 2, ty = barra + (libreAlto - th) / 2;
-    if (th > 60.0f) {
-        GraphicsPath tarjeta;
-        redondeado(tarjeta, tx, ty, tw, th, 20.0f * s);
-        SolidBrush bt(rgb(kTarjeta, 235));
-        Pen pt(rgb(kLinea), 1.0f);
-        g.FillPath(&bt, &tarjeta);
-        g.DrawPath(&pt, &tarjeta);
-
-        const REAL ix = tx + relleno;
-        REAL y = ty + relleno;
-        texto(g, v.codigo != 0 ? L"ID DE ESTE EQUIPO" : L"OBTENIENDO EL ID DE ESTE EQUIPO", fuente, FontStyleBold,
-              tamEtiqueta, kTenue, RectF(ix, y, interior, altoEtiqueta), StringAlignmentCenter);
-        y += altoEtiqueta;
-        texto(g, codigo, fuente, FontStyleBold, tamCodigo, v.codigo != 0 ? kTexto : kTenue,
-              RectF(ix, y, interior, altoCodigo), StringAlignmentCenter);
-        y += altoCodigo + aire;
-
-        // Subrayado de acento bajo el número.
-        SolidBrush acento(rgb(accent()));
-        const REAL ancho_acento = std::min(interior * 0.3f, 160.0f * s);
-        g.FillRectangle(&acento, tx + (tw - ancho_acento) / 2, y, ancho_acento, altoAcento);
-        y += altoAcento + aire;
-
-        texto(g, p.detalle, fuente, FontStyleRegular, tamDetalle, kTexto, RectF(ix, y, interior, altoDetalle),
-              StringAlignmentCenter);
-        y += altoDetalle;
-        {
-            const REAL bw = std::min((interior - aire) / 2, tamAyuda * 16);
-            boton = RectF((W - (2 * bw + aire)) / 2, y + aire, bw, altoAyuda - aire);
-            GraphicsPath forma;
-            redondeado(forma, boton.X, boton.Y, boton.Width, boton.Height, tamAyuda * 0.75f);
-            LinearGradientBrush tinta(boton, rgb(copiado ? 0x69e7c3 : accent()), rgb(0x48baff), 0.0f);
-            g.FillPath(&tinta, &forma);
-            texto(g, !v.codigo || groups[3].fields[1].value ? L"Copia inactiva" : copiado ? L"ID copiado" : L"Copiar ID   ·   Ctrl+C", fuente, FontStyleBold,
-                  tamAyuda, kFondo, boton, StringAlignmentCenter);
-            {
-                demo = RectF(boton.X + bw + aire, boton.Y, bw, boton.Height);
-                GraphicsPath marco;
-                redondeado(marco, demo.X, demo.Y, bw, demo.Height, tamAyuda * 0.75f);
-                Pen borde(rgb(accent()), 1.0f);
-                g.DrawPath(&borde, &marco);
-                texto(g, L"Ajustes  ·  F2", fuente, FontStyleBold, tamAyuda, accent(), demo, StringAlignmentCenter);
-            }
-        }
-    }
-
-    // Pie: panel y versión.
-    std::wstring pieTexto = L"Panel: ";
-    pieTexto += g_config.url_texto + L"     ·     Kairos Remote ";
-    const char* ver = kr_version();
-    while (*ver) pieTexto += static_cast<wchar_t>(*ver++);
-    texto(g, pieTexto, fuente, FontStyleRegular, std::max(10.0f, 12.0f * s), kTenue,
-          RectF(margen, H - pie, W - margen * 2, pie), StringAlignmentCenter);
+    paintHome(g,W,H,barra,v,p);
 }
 
 // Doble búfer: se dibuja en memoria y se copia de una vez (sin parpadeo).
@@ -439,8 +359,34 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 return 0;
             }
-            if (demo.Contains(static_cast<REAL>(LOWORD(lp)), static_cast<REAL>(HIWORD(lp)))) togglePreferences(hwnd);
-            if (boton.Contains(static_cast<REAL>(LOWORD(lp)), static_cast<REAL>(HIWORD(lp)))) copiar_codigo(hwnd);
+            {
+                REAL x=static_cast<REAL>(LOWORD(lp)),y=static_cast<REAL>(HIWORD(lp));
+                editing=false;
+                for(int i=0;i<4;i++)if(menu[i].Contains(x,y)){
+                    if(i==3)togglePreferences(hwnd);
+                    else page=i;
+                    InvalidateRect(hwnd,nullptr,FALSE);
+                    return 0;
+                }
+                if(!page){
+                    if(recentBox.Contains(x,y))page=1;
+                    if(boton.Contains(x,y))copiar_codigo(hwnd);
+                    if(entryBox.Contains(x,y))editing=true;
+                    if(requestBox.Contains(x,y))validateTarget();
+                }
+                InvalidateRect(hwnd,nullptr,FALSE);
+            }
+            return 0;
+        case WM_CHAR:
+            if(!settingsOpen && !page){
+                if(wp>='0' && wp<='9' && target.size()<9){
+                    target+=static_cast<wchar_t>(wp);
+                    feedback.clear(); editing=true;
+                }
+                if(wp==VK_BACK && !target.empty()){target.pop_back();feedback.clear();}
+                if(wp==VK_RETURN)validateTarget();
+                InvalidateRect(hwnd,nullptr,FALSE);
+            }
             return 0;
         case WM_KEYDOWN:
             if (wp == VK_F2) togglePreferences(hwnd);
@@ -459,6 +405,7 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if(wp==VK_RETURN || wp==VK_SPACE)changePreference(focused);
                 InvalidateRect(hwnd,nullptr,FALSE);
             }
+            else if(wp==VK_ESCAPE){ page=0; target.clear(); feedback.clear(); editing=false; InvalidateRect(hwnd,nullptr,FALSE); }
             else if (wp == 'C' && (GetKeyState(VK_CONTROL) & 0x8000) != 0) copiar_codigo(hwnd);
             return 0;
         case WM_DESTROY:

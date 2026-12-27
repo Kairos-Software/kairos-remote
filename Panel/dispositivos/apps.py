@@ -6,7 +6,7 @@ ROLES = {
     'Técnico': ['view_equipo', 'view_cliente'],
     'Supervisor': ['view_equipo', 'change_equipo', 'view_cliente', 'add_cliente', 'change_cliente'],
     'Administrador': ['view_equipo', 'change_equipo', 'dar_baja_equipo',
-                      'view_cliente', 'add_cliente', 'change_cliente', 'delete_cliente', 'change_serverconfig'],
+                      'view_cliente', 'add_cliente', 'change_cliente', 'delete_cliente', 'change_serverconfig', 'add_releasedraft'],
 }
 
 

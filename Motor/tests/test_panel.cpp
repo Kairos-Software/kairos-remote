@@ -262,7 +262,14 @@ void test_random() {
 
 }  // namespace
 
+#include "../../Windows/src/destination.h"
+
 int main() {
+    CHECK(checkDestination(L"", 0) == Destination::invalid);
+    CHECK(checkDestination(L"012345678", 0) == Destination::invalid);
+    CHECK(checkDestination(L"12345678X", 0) == Destination::invalid);
+    CHECK(checkDestination(L"123456789", 123456789) == Destination::self);
+    CHECK(checkDestination(L"123456789", 987654321) == Destination::candidate);
     for (size_t i = 0; i < KR_DEVICE_TOKEN_SIZE; ++i) kToken[i] = static_cast<uint8_t>(i);
     test_build_enroll();
     kr_inventory hardware = {};

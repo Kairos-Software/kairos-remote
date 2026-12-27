@@ -51,3 +51,28 @@ class ManagementTests(TestCase):
             path.write_bytes(b'wrong')
             self.assertEqual(self.client.get(url).status_code,404)
             self.assertEqual(self.client.get('/descargas/unknown/').status_code,404)
+
+
+class DraftTests(TestCase):
+    def test_drafts(self):
+        from io import BytesIO
+        from zipfile import ZipFile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.urls import reverse
+        from dispositivos.models import ReleaseDraft
+        url = reverse('versions')
+        self.client.force_login(User.objects.create_user('lector'))
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.client.force_login(User.objects.create_superuser('autor'))
+        def upload(data, version='1.0.0'):
+            return self.client.post(url, dict(version=version, arch='x86',
+                package=SimpleUploadedFile('test.zip', data)))
+        self.assertContains(upload(b'error'), 'ZIP no es válido')
+        buf = BytesIO()
+        with ZipFile(buf, 'w') as z:
+            for name in ['bin/KairosRemote.exe', 'bin/kairos_core.dll']:
+                z.writestr(name, b'prueba')
+        self.assertEqual(upload(buf.getvalue(), '../').status_code, 200)
+        self.assertEqual(upload(buf.getvalue()).status_code, 302)
+        self.assertContains(upload(buf.getvalue()), 'ya existe')
+        self.assertEqual(ReleaseDraft.objects.count(), 1)

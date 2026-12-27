@@ -75,3 +75,12 @@ Son opcionales:
 - `KAIROS_CLAVE_ALTA` y `KAIROS_PROXIES_CONFIABLES`.
 
 Se activan cookies seguras, HSTS y redirección a HTTPS. La base PostgreSQL de producción debe crearse en UTF-8, con una configuración regional que convierta mayúsculas y minúsculas Unicode (por ejemplo `es_AR.UTF-8` o `C.UTF-8` builtin). El despliegue (Gunicorn, Nginx y systemd en la VPS) se preparará en su propia etapa, sin tocar soporte.grupokairosarg.com.
+
+## Versiones · 025
+Aplicar migrate (0004). Un superusuario o un operador con view_equipo y add_releasedraft puede subir en /versiones/ un ZIP de hasta 32 MiB con bin/KairosRemote.exe y bin/kairos_core.dll, versión numérica de tres componentes y arquitectura. Los grupos Administrador existentes requieren asignación explícita del permiso. Los nuevos lo reciben al crearse.
+El borrador se conserva en PostgreSQL con autor, fecha y SHA-256. La comprobación de nombres no acredita autenticidad ni arquitectura. Nunca se extrae, publica ni sirve el borrador. Para probar usar los ZIP de laboratorio generados por empaquetar_prueba.py. No distribuirlos fuera de esta PC.
+
+### Antes del piloto VPS
+Confirmar DNS de kairosremote.grupokairosarg.com, acceso SSH autorizado por clave y configuración actual del proxy, puertos y copias de seguridad. Aislar Django, PostgreSQL y usuario de servicio. Preparar secretos fuera de Git y certificado HTTPS compatible con las raíces del cliente. Probar restauración, alta, señal, panel, permisos y descarga en dos PC de ensayo. No reutilizar la cuenta local.
+Crear instalador por arquitectura apuntando al dominio y almacenamiento privado con límites de carga. Firmar fuera de la VPS un manifiesto que vincule versión, arquitectura, canal y hash. Verificar firma en servidor y cliente con clave pública incorporada. Solo entonces habilitar publicación. Rechazar versiones antiguas, alteradas o incompatibles. Prever revocación, piloto y retirada.
+El actualizador queda pendiente. Requiere política aceptada al instalar, estado visible, comprobación periódica con reintentos, espera de fin de sesión, sustitución recuperable, reinicio y prueba de salud. Probar cortes, falta de espacio, conservación de identidad, configuración y reversión. El código subido al repositorio no debe disparar una publicación.

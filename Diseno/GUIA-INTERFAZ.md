@@ -20,3 +20,6 @@ El cliente Windows muestra la marca, el indicador de presencia, el ID y las acci
 ## 024 · Sustituye el acceso de 023
 
 F2 abre Ajustes dentro de Windows. Conservar la navegación local y el acento configurable. El panel web administrativo tiene navegación independiente, inventario filtrable, fichas y descargas. Ver Windows/README.md.
+
+## 025 · Inicio nativo
+Barra de marca y presencia, menú de Inicio, Recientes, Favoritos y Ajustes. Dos tarjetas, apiladas bajo 760 px de ancho. El ID de la izquierda es estable y solo se copia si la privacidad lo permite. La derecha valida el destino. Las listas quedan vacías hasta implementar sesiones y favoritos.
