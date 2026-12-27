@@ -8,12 +8,14 @@ target/
 build/
 dist/
 __pycache__/
+staticfiles/
 *.pyc
 
 # Datos locales, secretos y registros (nunca en el repositorio)
 *.secret
 *.env
 .env*
+!.env.example
 *.key
 *.pem
 *.sqlite

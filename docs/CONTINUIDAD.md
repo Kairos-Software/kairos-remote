@@ -1,0 +1,580 @@
+# Kairos Remote · Continuidad entre Claude y ChatGPT
+
+**Vigente desde 013** · ID, registro y motor propios. Las reglas de trabajo están en [AGENTS.md](../AGENTS.md) (Claude las importa desde CLAUDE.md). Los requisitos, en [REQUISITOS.md](REQUISITOS.md).
+
+## Estado actual (cada IA reemplaza esta sección al terminar)
+
+**Actualizado:** entrada 028 · Claude · 2026-12-27
+
+**Estructura (entrada 028, igual que kairos-tv):** el mapa está en [README.md](../README.md) y cada carpeta tiene su `README.md`. Django está en la raíz (`manage.py`, `proyecto/`, `dispositivos/`, `api/`, `usuarios/`, `templates/`, `static/`). El resto vive en `motor/`, `app_windows/`, `app_movil/`, `scripts/`, `despliegue/`, `docs/`, `diseno_kairos_remote/` y `archivo/`. Las variables de entorno se documentan en `.env.example`.
+
+**Funciona y está probado** (`Herramientas\probar-todo.ps1`, TODO OK en 22 verificaciones, 55 pruebas Django):
+- **Diseño «Nébula»** en la app de Windows y en el panel (Diseno/GUIA-INTERFAZ.md, sección 027): azul noche, vidrio, cian del logotipo y los cuatro colores del anillo.
+- **App de Windows** (`app_windows/`):
+  - Alta automática y señal cada 30 s; el ID se conserva con DPAPI.
+  - Inicio rediseñado: menú lateral con íconos vectoriales, «Recibir asistencia» con el anillo del logo y «Copiar ID», «Dar asistencia» con ID en tres bloques y franja con estado del panel, cifrado y equipo. Resaltado al pasar el mouse.
+  - Recientes, Favoritos y Ajustes (F2) siguen funcionando.
+- **Panel web** , todo con pantallas propias:
+  - Equipos (tablero con indicadores y gráficos, lista en vivo), ficha, Clientes (con eliminación), Versiones, Descargas y Configuración.
+  - Usuarios, Roles y permisos (editor en español) y Mi cuenta.
+  - `/admin/` eliminado (404).
+- **Motor C++:** TLS 1.3, captura, VP8, mensajes y cliente del panel, en los 4 presets.
+- **Android 0.1.0** de laboratorio compilado (sin probar en teléfono).
+
+**No existe todavía:** sesiones remotas y relay, servicio de Windows e instalador, publicación firmada, auditoría, despliegue en la VPS.
+
+**Sin probar:** Vista y 7 reales, Android en teléfono, panel de producción (requiere TLS 1.3 y Let's Encrypt).
+
+**Decisiones vigentes:**
+- Interfaz Win32 C++ (GDI+), panel Django + PostgreSQL y v141_xp para Vista.
+- La app usa Winsock más el TLS 1.3 del motor (entrada 022).
+- Diseño «Nébula» común (entrada 027).
+- El panel no publica el administrador de Django (entrada 027).
+
+**Próximo paso** (elegir con el propietario):
+1. Llevar las tarjetas de vidrio a Ajustes de Windows y a Android.
+2. Primera sesión «solo ver» Windows → Windows (relay de pruebas y máquina de estados de sesión).
+3. Despliegue del panel en la VPS, solo con pedido explícito (ver despliegue/README.md).
+4. Probar en máquinas virtuales con Vista SP2 y 7 SP1, y el APK en un teléfono.
+
+**Para retomar:** AGENTS.md → «Cómo retomar el trabajo».
+## Encargo
+Nueva aplicación de asistencia remota. Avanzar por etapas con el usuario. KAIROS SOPORTE es solo referencia. Imagenes contiene los originales. Hay una VPS operativa según el usuario. Mantener las pruebas locales separadas de producción.
+
+## 001 · ChatGPT / Codex · Exploración e identidad
+- Revisados README.md y clients/windows/rustdesk/KAIROS-CHANGES.md bajo KAIROS SOPORTE/kairos-soporte-remoto. Documentan panel Django/PostgreSQL, cliente Windows RustDesk 1.5.3 con Flutter/Rust y actualizaciones firmadas. No se ejecutó el sistema anterior ni se comprobó la VPS. La arquitectura nueva sigue abierta.
+- Revisados GrupoKairos.png y los tres JPEG. El primero destaca equipos, el segundo seguridad, el tercero combina K y soporte. Propuesta pendiente de aprobación en Diseno/Identidad.html. Incluye boceto SVG, paleta, tipografía y ejemplo estático con código ficticio. Los botones son ilustrativos. No hay servicio remoto.
+- Creados AGENTS.md y CLAUDE.md. Claude Code no estaba disponible en PATH. No hubo revisión de Claude.
+- Próximo paso para Claude o ChatGPT: revisar con el usuario la referencia 03, la K a tamaño pequeño y el fondo oscuro. Registrar su elección antes de finalizar el logo y exportar SVG, PNG e ICO. Después diseñar solicitud, consentimiento explícito, sesión visible y desconexión. Más adelante decidir plataformas, motor y compatibilidad con VPS, y probar en entorno aislado.
+
+## 002 · ChatGPT / Codex · Propuestas de logo
+El usuario eligió KairosRemote (3).jpeg como base. Diseno/Propuestas.png contiene tres opciones con vistas de icono grande y pequeño, revisadas visualmente. De arriba abajo, aro multicolor, flechas y monitor. Pendiente elegir diseño antes de preparar archivos finales y probarlos en Windows.
+
+## 003 · Codex · Marca
+Usuario eligió propuesta 1. Se redibujó en vectores con Montserrat ExtraBold Italic en curvas y degradados ajustados. Diseno/Marca contiene Logo e Icono en SVG, PNG e ICO. Diseno/KairosRemote-Marca.zip reúne los seis. Vista-Marca.png muestra el conjunto. SVG son los originales editables. Usar Icono.ico en Windows y Logo.svg sobre oscuro. Verificados formatos y resoluciones, pendiente prueba integrada cuando exista la aplicación. Próximo paso revisar la marca con el usuario y diseñar la pantalla principal.
+
+## 004 · Codex · Ventana principal
+Diseno/Ventanas/ contiene tres maquetas estáticas HTML y PNG de 960 × 600 con el logo elegido e iconos Lucide. 1 doble panel, 2 código destacado, 3 panel del técnico. Revisadas en Edge. Estado y datos simulados. Pendiente elección del usuario antes de desarrollar.
+
+## 005 · Codex · Combinación 1 + 3
+Diseno/Ventanas/4.html y 4.png combinan menú lateral, paneles y recientes. Maqueta estática revisada en Edge a 1080 × 666. Pendiente validación visual del usuario. Consultar y actualizar VPS-Y-COMPATIBILIDAD.md al recibir datos de la VPS. Objetivos Windows 7+ y Android 7+ en ambas direcciones y entre equipos del mismo sistema. Sin pruebas de conexión ni cambios en servidor.
+
+## 006 · Codex · Diseño aprobado y VPS
+El usuario eligió la propuesta 4 (Diseno/Ventanas/4.html) como base. VPS-Y-COMPATIBILIDAD.md contiene la ficha de la captura y escenarios de transferencia, sin acceso al servidor. Próximo paso de diseño: trabajar sobre 4. Antes de fijar capacidad, verificar tráfico facturado y realizar pruebas con dispositivos reales.
+
+## 007 · Codex · Primera demo interactiva
+Kairos Remote.cmd abre App/index.html en Edge en modo aplicación. App/app.js gestiona la interfaz y localStorage, symbols.js incorpora los SVG de App/icons. Diseño 4 actualizado con paneles iluminados y navegación. Vista en Diseno/Ventanas/Inicio.png. Pruebas en Edge de navegación, renovación, botón copiar, solicitudes simuladas, favoritos, ajuste persistente y ayuda. Lanzador verificado. Sin red, sin VPS, sin cliente nativo ni pruebas en Windows 7 o Android. Códigos ficticios. Esperar comentarios de uso antes de avanzar.
+
+## 008 · Codex · Ajustes y apertura maximizada
+Kairos Remote.cmd usa /max y --start-maximized. Apertura comprobada en Edge mediante IsZoomed. App/settings.js y settings.css integrados con index.html y app.js. Guardado local de densidad, acento, animaciones, ocultar código, renovación al terminar y registro de recientes. Restablecer conserva equipos. Pruebas en Edge de navegación sin desborde horizontal a 320, 390, 820, 1024 y 1366 px, persistencia, ocultación, renovación y restablecimiento. Capturas Diseno/Ventanas/Ajustes1366.png y Ajustes390.png. Móvil simulado, sin Android real. Pendiente valorar ajustes de permisos y calidad para el futuro motor.
+
+## 009 · Codex · Adaptación de la ventana maximizada
+El usuario pide conservar siempre esta guía. Actualizarla al finalizar cada intervención. El lanzador ya maximizaba, pero el contenido excedía la altura en 83 px en Inicio y 94 en Ajustes a 1366 × 695. El límite de 1250 px de main dejaba márgenes en pantallas anchas. App/index.html carga App/viewport.css al final para usar todo el ancho disponible, descontar la cabecera y distribuir el alto con flex y medidas fluidas. No ocultar desbordamientos. Ver Diseno/Ventanas/Inicio-maximizado.png y Ajustes-maximizado.png.
+Prueba repetible para Claude: abrir Kairos Remote.cmd y revisar Inicio, Recientes, Favoritos y Ajustes. Con datos iniciales, comparar document.documentElement.scrollHeight/scrollWidth con innerHeight/innerWidth en Edge. Sin exceso en 1366×695, 1280×640, 1024×600, 850×550, 1101×662, 1536×780 y 1920×1010. En 320×640 hay desplazamiento vertical intencional, sin exceso horizontal. Listas largas pueden requerir desplazamiento. No se cambió el motor ni la VPS.
+
+## 010 · Codex · Categorías y códigos de prueba
+App/settings.js contiene diez categorías con controles, previsualizaciones y guardado local. App/viewport.css adapta los paneles. App/icons y symbols.js incluyen nuevos iconos Lucide. App/index.html carga codes.js antes de app.js. Inicio, idioma (saludo solamente), bandeja, seguridad, pantalla, audio salvo tonos, red, transferencias y actualizaciones son simulaciones. Versión 0.1.0 ilustrativa. Sin VPS ni cambios en Windows.
+App/codes.js usa crypto.getRandomValues con rechazo para 9 dígitos, excluye equipos guardados y últimos 10000 códigos del perfil. No garantiza unicidad entre instancias ni dispositivos. Futuro: reservar en servidor mediante inserción atómica con restricción UNIQUE y reintento de colisiones, expirar e invalidar códigos, separar identificación de autorización y no usar códigos temporales como identificador permanente de favoritos.
+Pruebas Edge aislado: 10 categorías y vistas previas antes y después de cambiar opciones, persistencia tras recarga, 200 códigos distintos, 6 tamaños de 320 a 1920 px. Capturas Diseno/Ventanas/Categoria2.png y Categoria6.png. Revisar con usuario antes de integrar servicios reales.
+
+## 011 · Codex · Registro SQLite e interfaz
+Leer Registro/README.md y Diseno/GUIA-INTERFAZ.md (23 capturas). Kairos Remote.cmd llama a Registro/registry.py y schema.sql. App/codes.js, app.js y settings.js separan el código permanente de la invitación simulada. Abrir por el CMD, no por index.html. Se optó por instalación por perfil de Windows. Datos fuera del proyecto en %LOCALAPPDATA%\KairosRemote. No copiar ni eliminar bases. Solo unicidad dentro de un registro compartido, sin despliegue VPS.
+Pruebas: python -B Registro/test_registry.py, cuatro exitosas, 100 instalaciones y 300 operaciones con 12 trabajadores, colisión forzada, baja y reinicio. Edge aislado verificó persistencia y renovación de invitación. Lanzador abierto en Windows. Próximo paso: servicio central autenticado y prueba entre equipos. Mantener guía al cerrar cada intervención.
+
+## 012 · Codex · Inventario unificado y orden de trabajo
+El usuario pidió cruzar el ejemplo completo con la demo y las capturas antes de programar por partes. Consultar PLAN-INTEGRACION.md, 28 grupos en ocho etapas, fuentes y criterios de aceptación. Revisión estática del proyecto anterior sin ejecutarlo, copiar código, tocar datos ni modificar la VPS. El ID del motor anterior, la identidad interna, el código público y la invitación son conceptos separados. No asumir que hay un motor elegido. Primer bloque sugerido: registro central de pruebas y asociación de identidad. Se ejecutó python -B Registro/test_registry.py en el proyecto nuevo, cuatro pruebas correctas. Se enlazó el plan en AGENTS.md y CLAUDE.md. Actualizar el inventario y esta guía tras cada entrega.
+
+## 013 · Codex · Decisión definitiva del propietario
+Kairos Remote será independiente. La referencia se consultó solo para comprender funciones. Se descarta integrar RustDesk, usar IDs ajenos o asociarlos al código de Kairos. Conservar el registro propio y la propuesta 4. El ID fijo y la invitación son distintos.
+Actualizados CLAUDE.md, AGENTS.md, PLAN-INTEGRACION.md, Registro/README.md, Diseno/GUIA-INTERFAZ.md, VPS-Y-COMPATIBILIDAD.md y esta bitácora. No se modificaron aplicación, datos, referencia ni VPS. Las cuatro pruebas locales del registro pasaron. Falta la unicidad global y el motor propio. Claude continúa en la etapa 01 según CLAUDE.md. Revisar recursos y licencias antes de distribuir. No se ha realizado una auditoría legal.
+
+## 014 · Codex · Etapa 01 PostgreSQL en laboratorio
+Registro/Central contiene SQL, API local, cliente, lanzador Node y prueba de integración. Kairos Registro Central.cmd y App/codes.js muestran el ID del laboratorio. SQLite y su lanzador conservados. Ver Registro/Central/README.md para reproducir, límites y próximos pasos. Actualizados PLAN-INTEGRACION.md, Registro/README.md, CLAUDE.md y AGENTS.md.
+Pruebas: npm.cmd test con 300 solicitudes HTTP para 100 instalaciones simuladas, reintentos acotados tras ECONNREFUSED en ráfaga, colisiones forzadas, 401/403/503, baja, resolución y reinicio. Dos ejecuciones --check y el CMD recuperaron el mismo número. Edge aislado mostró ambos estados a 1366 × 695. Cuatro pruebas SQLite correctas. No se midió capacidad de sesiones remotas. Sin acceso a VPS ni pruebas entre equipos físicos. Próximo paso: separar roles y servicio antes de una prueba central compartida. No copiar secretos ni IDs del laboratorio a producción.
+
+## 015 · Claude · Git y tecnología
+Repositorio git en la raíz, rama main, commit inicial 37cca9f con el estado de la entrada 014. .gitignore excluye la carpeta de referencia KAIROS SOPORTE (tiene su propio git y no se distribuye), node_modules, bases, secretos y logs. Se verificó que el commit no contiene secretos. Sin remoto configurado.
+El propietario fijó como obligatorios Windows 7 SP1+ y Android 7+. DECISION-TECNOLOGIA.md propone núcleo C++17 compartido (MSVC x86/x64 y NDK API 24), interfaz WPF sobre .NET Framework 4.8 en Windows y Kotlin + Compose en Android, TLS 1.3 con Mbed TLS, libsodium, Protocol Buffers (nanopb), VP8 con libvpx, captura GDI/DXGI, servicio Windows, MediaProjection + AccessibilityService y servidor Node + PostgreSQL. La demo HTML queda como especificación visual. El stack está pendiente de aprobación.
+Pruebas: las 4 del registro SQLite y npm test del registro central se ejecutaron correctamente antes del commit. No se escribió código del motor. En esta PC faltan Visual Studio/Build Tools, CMake y Android SDK/NDK. Para validar hacen falta una VM de Windows 7 SP1 de 32 y 64 bits y un Android 7.
+Próximo paso: con el stack aprobado, instalar las herramientas y empezar el hito de la sección 4 (sesión solo ver de Windows 7 a Windows 10 vía relay de pruebas). La etapa 01 (roles y servicio del registro) sigue pendiente y se puede hacer en paralelo, porque el servidor no depende de Windows 7.
+
+## 016 · Claude · Stack aprobado y esqueleto del motor
+El propietario aprobó el stack de DECISION-TECNOLOGIA.md. Se fija VS 2022 Build Tools (MSVC v143): las herramientas de VS 2026 (MSVC 14.50) ya no compilan para Windows 7 y CMake se detiene si las detecta.
+Archivos nuevos:
+- Herramientas/instalar-buildtools.ps1: instala con winget en D:\BuildTools\VS2022 el C++ x86/x64, CMake, el SDK y .NET 4.8. Pide al usuario aceptar la licencia.
+- Herramientas/verificar-win7.ps1: comprueba el subsistema 6.01 y que no haya DLL ausentes en Windows 7.
+- Motor/: API C (include/kairos/kairos.h), encuadre del protocolo (src/frame.cpp y PROTOCOLO.md), captura GDI (src/capture_gdi.cpp), pruebas, CMakeLists.txt y CMakePresets.json (win7-x64 y win7-x86).
+Pruebas: el código del motor todavía NO está compilado ni probado. La instalación de Build Tools quedó iniciada y espera que el usuario acepte la licencia en la terminal. En la PC solo había una carpeta vacía de Visual Studio 18.
+Próximo paso: terminada la instalación, compilar y probar los presets win7-x64 y win7-x86, ejecutar verificar-win7.ps1, registrar los resultados y luego integrar Mbed TLS, libvpx y nanopb con versiones fijadas y licencias registradas.
+
+## 017 · Claude · Motor compilado y verificado para Windows 7
+El usuario aceptó la licencia e instaló Visual Studio 2022 Build Tools 17.14 (MSVC 14.44.35207, CMake 3.31.6) en D:\BuildTools\VS2022. winget devolvió código 0.
+Pruebas reales en esta PC (Windows 10 LTSC 2021):
+- Presets win7-x64 y win7-x86: compilación con /W4 /WX sin advertencias. ctest 100 % en ambos. Captura GDI real de 1366x768 en x64 y x86.
+- verificar-win7.ps1 sobre kairos_core.dll y kairos_tests.exe en x64 y x86: subsistema 6.01, dependencias solo de KERNEL32, USER32 y GDI32 (sin redistribuible ni UCRT) y ninguna función de Windows 8+ entre 74 y 82 importaciones por archivo.
+Corregido verificar-win7.ps1: separa la lista por comas al llamarse con -File y además revisa las funciones importadas.
+Límites: no se ejecutó en un Windows 7 real. La lista de funciones de Windows 8+ cubre casos habituales, no todas. Todavía no hay red, TLS, VP8 ni sesión.
+Próximo paso: ejecutar Motor\build\win7-x86\Release\kairos_tests.exe (junto a su DLL) en una VM con Windows 7 SP1. Después, integrar Mbed TLS, libvpx y nanopb con versiones y hashes fijados y licencias registradas, y avanzar al hito 1 (solo ver, de Windows 7 a Windows 10 vía relay de pruebas).
+
+## 018 · Claude · Mbed TLS integrado: cliente TLS 1.3 con clave fijada
+El usuario autorizó descargar las fuentes oficiales de Mbed TLS, libvpx y nanopb.
+- Mbed TLS 4.1.2: la rama 4.1 es LTS hasta marzo de 2029 (la 3.6 termina en marzo de 2027). Hash igual al publicado.
+- nanopb 0.4.9.3: hash igual al publicado.
+- libvpx 1.17.0: hash calculado, porque el proyecto no publica uno.
+Todo queda registrado en Motor/DEPENDENCIAS.md.
+Mbed TLS entra por FetchContent con URL y SHA-256 fijados, CRT estático y _WIN32_WINNT=0x0601 global.
+Motor/src/tls.cpp es un cliente TLS 1.3 (solo 1.3) que acepta únicamente la clave pública del servidor cuyo SHA-256 está fijado. No consulta autoridades certificadoras ni el almacén de Windows 7.
+Hallazgo: con VERIFY_OPTIONAL, Mbed TLS convierte CERT_VERIFY_FAILED en éxito. Por eso el callback devuelve un error fatal y la clave se comprueba otra vez al terminar el handshake.
+Pruebas reales:
+- ctest en x64 y x86: 2 de 2 suites (núcleo y TLS) con servidor válido, impostor, solo TLS 1.2, fallo de transporte y argumentos.
+- Prueba de mutación: con el callback anulado, la segunda comprobación siguió rechazando al impostor. Con ambas anuladas, la prueba falló como corresponde. Se restauró el original.
+- verificar-win7.ps1: subsistema 6.01. Mbed TLS solo agrega BCryptGenRandom e inet_pton (Vista+).
+Claves de prueba autofirmadas en Motor/tests/claves_prueba.h (pruebas.kairos.invalid), nunca para un servicio.
+Límites: sin sockets, relay, VP8 ni sesión. No se ejecutó en un Windows 7 real.
+Pendiente: libvpx necesita make y nasm/yasm, y el generador de nanopb necesita protobuf y grpcio-tools de PyPI. Ninguno está instalado. Próximo paso: autorizar esas herramientas, integrar libvpx y nanopb, y luego el transporte TCP con el relay de pruebas en Node.
+
+## 019 · Claude · libvpx y nanopb integrados
+El usuario autorizó instalar las herramientas.
+- winget: NASM 3.02 y make 4.4.1 (ezwinports).
+- PyPI, en un entorno de Python 3.13 propio en %LOCALAPPDATA%\KairosRemote\herramientas: protobuf 7.37.0 y grpcio-tools 1.86.0. Se eligieron versiones con más de dos semanas; las más nuevas tenían 8 y 12 días.
+libvpx 1.17.0 (solo VP8, tiempo real, CRT estático, -D_WIN32_WINNT=0x0601) se compila con Herramientas/compilar-libvpx.sh. Problemas resueltos:
+- Rutas con espacios: se compila en %LOCALAPPDATA%\KairosRemote\obra.
+- El make nativo no entiende /c/...: se usan rutas C:/.
+- Git Bash convertía /D en ruta: se usa -D.
+- cmd.exe truncaba a 8191 caracteres la lista de fuentes del generador de proyectos, y faltaban vpx_dsp, vpx_mem, vpx_scale y el ensamblador: se obtiene el comando con make -n, se ejecuta con bash y se controla que estén las fuentes clave.
+Archivos nuevos:
+- Motor/src/video_vp8.cpp: kr_encoder_* y kr_decoder_*, con conversión BGRA/I420 BT.601 propia. Acota las dimensiones recibidas y ninguna excepción cruza la API en C.
+- Motor/proto/kairos.proto y kairos.options: Hello, SessionRequest, SessionAccept, SessionReject, VideoFrame y Close, con tamaños fijos.
+- Motor/src/messages.cpp: API kr_msg_* que valida identificadores no nulos, código de 9 cifras, bits de permiso, motivos y dimensiones. El video se maneja sin copias.
+- nanopb entra por FetchContent con hash, y el código se genera al compilar.
+Pruebas reales en x64 y x86: ctest con 4 de 4 suites (núcleo, TLS, video y mensajes).
+- Video: error medio de aproximadamente 1 en 0-255; fotograma clave forzado; tamaño impar 161x121; 300 de 300 paquetes corruptos rechazados.
+- Mensajes: mensajes hostiles armados a mano (nombre de 100 bytes, ID de 15 bytes, bit de permiso desconocido, sin ID, truncado) y 12 000 decodificaciones aleatorias sin fallos.
+- Pantalla real de 1366x768 en esta PC: captura de 12,2 ms y codificación de 5,0 ms en x64 (17,4 y 8,9 ms en x86). Fotograma clave de unos 127 KB; los siguientes, de 4,7 a 5,2 KB.
+- verificar-win7.ps1 correcto; las funciones de hilos de libvpx existen desde XP.
+Límites: sin sockets, relay ni máquina de estados de sesión. Los tiempos son de un Windows 10 moderno, no de un Windows 7. No hay fuzzing con libFuzzer, solo entradas aleatorias. No se ejecutó en un Windows 7 real.
+Próximo paso: hito 1. Transporte TCP en el núcleo, relay y señalización de pruebas en Node con TLS 1.3 y clave fijada, y una herramienta de consola que envíe la pantalla de un equipo y la muestre en otro tras SESSION_ACCEPT.
+
+## 020 · Claude · Guía común, Windows Vista, panel web y entorno reproducible
+Pedido del usuario:
+- Dejar archivos y guías para que Claude y ChatGPT trabajen en conjunto sin errores y retomen donde quedó la otra.
+- Que la aplicación se conecte a un panel web en kairosremote.grupokairosarg.com con las funciones del panel de referencia (envió 12 capturas) y que el equipo aparezca solo con su ID al instalar.
+- Soportar 32 y 64 bits, Windows Vista, 7, 10 y 11, y Android 7 o superior, con pantalla adaptable.
+- Instalar todas las herramientas y documentarlas para que ChatGPT instale las mismas.
+Decisiones del propietario (preguntadas en esta intervención):
+- Interfaz Windows **Win32 nativa en C++** (GDI+), en lugar de WPF.
+- Panel **Django + PostgreSQL**.
+Hallazgos verificados:
+- La STL de MSVC 14.44 dice textualmente que su mínimo es Windows 7.
+- .NET 4.8 no existe para Vista.
+- Mbed TLS usa `BCRYPT_USE_SYSTEM_PREFERRED_RNG`, que Vista no tiene.
+- Resolución: toolset v141_xp (incluido en Build Tools 2022) y entropía propia.
+Archivos nuevos:
+- AGENTS.md: única fuente de reglas; CLAUDE.md la importa.
+- REQUISITOS.md, HERRAMIENTAS.md.
+- En Herramientas/: preparar-entorno.ps1 (idempotente), verificar-entorno.ps1, probar-todo.ps1, verificar-windows.ps1 (reemplaza a verificar-win7.ps1, con modos vista y win7), requirements-generador.txt y android-paquetes.txt.
+- Motor/src/entropia_windows.c.
+Archivos modificados:
+- Motor/CMakeLists.txt: KAIROS_WINDOWS_MINIMO, presets vista-*, WIN32_LEAN_AND_MEAN, /permissive- solo con v143, libvpx por toolset, entropía con MBEDTLS_PSA_DRIVER_GET_ENTROPY.
+- compilar-libvpx.sh: segundo parámetro de toolset.
+- test_main.cpp: la captura se omite e informa cuando el escritorio está bloqueado.
+- DECISION-TECNOLOGIA.md (sección 020) y este Estado actual.
+Herramientas instaladas en esta intervención:
+- Componentes v141 y v141_xp (MSVC 14.16 y SDK 7.1A).
+- Microsoft OpenJDK 17.0.21.
+- Android cmdline-tools 24.0 en D:\Android\Sdk y platform-tools 37.0.3.
+- Android, con el Android CLI y `--no-metrics`: plataforma 36, build-tools 36.0.0, NDK r29 (29.0.14206865) y CMake 3.31.6. `verificar-entorno.ps1`: «Entorno completo», 13 de 13.
+Problemas resueltos (anotados en HERRAMIENTAS.md):
+- Instalador de VS con código 8006 por nodos de MSBuild residuales.
+- v141_xp está en `MSBuild\Microsoft\VC\v150`, no en v170.
+- SDK 7.1A incompatible con /permissive-.
+- C4505 de los encabezados de libvpx con VS 2017.
+- PowerShell 5.1 parte `-v:minimal`.
+- Caché de CMake con la ruta vieja de libvpx.
+- sdkmanager 24.0 redirige al «Android CLI», que envía métricas salvo `--no-metrics`, y `;` en nombres de paquetes pasados a un .bat.
+Pruebas ejecutadas: `Herramientas\probar-todo.ps1` con rc=0, TODO OK en 18 verificaciones:
+- Registro SQLite y registro central.
+- vista-x64, vista-x86, win7-x64 y win7-x86: configurar, compilar, ctest 4 de 4 y compatibilidad.
+- La captura GDI quedó OMITIDA: la PC estaba bloqueada (LogonUI.exe activo), así que ningún proceso puede capturar la pantalla. Con la PC desbloqueada pasó en las entradas 017 a 019.
+- Se confirmó que kairos_core.dll importa BCryptOpenAlgorithmProvider (entropía apta para Vista).
+Límites:
+- No se ejecutó en Vista ni en 7 reales.
+- La entropía propia está probada en Windows 10 vía TLS, no en Vista.
+- Asistir equipos con la sesión bloqueada o con UAC requerirá que el servicio de Windows capture el escritorio seguro (Winlogon).
+Próximo paso: el indicado en Estado actual (panel Django y alta automática).
+
+## 021 · Claude · Panel web Django y alta automática de dispositivos
+Pedido del usuario: continuar con el panel web y el alta automática (aprobado: «Sí, seguí»).
+Decisiones del propietario: ninguna nueva (Django + PostgreSQL ya aprobado en 020).
+Cambios y archivos:
+- `Panel/` nuevo: kairos_panel/ (settings con modos desarrollo y producción, urls, wsgi), dispositivos/ (models, servicios, api, vistas, forms, admin, migraciones 0001 y 0002 con trigger, plantillas y 4 archivos de prueba), templates/, static/panel/ (CSS del diseño 4 e icono de la marca), pg_local.py (PostgreSQL de desarrollo), simular_dispositivo.py, requirements.txt (Django 5.2.20, psycopg 3.3.10) y README.md con el contrato de la API.
+- Herramientas: preparar-entorno instala los binarios de PostgreSQL 17 y el entorno del panel; verificar-entorno los muestra; probar-todo agrega check, migraciones al día y pruebas del panel.
+Pruebas ejecutadas:
+- `manage.py test dispositivos`: 35 de 35 OK, contra PostgreSQL 17.
+  - API: validación, límites, clave de alta, bajas, ID que no sirve como credencial.
+  - Base de datos: trigger de inmutabilidad, unicidad y 9 cifras.
+  - Concurrencia real con hilos: 12 altas simultáneas del mismo token dan 1 ID; 40 instalaciones dan 40 IDs; 8 instalaciones con 8 códigos posibles, todas resueltas.
+  - Panel: ingreso, 403 sin permiso, contadores, búsqueda con acentos y por ID parcial o con espacios, filtros, edición por rol, baja y reactivación.
+- De punta a punta con runserver: dos equipos simulados se dieron de alta (IDs 140 256 574 y 362 393 762) y aparecieron solos en Equipos como «Sin asignar» y «En línea». Pasado un minuto pasaron a «Sin conexión».
+- Navegador integrado a 390, 1024 y 1920 px: sin desplazamiento horizontal. La tabla se desplaza dentro de su recuadro.
+Problemas encontrados y resueltos:
+- `pg_ctl start` colgaba a subprocess porque el servidor heredaba las tuberías.
+- El paquete embebido no trae psql: la base se crea con psycopg.
+- Con la configuración regional `C`, la búsqueda no encontraba «Óptica» buscando «óptica». Se recreó el clúster con el proveedor builtin C.UTF-8; en producción la base debe ser UTF-8 con mayúsculas Unicode.
+- Filtros desbordados en anchos medianos y página ensanchada en móvil por `1fr` en la grilla.
+Cuenta local de prueba: `admin-prueba`, con la contraseña en %LOCALAPPDATA%\KairosRemote\panel\admin-prueba.txt (solo esta PC, fuera del repositorio).
+Límites:
+- El panel no está desplegado.
+- La API todavía no la usa ninguna app real, solo el simulador.
+- Sin auditoría de accesos ni historial de sesiones.
+Próximo paso: el indicado en Estado actual.
+
+## 022 · Claude · La app de Windows se registra sola en el panel
+Pedido del usuario: seguir con el próximo paso: que la app de Windows se registre sola (aprobado: «Sí, seguí»).
+Decisiones del propietario: ninguna nueva. Decisión técnica propia, registrada en DECISION-TECNOLOGIA.md: no se usa WinHTTP, porque en Vista no negocia TLS 1.2 ni 1.3. En su lugar, Winsock más el TLS 1.3 del motor, con raíces ISRG X1 y X2 incluidas.
+Cambios y archivos:
+- Motor:
+  - `kairos.h`: `kr_random_bytes`, `kr_tls_client_new_ca`, `kr_panel_build_request`, `kr_panel_parse_response` y los errores `KR_ERR_CERT` y `KR_ERR_FORMAT`.
+  - `src/tls.cpp`: modo de autoridades con doble comprobación.
+  - `src/panel.cpp`: nuevo, HTTP/1.0 + JSON con validación estricta.
+  - Pruebas: `tests/test_panel.cpp` (nuevo), casos con autoridades en `test_tls.cpp` y `tests/ca_prueba.h` con autoridades de prueba.
+  - `test_main.cpp`: la captura se omite en una sesión RDP minimizada.
+- `Windows/` nuevo:
+  - Código en `src/`: `principal.cpp` (ventana), `trabajador.cpp` (alta y señal), `conexion.cpp` (URL, socket y TLS), `identidad.cpp` (DPAPI), `inventario.cpp` y `raices_panel.h`.
+  - `KairosRemote.manifest` (Vista a 11, asInvoker, DPI).
+  - `tests/test_app.cpp`, `CMakeLists.txt` y `README.md`.
+  - `Motor/CMakeLists.txt` lo compila con los mismos presets (opción `KAIROS_BUILD_APP`).
+- Documentación: DECISION-TECNOLOGIA (022), DEPENDENCIAS (raíces y material de prueba), PROTOCOLO (HTTP del panel), Motor/README, Panel/README, HERRAMIENTAS (3 problemas nuevos), VPS-Y-COMPATIBILIDAD (requisitos del servidor y matriz), PLAN y AGENTS.
+Pruebas ejecutadas y resultado real:
+- `probar-todo.ps1` (resumen copiado de la salida):
+    OK     Registro SQLite (python -B Registro/test_registry.py)
+    OK     Registro central (npm test)
+    OK     Panel: PostgreSQL de desarrollo
+    OK     Panel: manage.py check
+    OK     Panel: migraciones al dia
+    OK     Panel: pruebas (manage.py test)
+    OK     Motor vista-x64 configurar
+    OK     Motor vista-x64 compilar
+    OK     Motor vista-x64 pruebas
+    OK     Motor vista-x64 compatible con vista
+    OK     Motor vista-x86 configurar
+    OK     Motor vista-x86 compilar
+    OK     Motor vista-x86 pruebas
+    OK     Motor vista-x86 compatible con vista
+    OK     Motor win7-x64 configurar
+    OK     Motor win7-x64 compilar
+    OK     Motor win7-x64 pruebas
+    OK     Motor win7-x64 compatible con win7
+    OK     Motor win7-x86 configurar
+    OK     Motor win7-x86 compilar
+    OK     Motor win7-x86 pruebas
+    OK     Motor win7-x86 compatible con win7
+    TODO OK
+- Antes de empezar, la misma batería dio TODO OK en 22 verificaciones.
+- ctest en cada preset: 6 suites (núcleo, tls, video, mensajes, panel y app), todas correctas.
+- `verificar-windows`: KairosRemote.exe vista-x86 importa solo funciones de Vista (subsistema 6.00). El manifiesto queda embebido, incluido `dpiAwareness`.
+- De punta a punta en esta PC (Windows 10 21H2 x64), con el panel de desarrollo:
+  - Primer arranque: alta nueva, ID 778 177 712. En el panel figuran el nombre del equipo, «Windows 10 (10.0.19044)», x64 y 0.1.0, en línea.
+  - Segundo arranque con la misma identidad: mismo ID (respuesta 200), sin crear otro equipo.
+  - Señal renovada cada ~31 s (última señal 22:46:13 → 22:46:44).
+  - Panel apagado: «Sin conexión» con el ID visible, reintentos a los 5, 10 y 20 s. Al levantarlo, volvió sola a «En línea».
+  - TLS 1.3 mediante un proxy Python con una autoridad de prueba para localhost:
+    - Con la autoridad equivocada, la app cortó la conexión (alerta unknown_ca), mostró «Conexión no segura» y no envió el token.
+    - Con la correcta, TLS 1.3 con TLS_AES_256_GCM_SHA384 y alta correcta (ID 340 654 349).
+  - Binario de producto vista-x86 (32 bits en WOW64) por TLS: ID 763 065 417, arquitectura informada x64, que es la real.
+- Ventana capturada con PrintWindow a 1366×715 (maximizada), 1000×650, 784×561 y 364×601, sin texto superpuesto. Se corrigieron un solapamiento en ancho chico y el espacio variable entre «KAIROS» y «REMOTE».
+Límites, riesgos o pendientes:
+- Sin probar en Vista ni en 7 reales (hacen falta máquinas virtuales).
+- Ctrl+C y el control de instancia única no se probaron en forma automática.
+- La identidad es por usuario de Windows hasta que existan el servicio y el instalador.
+- El panel de producción debe ofrecer TLS 1.3 con Let's Encrypt.
+- Los equipos de prueba creados quedan en la base de desarrollo local, no en producción.
+- En esta sesión de escritorio remoto minimizada la prueba de captura GDI queda «OMITIDA»; no es una falla del código.
+Próximo paso: el indicado en Estado actual.
+
+## 023 · ChatGPT · Prueba integrada del cliente Windows y revisión visual
+Pedido del usuario: retomar la entrega de Claude, revisar funcionamiento y diseño y dejar una versión para probar.
+Decisiones del propietario: ninguna nueva.
+Cambios y archivos: Probar Kairos Windows.cmd, Panel/prueba_windows.py y verificar_prueba.py, Windows/src/principal.cpp, marca.rc y CMakeLists.txt. Marca embebida, botón de copia y F2 para el menú web solo en la prueba local. Guías de Windows, diseño y plan actualizadas.
+Pruebas: entorno completo. Batería antes y después, 22 OK cada vez, 35 pruebas Django, 6 suites por preset. Resumen final:
+```
+OK     Registro SQLite (python -B Registro/test_registry.py)
+OK     Registro central (npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+Primera alta 201, reapertura 200, una fila en PostgreSQL y heartbeat 200 cada 30 s. Capturas Win32 de 1366×715, 984×581 y 364×581 sin solapamientos. Con la prueba abierta, python -B Panel/verificar_prueba.py dio 3 OK. Edge aislado comprobó la demo por URL con ID del registro, sus diez categorías, solicitud simulada, recientes y favoritos. Diseño web probado en siete tamaños de escritorio y ancho 320 con desplazamiento vertical.
+Límites: el menú sigue siendo demo web. No verificados directamente F2 ni la escritura al portapapeles. Se observó demora por permisos de renombrado de pg_wal durante limpieza de la base temporal, terminó correctamente. Revisar si persiste sin manipular archivos internos. Vista y 7 reales y sesiones pendientes. VPS intacta. Cerrar la ventana antes de recompilar.
+Próximo paso: evaluar la prueba con el usuario y trasladar navegación y tarjetas a Win32.
+
+## 024 · ChatGPT · Ajustes nativos e inventario administrativo
+Pedido del usuario: separar aplicación y panel, administrar equipos y clientes, descargar y consultar el acceso local.
+
+Decisiones del propietario: conservar la configuración en el dispositivo y registrar automáticamente su ficha técnica.
+
+Cambios y archivos: Windows/src/preferences.inc, inventario y lanzadores separados. Motor incorpora datos opcionales. Panel/dispositivos añade migración 0003, vistas, permisos y pruebas. Panel/empaquetar_prueba.py genera los ZIP. Ver ambos README. Mantener las credenciales fuera de Git.
+
+Pruebas ejecutadas y resultado real: alta, señal, CPU y RAM reales, persistencia del acento tras reinicio en perfil temporal, ingreso y seis vistas en Edge a 1366 y 390 px sin desborde horizontal. Dos ZIP comprobados. Herramientas/probar-todo.ps1
+
+```
+OK     Registro SQLite (python -B Registro/test_registry.py)
+OK     Registro central (npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+
+Límites, riesgos o pendientes: puede aparecer un segundo registro del perfil temporal. No borrar reservas. Los ZIP requieren servidor en la misma PC. Las preferencias de funciones futuras solo persisten. Sin cambios en VPS.
+
+Próximo paso: completar las dos tarjetas de la propuesta 4 en Win32 sin perder Ajustes ni el registro. Actualizar esta guía al terminar cada intervención.
+
+## 025 · ChatGPT · Inicio Win32 y borradores de versiones
+Pedido del usuario: propuesta 4 con ajustes, acceso al panel, requisitos VPS y actualización automática.
+
+Decisiones del propietario: carga administrativa y actualización automática en equipos gestionados con Internet, también en segundo plano. Ver REQUISITOS.md.
+
+Cambios y archivos: Windows/src/home.inc y destination.h, principal.cpp, Motor/tests/test_panel.cpp. Panel/dispositivos incorpora ReleaseDraft, migración 0004 aplicada localmente, permisos, formulario y pruebas. Se regeneraron los dos ZIP. Servidor y app independientes. Consultar ambos README.
+
+Pruebas ejecutadas y resultado real: antes de editar falló LNK1104 por la DLL vista-x86 abierta. Se cerró la instancia y se volvió a abrir tras compilar. Inicio 1366×715 y 389×651, F2 y rechazo del ID propio observados. Alta y señal HTTP 200. Edge autenticado, Versiones a 390 y 1366 px, descargas x86 y x64 con SHA-256 coincidente. 40 pruebas Django. Resumen final
+
+```
+OK     Registro SQLite (python -B Registro/test_registry.py)
+OK     Registro central (npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+
+Límites, riesgos o pendientes: ZIP solo para localhost. Un borrador no acredita autenticidad. No hay actualización, servicio, instalación, sesiones, historial ni favoritos operativos. Sin acceso a producción. La cuenta local usa el archivo privado del entorno.
+
+Próximo paso: seguir el piloto de Panel/README.md. Preparar firma fuera de la VPS, instalador y pruebas de recuperación antes de distribuir. Mantener la bitácora al terminar.
+
+## 026 · ChatGPT · Interfaces compactas, APK y piloto Ubuntu
+Pedido del usuario: revisar panel y Windows, simplificar ajustes, generar APK y comandos VPS.
+
+Decisiones del propietario: mantener identidad propia y adaptar la interfaz a distintos tamaños.
+
+Cambios y archivos: Android/ con Kotlin y herramientas SDK, Panel/ con tema administrativo y soporte de borradores y descargas APK, Windows/src con escala y explicación de ajustes. VPS-PILOTO.md contiene los comandos. APK local en %LOCALAPPDATA%/KairosRemote/panel/paquetes y borrador 0.1.0 en el panel local.
+
+Pruebas ejecutadas y resultado real: inicial 22 OK. Edge 10 vistas a 1366 y 390 sin desborde de página. Descargas Windows x86 y x64 y APK con hash coincidente. Carga del APK como borrador local confirmada. Windows x64 a 1366×715 con F2, x86 a 389×651 y maximizado. apksigner v2 y v3 OK, aapt API 24 a 36 objetivo. Bash -n correcto. Final con 41 pruebas Django
+
+```
+OK     Registro SQLite (python -B Registro/test_registry.py)
+OK     Registro central (npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+
+Límites, riesgos o pendientes: sin teléfono conectado ni emulador. No se ejecutó Android ni se desplegó el piloto. Sin sesiones reales, actualizador o firma de producción. El APK contacta el dominio del piloto en primer plano, sin usar localhost. No subir la clave de prueba. Mantener los borradores separados de la publicación.
+
+Próximo paso: registrar pruebas de teléfono y piloto autorizado en esta guía y VPS-Y-COMPATIBILIDAD.md.
+
+## 027 · Claude · Diseño «Nébula» en la app y panel completamente gráfico
+Pedido del usuario: ver hasta dónde llegó ChatGPT; rediseñar la ventana principal (más moderna, futurista y profesional, con la esencia y los colores del logo) y el panel web, que debe ser todo gráfico sin mostrar Django, y que todo funcione.
+Decisiones del propietario: el panel no muestra el administrador de Django; todo se gestiona desde pantallas propias.
+Estado recibido: entrada 026 de ChatGPT más un cambio sin commit en `Windows/src/home.inc` (ondas decorativas y un ícono de monitor). Se incorporó: las ondas quedan suaves en el encabezado; el ícono se reemplazó por íconos vectoriales nuevos.
+Cambios y archivos:
+- Panel:
+  - `dispositivos/cuentas.py` (nuevo): Usuarios, Roles y permisos, y Mi cuenta, con catálogo de permisos en español y reglas de seguridad (no desactivarse a sí mismo, no quitarse el acceso a Usuarios, superusuarios solo para superusuarios, permisos ajenos al catálogo conservados).
+  - Migración 0005: Administrador recibe usuarios, roles, configuración y versiones, como ya preveía apps.ROLES.
+  - Eliminación de clientes sin equipos; datos de gráficos en Equipos.
+  - Sin `django.contrib.admin`: se quitaron `admin.py`, `templates/admin/` y `admin.css`, y `/admin/` devuelve 404.
+  - Plantillas rediseñadas: base, ingreso, equipos, ficha, clientes, versiones, descargas (también pública), configuración, usuarios, roles, mi cuenta y 403.
+  - Recursos nuevos: `iconos.html` (íconos SVG propios), `campo.html`, `kairos.css` reescrito y `panel.js` (menú móvil, avisos, copiar ID y lista en vivo).
+  - Pruebas: `tests/test_cuentas.py` (13 pruebas nuevas); `test_management.py` comprueba el 404 de `/admin/`.
+- App de Windows:
+  - `src/home.inc` reescrito: íconos vectoriales, tarjetas de vidrio, anillo del logotipo, ID segmentado, mosaicos de estado y resaltado al pasar el mouse.
+  - `principal.cpp`: paleta «Nébula», fondo con brillo y retícula, mensajes de mouse y cursor de mano.
+  - `marca.rc`: incrusta `Icono.png` (unos 300 KB más).
+- Documentación: Panel/README, Windows/README, Diseno/GUIA-INTERFAZ (sección 027) y PLAN.
+Pruebas ejecutadas y resultado real:
+- Antes de cambiar nada: `probar-todo.ps1` TODO OK en 22 verificaciones (41 pruebas Django).
+- Después:
+```
+OK     Registro SQLite (python -B Registro/test_registry.py)
+OK     Registro central (npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+- Panel en el navegador integrado:
+  - A 1440×900: Equipos, ficha, Usuarios, alta de usuario con rol (formulario real, el usuario quedó con el rol Técnico), Roles, Clientes (alta real), Versiones, Configuración, Descargas e ingreso.
+  - A 390×844: sin desplazamiento horizontal (`scrollWidth` 390); el menú lateral se abre y se cierra.
+  - `/admin/` y `/admin/auth/user/` dan 404.
+- App win7-x64 contra el panel local, capturada con PrintWindow:
+  - Tamaños: 1366×715 (maximizada), 820×620 y 380×700.
+  - Interacción: 5 cifras escritas (el bloque activo brilla); el propio ID con Enter muestra «Es el ID de este equipo».
+  - Recientes y Ajustes (F2).
+  - Se corrigió el degradado de brillo, que GDI+ repetía como franjas.
+Límites, riesgos o pendientes:
+- Ajustes de Windows toma la paleta nueva, pero todavía no las tarjetas de vidrio.
+- Android no se rediseñó.
+- No se probó en Vista ni en 7 reales.
+- En la base de desarrollo quedaron el usuario «tecnico-prueba» (contraseña aleatoria no guardada) y el cliente «Farmacia Centro», creados al probar.
+Próximo paso: el indicado en Estado actual.
+
+## 028 · Claude · Carpetas ordenadas como kairos-tv
+Pedido del usuario: ordenar el proyecto como `D:\PROYECTOS KAIROS SOFTWARE\KAIROS TV\kairos-tv` para entender cómo está organizado. Antes preguntó en qué lenguaje está programado y si usa variables de entorno, Python y Django.
+Decisiones del propietario: la estructura de kairos-tv como modelo. No se copió su `.env.production` con datos: aquí ningún `.env` con valores va al repositorio, solo `.env.example`.
+Cambios y archivos (con `git mv`, el historial de cada archivo se conserva):
+
+| Antes | Ahora |
+|---|---|
+| `Panel/manage.py`, `Panel/requirements.txt` | `manage.py`, `requirements.txt` (raíz) |
+| `Panel/kairos_panel/` | `proyecto/` (`DJANGO_SETTINGS_MODULE=proyecto.settings`) |
+| `Panel/dispositivos/` | `dispositivos/`, `api/` (antes `api.py` y `api_urls.py`) y `usuarios/` (antes `cuentas.py`) |
+| `Panel/templates/`, `Panel/static/` | `templates/`, `static/` |
+| `Panel/README.md` | `docs/PANEL.md` |
+| `Panel/*.py` (pg_local, prueba_windows, simular, empaquetar, verificar) | `scripts/` |
+| `Motor/` | `motor/` |
+| `Windows/` | `app_windows/` |
+| `Android/` | `app_movil/` |
+| `Herramientas/` | `scripts/` |
+| `CONTINUIDAD`, `REQUISITOS`, `DECISION-TECNOLOGIA`, `HERRAMIENTAS`, `PLAN-INTEGRACION`, `VPS-Y-COMPATIBILIDAD` (.md) | `docs/` |
+| `VPS-PILOTO.md` | `despliegue/README.md` |
+| `Diseno/` (`Marca/`, `Ventanas/`), `Imagenes/`, `App/` | `diseno_kairos_remote/` (`marca/`, `ventanas/`, `referencias/`, `maqueta_web/`) |
+| `Registro/` y sus `.cmd` | `archivo/registro_laboratorio/` |
+| `Abrir Panel Kairos.cmd`, `Probar Kairos Windows.cmd` | `scripts/` |
+
+- **Nuevos:**
+  - `README.md` en la raíz con el mapa del proyecto, las tecnologías, los entornos, la puesta en marcha y cómo probar todo.
+  - Un `README.md` en cada carpeta: `proyecto`, `dispositivos`, `api`, `usuarios`, `templates`, `static`, `scripts`, `docs`, `diseno_kairos_remote`, `archivo` y `app_movil`.
+  - `.env.example` con todas las variables del panel explicadas.
+  - `proyecto/entorno.py`: lee `.env` y `.env.<entorno>` sin bibliotecas externas y sin pisar variables del sistema, con 2 pruebas en `proyecto/tests.py`.
+- **Ajustados:**
+  - Rutas en `probar-todo`, `preparar-entorno`, `verificar-entorno` y `compilar-libvpx.sh`.
+  - Compilación: `motor/CMakeLists.txt` (`../app_windows`), `app_windows/marca.rc`, `app_movil/compilar.ps1` y la inclusión de `destination.h` en `motor/tests/test_panel.cpp`.
+  - Scripts del panel y atajos `.cmd`.
+  - Guía de despliegue: copia solo los archivos de Django a `/opt/krpilot/panel`, con `proyecto.wsgi`. La carpeta de paquetes sigue en `/opt/krpilot/paquetes`.
+  - Comentarios del código, AGENTS.md (tabla de documentos, comandos y estructura) y todas las guías vigentes.
+  - El historial de esta bitácora no se reescribió: las entradas anteriores conservan las rutas viejas; esta tabla las traduce.
+Pruebas ejecutadas y resultado real:
+- Antes de mover nada: la batería del commit 7928abd ya daba TODO OK en 22 verificaciones (entrada 027) y no había cambios sin commit.
+- Después:
+```
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+- Panel desde la raíz: `manage.py check` sin problemas, migraciones al día y 55 pruebas correctas (las 53 anteriores más 2 de `.env`).
+- `scripts/prueba_windows.py`: el panel de prueba responde en 8771 (`/salud/` y `/ingresar/`) y `verificar_prueba.py` da 3 OK.
+- `empaquetar_prueba.py` arma los ZIP x86 y x64; su `Iniciar.cmd` apunta a `bin`.
+- «Probar Kairos Windows.cmd» abre `motor\build\vista-x86\Release\KairosRemote.exe`.
+- Verificador de enlaces de todos los `.md`, distinguiendo mayúsculas: 0 enlaces rotos.
+Límites, riesgos o pendientes:
+- Las carpetas `build/` del motor siguen fuera de git y se reutilizaron; CMake se reconfiguró solo.
+- La guía de despliegue cambió y no se ejecutó en la VPS.
+- Quien tenga accesos directos a las rutas viejas (por ejemplo, `Panel\manage.py`) debe actualizarlos.
+Próximo paso: el indicado en Estado actual.

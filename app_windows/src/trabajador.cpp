@@ -1,0 +1,231 @@
+// Alta automática y señal de presencia (contrato en docs/PANEL.md).
+//
+// 1. Carga la identidad o crea una nueva y la guarda ANTES de llamar al panel, así cada
+//    reintento usa el mismo token y el alta es idempotente: el equipo conserva su ID.
+// 2. Alta en cada arranque (actualiza el inventario y confirma el ID).
+// 3. Señal cada "intervalo" segundos. Sin red, reintenta con espera creciente hasta 60 s.
+// El registro (registro.log) nunca contiene el token.
+#include "trabajador.h"
+
+#include "identidad.h"
+#include "inventario.h"
+
+#include <process.h>
+
+#include <cstdio>
+#include <string>
+
+namespace {
+
+struct Compartido {
+    CRITICAL_SECTION cs;
+    Vista vista;
+    HWND ventana = nullptr;
+    UINT mensaje = 0;
+    HANDLE parar = nullptr;
+    HANDLE hilo = nullptr;
+    Configuracion config;
+    Cancelador cancelador;
+};
+
+Compartido* g = nullptr;
+
+void publicar(Estado e, uint32_t codigo, int http_status) {
+    EnterCriticalSection(&g->cs);
+    const bool cambio = g->vista.estado != e || g->vista.codigo != codigo || g->vista.http_status != http_status;
+    g->vista.estado = e;
+    g->vista.codigo = codigo;
+    g->vista.http_status = http_status;
+    LeaveCriticalSection(&g->cs);
+    if (cambio) PostMessageW(g->ventana, g->mensaje, 0, 0);
+}
+
+void registrar(const char* texto) {
+    if (g->config.carpeta.empty()) return;
+    const std::wstring ruta = g->config.carpeta + L"\\registro.log";
+    WIN32_FILE_ATTRIBUTE_DATA a = {};
+    if (GetFileAttributesExW(ruta.c_str(), GetFileExInfoStandard, &a) && a.nFileSizeLow > 256 * 1024) {
+        MoveFileExW(ruta.c_str(), (ruta + L".anterior").c_str(), MOVEFILE_REPLACE_EXISTING);
+    }
+    HANDLE h = CreateFileW(ruta.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    char linea[512];
+    const int n = std::snprintf(linea, sizeof linea, "%04u-%02u-%02u %02u:%02u:%02u  %s\r\n", t.wYear, t.wMonth,
+                                t.wDay, t.wHour, t.wMinute, t.wSecond, texto);
+    if (n > 0) {
+        DWORD escritos = 0;
+        WriteFile(h, linea, static_cast<DWORD>(n < static_cast<int>(sizeof linea) ? n : sizeof linea - 1), &escritos,
+                  nullptr);
+    }
+    CloseHandle(h);
+}
+
+// Espera interrumpible: false si hay que terminar.
+bool esperar(DWORD segundos) { return WaitForSingleObject(g->parar, segundos * 1000) == WAIT_TIMEOUT; }
+
+const char* nombre_resultado(const Intercambio& r) {
+    switch (r.resultado) {
+        case Resultado::Ok: return "respuesta";
+        case Resultado::SinRed: return "sin conexion";
+        case Resultado::Seguridad: return "conexion no segura";
+        case Resultado::Formato: return "respuesta invalida";
+    }
+    return "?";
+}
+
+Intercambio llamar(kr_panel_op op, const Identidad& id, const kr_inventory& inv, const Inventario& info) {
+    char peticion[KR_PANEL_MAX_REQUEST];
+    size_t n = 0;
+    Intercambio r;
+    const char* clave = g->config.clave_alta.empty() ? nullptr : g->config.clave_alta.c_str();
+    r.detalle = kr_panel_build_inventory_request(op, g->config.url.host_header.c_str(), id.token, clave, &inv, info.cpu.c_str(), info.ram.c_str(), peticion,
+                                       sizeof peticion, &n);
+    if (r.detalle != KR_OK) {
+        r.resultado = Resultado::Formato;
+        return r;
+    }
+    r = panel_exchange(g->config.url, g->config.ca_pem.c_str(), peticion, n, &g->cancelador);
+    SecureZeroMemory(peticion, sizeof peticion);
+    return r;
+}
+
+unsigned __stdcall hilo_principal(void*) {
+    // Inventario: se lee una vez por arranque.
+    const Inventario inventario = leer_inventario();
+    const std::string version = kr_version();
+    const kr_inventory inv = {inventario.nombre_equipo.c_str(), "windows", inventario.version_sistema.c_str(),
+                              inventario.arquitectura.c_str(), version.c_str()};
+
+    // Identidad.
+    Identidad id;
+    for (;;) {
+        const Carga carga = cargar_identidad(g->config.carpeta, &id);
+        if (carga == Carga::Ok) break;
+        if (carga == Carga::Danada) {
+            registrar("identidad ilegible (otro usuario o archivo danado): se aparta y se crea una nueva");
+            apartar_identidad_danada(g->config.carpeta);
+        }
+        if (carga != Carga::Error && nueva_identidad(&id) && guardar_identidad(g->config.carpeta, id)) {
+            registrar("identidad nueva creada");
+            break;
+        }
+        registrar("no se pudo crear o guardar la identidad; reintento en 60 s");
+        publicar(Estado::ErrorLocal, 0, 0);
+        if (!esperar(60)) return 0;
+    }
+    publicar(Estado::Conectando, id.codigo, 0);
+
+    DWORD espera_red = 5;
+    DWORD intervalo = 30;
+    bool registrado = false;
+    bool caido = false;  // para anotar cuando vuelve la conexión
+    char texto[256];
+    while (WaitForSingleObject(g->parar, 0) == WAIT_TIMEOUT) {
+        const kr_panel_op op = registrado ? KR_PANEL_HEARTBEAT : KR_PANEL_ENROLL;
+        const Intercambio r = llamar(op, id, inv, inventario);
+        DWORD siguiente = espera_red;
+
+        if (r.resultado == Resultado::Ok && (r.reply.http_status == 200 || r.reply.http_status == 201)) {
+            intervalo = r.reply.interval;
+            espera_red = 5;
+            siguiente = intervalo;
+            if (r.reply.code != id.codigo) {
+                id.codigo = r.reply.code;
+                if (!guardar_identidad(g->config.carpeta, id)) registrar("aviso: no se pudo guardar el ID recibido");
+            }
+            if (registrado && caido) registrar("conexion con el panel recuperada");
+            caido = false;
+            if (!registrado) {
+                std::snprintf(texto, sizeof texto, "alta correcta: ID %lu%s, senal cada %lu s",
+                              static_cast<unsigned long>(id.codigo), r.reply.is_new ? " (nuevo)" : "",
+                              static_cast<unsigned long>(intervalo));
+                registrar(texto);
+            }
+            registrado = true;
+            publicar(Estado::EnLinea, id.codigo, r.reply.http_status);
+        } else if (r.resultado == Resultado::Ok && r.reply.http_status == 403 && registrado) {
+            // La señal fue rechazada: se vuelve a pedir el alta, que dirá si el equipo está de baja.
+            registrar("senal rechazada (403): se repite el alta");
+            registrado = false;
+            siguiente = 1;
+        } else if (r.resultado == Resultado::Ok && r.reply.http_status == 403) {
+            registrar("el panel informa que el equipo esta dado de baja (403); reintento en 5 min");
+            publicar(Estado::DadoDeBaja, id.codigo, 403);
+            siguiente = 300;
+        } else if (r.resultado == Resultado::Ok &&
+                   (r.reply.http_status == 429 || r.reply.http_status >= 500)) {
+            std::snprintf(texto, sizeof texto, "panel ocupado o sin servicio (HTTP %d); reintento en %lu s",
+                          r.reply.http_status, static_cast<unsigned long>(espera_red));
+            registrar(texto);
+            publicar(Estado::SinConexion, id.codigo, r.reply.http_status);
+            caido = true;
+            espera_red = espera_red * 2 > 60 ? 60 : espera_red * 2;
+        } else if (r.resultado == Resultado::Ok) {
+            std::snprintf(texto, sizeof texto, "respuesta inesperada del panel (HTTP %d); reintento en 5 min",
+                          r.reply.http_status);
+            registrar(texto);
+            publicar(Estado::Rechazado, id.codigo, r.reply.http_status);
+            registrado = false;
+            siguiente = 300;
+        } else if (r.resultado == Resultado::Seguridad) {
+            std::snprintf(texto, sizeof texto, "conexion no segura con el panel (kr_status %d); reintento en 60 s",
+                          static_cast<int>(r.detalle));
+            registrar(texto);
+            publicar(Estado::Seguridad, id.codigo, 0);
+            caido = true;
+            siguiente = 60;
+        } else {
+            std::snprintf(texto, sizeof texto, "%s (kr_status %d, error %d); reintento en %lu s", nombre_resultado(r),
+                          static_cast<int>(r.detalle), r.error_sistema, static_cast<unsigned long>(espera_red));
+            registrar(texto);
+            publicar(Estado::SinConexion, id.codigo, 0);
+            caido = true;
+            espera_red = espera_red * 2 > 60 ? 60 : espera_red * 2;
+        }
+        if (!esperar(siguiente)) break;
+    }
+    borrar(&id);
+    return 0;
+}
+
+}  // namespace
+
+bool iniciar_trabajador(const Configuracion& config, HWND ventana, UINT mensaje) {
+    if (g != nullptr) return false;
+    g = new Compartido();
+    InitializeCriticalSection(&g->cs);
+    g->config = config;
+    g->ventana = ventana;
+    g->mensaje = mensaje;
+    g->parar = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (g->parar == nullptr) return false;
+    g->hilo = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, hilo_principal, nullptr, 0, nullptr));
+    return g->hilo != nullptr;
+}
+
+void detener_trabajador(DWORD espera_ms) {
+    if (g == nullptr) return;
+    if (g->parar != nullptr) SetEvent(g->parar);
+    g->cancelador.cancelar();
+    if (g->hilo != nullptr) {
+        // Si no terminó a tiempo, el proceso sale igual; no se libera lo que el hilo pueda usar.
+        if (WaitForSingleObject(g->hilo, espera_ms) != WAIT_OBJECT_0) return;
+        CloseHandle(g->hilo);
+    }
+    if (g->parar != nullptr) CloseHandle(g->parar);
+    DeleteCriticalSection(&g->cs);
+    delete g;
+    g = nullptr;
+}
+
+Vista leer_vista() {
+    Vista v;
+    if (g == nullptr) return v;
+    EnterCriticalSection(&g->cs);
+    v = g->vista;
+    LeaveCriticalSection(&g->cs);
+    return v;
+}

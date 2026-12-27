@@ -1,0 +1,7 @@
+# Paquetes del SDK de Android (formato del Android CLI: nombre/version). Los instala
+# scripts/preparar-entorno.ps1 con: android --no-metrics --sdk=D:\Android\Sdk sdk install ...
+platform-tools
+platforms/android-36
+build-tools/36.0.0
+ndk/29.0.14206865
+cmake/3.31.6

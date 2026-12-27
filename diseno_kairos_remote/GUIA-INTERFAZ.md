@@ -1,0 +1,44 @@
+# Guía de interfaz a partir de las 23 capturas aportadas
+
+**Decisión 013** · Desarrollo e ID propios de Kairos Remote. Las referencias solo orientan funciones. No importar identificadores, código ni servicios del ejemplo. Ver CLAUDE.md.
+Mantener la propuesta 4, el logo, el fondo azul y el cian. Usar estas referencias para organizar acciones. Opciones pendientes de evaluación, sin activar servicios.
+
+| Capturas | Lugar en Kairos | Propuesta y criterio de prueba |
+| --- | --- | --- |
+| 1–2, 21 | Inicio e identidad | Separar código estable e invitación (primera versión integrada). Añadir alias local editable y ficha del equipo. Cambiar alias no altera el número. |
+| 1–4 | Navegación | Buscar por nombre de ajuste, alternar tarjetas y lista de equipos, distinguir favoritos, recientes e invitaciones. Usar iconos sin capturar escritorios. |
+| 5–6, 9–10 | Conexión y acceso | Estado de ruta, aviso de inactividad y opciones de visibilidad. Dejar proxy, descubrimiento y encendido remoto para evaluación posterior. |
+| 11–13 | Permisos | Mostrar al receptor qué se solicita y permitir rechazar. Separar vista, interacción, archivos y audio. Mientras dure la sesión, mostrar borde visible y acción para terminar. |
+| 7–8, 14–18 | Sesión | Escala, cursor, fuente de audio y destino de archivos. Prototipar avisos de grabación con consentimiento e impresión con confirmación. |
+| 19–23 | Cuenta e información | Separar cuenta de identidad de instalación. Versión, licencias, privacidad y diagnóstico revisable antes de compartir. |
+
+Siguiente prototipo sugerido: ficha de identidad y buscador en Ajustes. Validar en 1366 × 695 y 390 × 844. No trasladar datos personales ni identificadores visibles de las capturas.
+
+## Prueba 023
+El cliente Windows muestra la marca, el indicador de presencia, el ID y las acciones de prueba. El logotipo e icono provienen de diseno_kairos_remote/Marca mediante app_windows/marca.rc. El menú y los dos paneles de la propuesta 4 permanecen en la vista web de prueba (F2), sin sesión real. Al trasladar esos controles a Win32 comprobar que el ID coincide, que el estado refleja la señal real y que la acción de terminar es accesible en tamaños pequeños.
+
+## 024 · Sustituye el acceso de 023
+
+F2 abre Ajustes dentro de Windows. Conservar la navegación local y el acento configurable. El panel web administrativo tiene navegación independiente, inventario filtrable, fichas y descargas. Ver app_windows/README.md.
+
+## 025 · Inicio nativo
+Barra de marca y presencia, menú de Inicio, Recientes, Favoritos y Ajustes. Dos tarjetas, apiladas bajo 760 px de ancho. El ID de la izquierda es estable y solo se copia si la privacidad lo permite. La derecha valida el destino. Las listas quedan vacías hasta implementar sesiones y favoritos.
+
+## 026 · Densidad
+Windows limita el tamaño de las tarjetas, el menú y las filas. Los ajustes identifican opciones locales y futuras. Administración usa el mismo azul noche y acento cian del panel. Android usa tarjetas verticales con desplazamiento y dos columnas desde 680 dp.
+
+## 027 · Diseño «Nébula» (rige para la app de Windows y el panel web)
+Pedido del propietario: más moderno, futurista y profesional, conservando la esencia y los colores del logotipo, y un panel completamente gráfico.
+- **Base:** azul noche (#040a16 a #071228) con brillo cian arriba a la derecha y una retícula tenue que se desvanece.
+- **Superficies:** tarjetas de vidrio (azul translúcido, borde de 1 px tenue, brillo superior) con una línea de acento en el borde superior.
+- **Acento:** degradado de marca #00ffff → #00bce9 → #1f6fff para botones principales y el elemento activo del menú.
+- **Indicadores:** los cuatro colores del anillo del logotipo (verde #19e3a0, rojo #ff3b5c, ámbar #ffae1a, azul #1f7bff). En la app forman el anillo alrededor del ID; en el panel, la línea superior de cada indicador.
+- **Íconos:** vectoriales de trazo redondeado y propios: SVG en el panel, GDI+ en Windows. No se usan caracteres de símbolo.
+- **Tipografía:** Segoe UI; rótulos en mayúsculas espaciadas, cifras con números tabulares y el ID en Cascadia Mono o Consolas en el panel.
+- **Adaptación:**
+  - App: menú solo de íconos debajo de 900 px y tarjetas apiladas debajo de 700 px de contenido.
+  - Panel: menú desplegable debajo de 960 px y tablas que pasan a tarjetas debajo de 760 px.
+- **Validado:**
+  - App: 1366×715, 820×620, 380×700, Recientes y Ajustes.
+  - Panel: 1440×900 y 390×844, sin desplazamiento horizontal.
+- **Pendiente:** llevar las tarjetas de vidrio a Ajustes de Windows y a Android.
