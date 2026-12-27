@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block titulo %}{% if usuario_editado %}Editar usuario{% else %}Nuevo usuario{% endif %}{% endblock %}
+{% block contenido %}
+<a class="volver" href="{% url 'usuarios' %}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Volver a Usuarios</a>
+<div class="encabezado">
+  <div>
+    <div class="ceja">Accesos</div>
+    <h1>{% if usuario_editado %}{{ usuario_editado.get_full_name|default:usuario_editado.username }}{% else %}Nuevo usuario{% endif %}</h1>
+    <p>{% if usuario_editado %}Datos, roles y contraseña de esta cuenta.{% else %}Creá la cuenta y elegí qué puede hacer con los roles.{% endif %}</p>
+  </div>
+</div>
+
+<form method="post" class="grilla lado" autocomplete="off">{% csrf_token %}
+  <div class="pila">
+    {% for e in form.non_field_errors %}<div class="error-form"><svg class="ico s"><use href="#i-alerta"/></svg>{{ e }}</div>{% endfor %}
+    <section class="tarjeta pila">
+      <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja"><svg class="ico"><use href="#i-usuario"/></svg></span><div><h2>Datos de la cuenta</h2></div></div>
+      <div class="campos">
+        {% include 'campo.html' with f=form.username %}
+        {% include 'campo.html' with f=form.email %}
+        {% include 'campo.html' with f=form.first_name %}
+        {% include 'campo.html' with f=form.last_name %}
+      </div>
+    </section>
+    <section class="tarjeta pila">
+      <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja ambar"><svg class="ico"><use href="#i-escudo"/></svg></span>
+        <div><h2>Roles</h2><p>Los permisos de cada rol se ven y cambian en <a href="{% url 'roles' %}">Roles y permisos</a>.</p></div></div>
+      <div class="opciones">
+        {% for opcion in form.roles %}
+          <label class="opcion" for="{{ opcion.id_for_label }}">{{ opcion.tag }}{{ opcion.choice_label }}</label>
+        {% empty %}<p class="tenue">No hay roles creados.</p>{% endfor %}
+      </div>
+      {% for e in form.roles.errors %}<small class="error" style="color:#ff8da0">{{ e }}</small>{% endfor %}
+    </section>
+  </div>
+  <div class="pila">
+    <section class="tarjeta pila">
+      <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja verde"><svg class="ico"><use href="#i-llave"/></svg></span><div><h2>Acceso</h2></div></div>
+      {% include 'campo.html' with f=form.is_active %}
+      {% include 'campo.html' with f=form.clave1 %}
+      {% include 'campo.html' with f=form.clave2 %}
+      <small class="tenue">Al menos 10 caracteres, que no sean solo números ni una contraseña común.</small>
+    </section>
+    <button class="boton" type="submit"><svg class="ico s"><use href="#i-check"/></svg>Guardar usuario</button>
+    <a class="boton secundario" href="{% url 'usuarios' %}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

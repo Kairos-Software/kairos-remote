@@ -8,7 +8,12 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
 2. **En cada arranque:** pide el alta (`POST /api/v1/enroll`) con el inventario (nombre del equipo, versión de Windows, arquitectura real del sistema y versión de la app) y guarda el ID recibido.
 3. **Señal de presencia:** envía `POST /api/v1/heartbeat` cada 30 s, o el intervalo que indique el panel.
 4. **Si no hay conexión:** conserva y muestra el último ID, informa «Sin conexión» y reintenta con espera creciente (5, 10, 20, 40 y luego cada 60 s). Cuando el panel vuelve, se recupera sola.
-5. **Ventana:** arranca maximizada, se adapta a cualquier tamaño y DPI y sigue el diseño 4. Muestra el ID en grande, el estado y la dirección del panel. Ctrl+C copia el ID.
+5. **Ventana (diseño «Nébula», el mismo del panel web, entrada 027):** arranca maximizada y se adapta a cualquier tamaño y DPI.
+   - Menú lateral con íconos vectoriales y el logotipo. Debajo de 900 px queda solo con íconos.
+   - **Recibir asistencia:** el ID en grande con el anillo de cuatro colores del logotipo y el botón «Copiar ID» (también Ctrl+C).
+   - **Dar asistencia:** ID remoto en tres bloques de tres cifras, validación local y botón «Conectar».
+   - Franja inferior con el estado real del panel, si la conexión es cifrada y los datos del equipo.
+   - Resaltado y cursor de mano al pasar el mouse. Recientes y Favoritos muestran su estado vacío; F2 abre Ajustes.
 
 | Estado en pantalla | Cuándo |
 |---|---|

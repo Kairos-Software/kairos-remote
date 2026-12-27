@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block titulo %}Usuarios{% endblock %}
+{% block contenido %}
+<div class="encabezado">
+  <div>
+    <div class="ceja">Accesos</div>
+    <h1>Usuarios</h1>
+    <p>Personas que pueden ingresar al panel. Lo que cada una puede hacer depende de sus roles.</p>
+  </div>
+  {% if puede_crear %}<div class="acciones"><a class="boton" href="{% url 'usuario_nuevo' %}"><svg class="ico s"><use href="#i-mas"/></svg>Nuevo usuario</a></div>{% endif %}
+</div>
+
+<section class="grilla tres">
+  <div class="tarjeta kpi cian"><div class="fila"><span class="rotulo">Usuarios</span><span class="icono-caja"><svg class="ico"><use href="#i-usuarios"/></svg></span></div><span class="valor">{{ usuarios|length }}</span></div>
+  <div class="tarjeta kpi verde"><div class="fila"><span class="rotulo">Pueden ingresar</span><span class="icono-caja"><svg class="ico"><use href="#i-check"/></svg></span></div><span class="valor">{{ activos }}</span></div>
+  <a class="tarjeta kpi ambar" href="{% url 'roles' %}"><div class="fila"><span class="rotulo">Roles</span><span class="icono-caja"><svg class="ico"><use href="#i-escudo"/></svg></span></div><span class="valor">{{ total_roles }}</span><div class="pie">Ver los permisos de cada rol</div></a>
+</section>
+
+<section class="tarjeta">
+  <table class="lista">
+    <thead><tr><th>Usuario</th><th>Roles</th><th>Estado</th><th>Último ingreso</th><th></th></tr></thead>
+    <tbody>
+    {% for u in usuarios %}
+      <tr>
+        <td><div class="principal-celda">
+          <span class="avatar {% cycle '' 'c1' 'c2' 'c4' %}">{{ u.get_full_name|default:u.username|slice:":1"|upper }}</span>
+          <div><b>{{ u.get_full_name|default:u.username }}{% if u.pk == user.pk %} <span class="chip acento" style="padding:1px 7px">Vos</span>{% endif %}</b>
+          <small>{{ u.username }}{% if u.email %} · {{ u.email }}{% endif %}</small></div>
+        </div></td>
+        <td data-rotulo="Roles"><div class="chips">
+          {% if u.is_superuser %}<span class="chip acento"><svg class="ico s"><use href="#i-escudo"/></svg>Acceso total</span>{% endif %}
+          {% for g in u.groups.all %}<span class="chip">{{ g.name }}</span>{% empty %}{% if not u.is_superuser %}<span class="chip" style="color:var(--ambar)">Sin rol</span>{% endif %}{% endfor %}
+        </div></td>
+        <td data-rotulo="Estado">{% if u.is_active %}<span class="estado en-linea">Activo</span>{% else %}<span class="estado baja">Desactivado</span>{% endif %}</td>
+        <td data-rotulo="Último ingreso" class="suave">{% if u.last_login %}hace {{ u.last_login|timesince }}{% else %}Nunca{% endif %}</td>
+        <td class="derecha">{% if puede_editar %}<a class="boton secundario chico" href="{% url 'usuario_editar' u.pk %}"><svg class="ico s"><use href="#i-editar"/></svg>Editar</a>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

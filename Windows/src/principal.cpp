@@ -25,6 +25,7 @@ using std::min;
 #include <gdiplus.h>
 #pragma warning(pop)
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -60,13 +61,13 @@ void cargar_logo(HINSTANCE instancia) {
     logo = Image::FromStream(datosLogo);
 }
 
-// ---- Paleta del diseño 4 ------------------------------------------------------------
+// ---- Paleta "Nébula" (la misma del panel web): azul noche, vidrio y cian del logotipo ----
 
 Color rgb(uint32_t v, BYTE a = 255) {
     return Color(a, static_cast<BYTE>(v >> 16), static_cast<BYTE>(v >> 8), static_cast<BYTE>(v));
 }
-const uint32_t kFondo = 0x060f20, kFondoLuz = 0x102947, kBarra = 0x081326, kLinea = 0x213853, kTarjeta = 0x0c1b30,
-               kTexto = 0xf4f9ff, kTenue = 0xa5bad4, kAcento = 0x51e4fa;
+const uint32_t kFondo = 0x040a16, kFondoLuz = 0x0d2c55, kBarra = 0x081429, kLinea = 0x1b3150, kTarjeta = 0x0b1a33,
+               kTexto = 0xeef6ff, kTenue = 0x93abc8, kAcento = 0x00e5ff;
 
 struct Chip {
     const wchar_t* texto;
@@ -79,10 +80,10 @@ struct Presentacion {
 };
 
 Presentacion presentar(const Vista& v) {
-    const Chip verde = {L"En línea", 0x0b282e, 0x245050, 0x69e7c3, 0x52efb2};
-    const Chip cian = {L"Conectando", 0x0b2236, 0x244a66, 0x8fdcf0, 0x51e4fa};
-    const Chip ambar = {L"Sin conexión", 0x2a220c, 0x50451f, 0xf3c969, 0xf3c969};
-    const Chip rojo = {L"", 0x2e0f14, 0x5a2430, 0xff9aa8, 0xff6b81};
+    const Chip verde = {L"En línea", 0x082a26, 0x1a6b56, 0x5cffc8, 0x19e3a0};
+    const Chip cian = {L"Conectando", 0x072338, 0x1b5a7a, 0x8ff6ff, 0x00e5ff};
+    const Chip ambar = {L"Sin conexión", 0x2a200a, 0x6b5120, 0xffd27a, 0xffae1a};
+    const Chip rojo = {L"", 0x2e0c16, 0x7a2236, 0xff9aae, 0xff3b5c};
     Presentacion p{cian, L""};
     switch (v.estado) {
         case Estado::Iniciando:
@@ -188,73 +189,49 @@ void dibujar(HDC hdc, int ancho, int alto) {
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
 
-    // Fondo con el brillo azul arriba a la derecha.
-    SolidBrush fondo(rgb(kFondo));
-    g.FillRectangle(&fondo, 0.0f, 0.0f, W, H);
+    // Fondo: degradado azul noche, brillo cian arriba a la derecha y retícula tenue.
+    {
+        RectF todo(0, 0, W, H);
+        LinearGradientBrush fondo(todo, rgb(0x071228), rgb(kFondo), LinearGradientModeVertical);
+        g.FillRectangle(&fondo, todo);
+    }
     if (!groups[1].fields[2].value) {
         GraphicsPath luz;
-        luz.AddEllipse(W * 0.74f - W * 0.6f, -H * 0.6f, W * 1.2f, H * 1.2f);
+        luz.AddEllipse(W * 0.85f - W * 0.55f, -H * 0.75f, W * 1.1f, H * 1.25f);
         PathGradientBrush brillo(&luz);
         brillo.SetCenterColor(rgb(kFondoLuz));
         Color borde = rgb(kFondo, 0);
         INT n = 1;
         brillo.SetSurroundColors(&borde, &n);
         g.FillPath(&brillo, &luz);
+        const REAL paso = std::max(36.f, 44.f * s);
+        for (REAL x = 0; x < W; x += paso) {
+            const BYTE alfa = static_cast<BYTE>(std::max(0.f, 14.f * (x / W)));
+            Pen reja(rgb(0x78beff, alfa), 1.f);
+            g.DrawLine(&reja, x, 0.f, x, H * 0.55f);
+        }
+        for (REAL y = 0; y < H * 0.55f; y += paso) {
+            LinearGradientBrush d(PointF(0, y), PointF(W, y), rgb(0x78beff, 0), rgb(0x78beff, 16));
+            Pen reja(&d, 1.f);
+            g.DrawLine(&reja, 0.f, y, W, y);
+        }
     }
 
-    // Barra superior: marca y estado.
+    if (!settingsOpen) {
+        paintHome(g, W, H, v, p);
+        return;
+    }
+
+    // Ajustes: barra superior con la marca y el estado.
     const REAL barra = std::max(52.0f, std::min(68.f,60.0f * s));
     const REAL margen = std::max(16.0f, 32.0f * s);
-    SolidBrush bBarra(rgb(kBarra));
+    SolidBrush bBarra(rgb(kBarra, 235));
     g.FillRectangle(&bBarra, 0.0f, 0.0f, W, barra);
     Pen linea(rgb(kLinea), 1.0f);
     g.DrawLine(&linea, 0.0f, barra - 0.5f, W, barra - 0.5f);
-
-    if (settingsOpen) { paintPreferences(g,W,H,barra,s); return; }
-    if (logo && logo->GetLastStatus() == Ok) {
-        const REAL wLogo = std::min(W * 0.4f, barra * 2.7f);
-        const REAL hLogo = wLogo * 240.0f / 984.0f;
-        g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-        g.DrawImage(logo, RectF(margen, (barra - hLogo) / 2, wLogo, hLogo));
-    } else {
-        const REAL tamMarca = std::max(15.0f, 22.0f * s);
-        // Formato tipográfico: sin el margen extra de GDI+, el espacio entre palabras no
-        // depende del tamaño de la ventana.
-        Font f(fuente, tamMarca, FontStyleBold, UnitPixel);
-        StringFormat fmt(StringFormat::GenericTypographic());
-        RectF caja;
-        g.MeasureString(L"KAIROS", -1, &f, PointF(0, 0), &fmt, &caja);
-        const REAL y = (barra - caja.Height) / 2;
-        SolidBrush blanco(rgb(kTexto)), cian(rgb(accent()));
-        g.DrawString(L"KAIROS", -1, &f, PointF(margen, y), &fmt, &blanco);
-        g.DrawString(L"REMOTE", -1, &f, PointF(margen + caja.Width + tamMarca * 0.28f, y), &fmt, &cian);
-    }
-
-    // Chip de estado a la derecha de la barra.
-    {
-        const REAL tam = std::max(11.0f, 13.0f * s);
-        Font f(fuente, tam, FontStyleBold, UnitPixel);
-        RectF medida;
-        g.MeasureString(p.chip.texto, -1, &f, PointF(0, 0), &medida);
-        const REAL punto = tam * 0.55f, relleno = tam * 1.1f;
-        const REAL cw = medida.Width + punto + relleno * 2.2f, ch = tam * 2.3f;
-        const REAL cx = W - margen - cw, cy = (barra - ch) / 2;
-        GraphicsPath chip;
-        redondeado(chip, cx, cy, cw, ch, ch / 2);
-        SolidBrush bf(rgb(p.chip.fondo));
-        Pen pb(rgb(p.chip.borde), 1.0f);
-        g.FillPath(&bf, &chip);
-        g.DrawPath(&pb, &chip);
-        SolidBrush halo(rgb(p.chip.punto, 70));
-        SolidBrush bp(rgb(p.chip.punto));
-        const REAL px = cx + relleno, py = cy + ch / 2 - punto / 2;
-        g.FillEllipse(&halo, px - punto * 0.6f, py - punto * 0.6f, punto * 2.2f, punto * 2.2f);
-        g.FillEllipse(&bp, px, py, punto, punto);
-        texto(g, p.chip.texto, fuente, FontStyleBold, tam, p.chip.letra,
-              RectF(px + punto + relleno * 0.6f, cy, cw, ch), StringAlignmentNear);
-    }
-
-    paintHome(g,W,H,barra,v,p);
+    paintPreferences(g,W,H,barra,s);
+    (void)margen;
+    (void)fuente;
 }
 
 // Doble búfer: se dibuja en memoria y se copia de una vez (sin parpadeo).
@@ -337,6 +314,28 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                          SWP_NOZORDER | SWP_NOACTIVATE);
             return 0;
         }
+        case WM_MOUSEMOVE: {
+            const int nuevo = settingsOpen ? 0 : hitTest(static_cast<REAL>(LOWORD(lp)), static_cast<REAL>(HIWORD(lp)));
+            if (nuevo != hover) {
+                hover = nuevo;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            TRACKMOUSEEVENT t = {sizeof t, TME_LEAVE, hwnd, 0};
+            TrackMouseEvent(&t);
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            if (hover) {
+                hover = 0;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT && hover != 0) {
+                SetCursor(LoadCursorW(nullptr, IDC_HAND));
+                return TRUE;
+            }
+            return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_TIMER:
             KillTimer(hwnd, 1);
             copiado = false;
@@ -522,6 +521,7 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
     loadPreferences();
     settingsOpen = groups[0].fields[0].value != 0;
     cargar_logo(instancia);
+    cargar_icono(instancia);
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof wc;
     wc.lpfnWndProc = procedimiento;
@@ -550,6 +550,8 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
 
     detener_trabajador(3000);
     delete logo;
+    delete icono;
+    if (datosIcono) datosIcono->Release();
     if (datosLogo) datosLogo->Release();
     GdiplusShutdown(gdiplus);
     WSACleanup();

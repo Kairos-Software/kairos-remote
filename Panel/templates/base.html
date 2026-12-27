@@ -3,39 +3,85 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
   <title>{% block titulo %}Panel{% endblock %} · Kairos Remote</title>
   <link rel="icon" href="{% static 'panel/icono.svg' %}" type="image/svg+xml">
-  <link rel="stylesheet" href="{% static 'panel/kairos.css' %}">
+  <link rel="stylesheet" href="{% static 'panel/kairos.css' %}?v=28">
+  <script src="{% static 'panel/panel.js' %}?v=28" defer></script>
 </head>
 <body>
-  {% if user.is_authenticated %}<header class="barra">
-    <a class="marca" href="{% url 'equipos' %}"><img src="{% static 'panel/logo.svg' %}" class="brand-logo" alt="Kairos Remote"></a>
-    <span class="tenue">Panel de soporte</span>
-    <span class="espacio"></span>
-    <span class="usuario">{{ user.get_username }}</span>
-    <form method="post" action="{% url 'salir' %}">{% csrf_token %}
-      <button class="boton secundario" type="submit">Cerrar sesión</button>
-    </form>
-  </header>
-  <div class="diseno">
-    <nav class="menu" aria-label="Secciones">
-      <h2>Espacio de trabajo</h2>
-      <a href="{% url 'equipos' %}" class="{% if seccion == 'equipos' %}activo{% endif %}">Equipos</a>
-      {% if perms.dispositivos.view_cliente %}<a href="{% url 'clients' %}" {% if seccion == 'clientes' %}class="activo"{% endif %}>Clientes</a>{% endif %}
-      {% if perms.dispositivos.view_equipo %}<a href="{% url 'versions' %}" {% if seccion == 'versiones' %}class="activo"{% endif %}>Versiones de la app</a>{% endif %}
-      <a href="{% url 'downloads' %}" {% if seccion == 'descargas' %}class="activo"{% endif %}>Descargas</a>
-      {% if perms.dispositivos.change_serverconfig %}<a href="{% url 'server_config' %}" {% if seccion == 'configuracion' %}class="activo"{% endif %}>Configuración</a>{% endif %}
-      {% if user.is_staff and perms.auth.view_user %}
-        <h2>Administración</h2>
-        <a href="{% url 'admin:auth_user_changelist' %}">Usuarios y permisos</a>
-        <a href="{% url 'admin:auth_group_changelist' %}">Roles</a>
+{% include 'iconos.html' %}
+{% if user.is_authenticated %}
+<div class="app">
+  <aside class="lateral" id="lateral" aria-label="Menú principal">
+    <a class="logo" href="{% url 'equipos' %}"><img src="{% static 'panel/logo.svg' %}" alt="Kairos Remote"></a>
+    <nav class="nav">
+      <div class="nav-grupo">Soporte</div>
+      {% if perms.dispositivos.view_equipo %}<a href="{% url 'equipos' %}" class="{% if seccion == 'equipos' %}activo{% endif %}"><svg class="ico"><use href="#i-tablero"/></svg>Equipos</a>{% endif %}
+      {% if perms.dispositivos.view_cliente %}<a href="{% url 'clients' %}" class="{% if seccion == 'clientes' %}activo{% endif %}"><svg class="ico"><use href="#i-clientes"/></svg>Clientes</a>{% endif %}
+      <a href="{% url 'downloads' %}" class="{% if seccion == 'descargas' %}activo{% endif %}"><svg class="ico"><use href="#i-descarga"/></svg>Descargas</a>
+      {% if perms.dispositivos.view_equipo or perms.dispositivos.change_serverconfig %}
+        <div class="nav-grupo">Plataforma</div>
+        {% if perms.dispositivos.view_equipo %}<a href="{% url 'versions' %}" class="{% if seccion == 'versiones' %}activo{% endif %}"><svg class="ico"><use href="#i-versiones"/></svg>Versiones</a>{% endif %}
+        {% if perms.dispositivos.change_serverconfig %}<a href="{% url 'server_config' %}" class="{% if seccion == 'configuracion' %}activo{% endif %}"><svg class="ico"><use href="#i-ajustes"/></svg>Configuración</a>{% endif %}
+      {% endif %}
+      {% if perms.auth.view_user or perms.auth.view_group %}
+        <div class="nav-grupo">Accesos</div>
+        {% if perms.auth.view_user %}<a href="{% url 'usuarios' %}" class="{% if seccion == 'usuarios' %}activo{% endif %}"><svg class="ico"><use href="#i-usuarios"/></svg>Usuarios</a>{% endif %}
+        {% if perms.auth.view_group %}<a href="{% url 'roles' %}" class="{% if seccion == 'roles' %}activo{% endif %}"><svg class="ico"><use href="#i-escudo"/></svg>Roles y permisos</a>{% endif %}
       {% endif %}
     </nav>
-    {% else %}<header class="barra"><a class="marca" href="/"><img src="{% static 'panel/logo.svg' %}" class="brand-logo" alt="Kairos Remote"></a><span class="espacio"></span><a href="/ingresar/">Ingresar</a></header><div>{% endif %}
+    <div class="lateral-pie">
+      <div class="perfil">
+        <span class="avatar">{{ user.get_full_name|default:user.username|slice:":1"|upper }}</span>
+        <div class="datos"><b>{{ user.get_full_name|default:user.username }}</b><a href="{% url 'mi_cuenta' %}">Mi cuenta</a></div>
+        <form method="post" action="{% url 'salir' %}">{% csrf_token %}
+          <button class="boton secundario icono chico" type="submit" title="Cerrar sesión" aria-label="Cerrar sesión"><svg class="ico s"><use href="#i-salir"/></svg></button>
+        </form>
+      </div>
+    </div>
+  </aside>
+  <div class="velo" data-cerrar-menu></div>
+  <div class="principal">
+    <header class="cabecera">
+      <button class="boton secundario icono boton-menu" type="button" data-menu aria-controls="lateral" aria-label="Abrir menú"><svg class="ico"><use href="#i-menu"/></svg></button>
+      <a class="logo-movil" href="{% url 'equipos' %}"><img src="{% static 'panel/logo.svg' %}" alt="Kairos Remote"></a>
+      {% if perms.dispositivos.view_equipo %}
+      <form class="buscador" method="get" action="{% url 'equipos' %}" role="search">
+        <svg class="ico s"><use href="#i-buscar"/></svg>
+        <input type="search" name="q" placeholder="Buscar por ID, equipo, alias o cliente" aria-label="Buscar equipos" value="{{ request.GET.q|default:'' }}">
+      </form>
+      {% endif %}
+      <span class="espacio"></span>
+      <span class="servicio"><span class="punto verde"></span>Servicio activo</span>
+    </header>
     <main class="contenido">
-      {% if messages %}<ul class="mensajes">{% for m in messages %}<li class="{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
       {% block contenido %}{% endblock %}
     </main>
   </div>
+</div>
+{% else %}
+<div class="app" style="grid-template-columns:minmax(0,1fr)">
+  <div class="principal">
+    <header class="cabecera">
+      <a href="/"><img src="{% static 'panel/logo.svg' %}" alt="Kairos Remote" style="height:30px;display:block"></a>
+      <span class="espacio"></span>
+      <a class="boton secundario chico" href="{% url 'ingresar' %}"><svg class="ico s"><use href="#i-usuario"/></svg>Ingresar</a>
+    </header>
+    <main class="contenido">{% block publico %}{% endblock %}</main>
+  </div>
+</div>
+{% endif %}
+{% if messages %}
+<div class="avisos" role="status">
+  {% for m in messages %}
+  <div class="aviso {{ m.tags }}" data-aviso>
+    <svg class="ico"><use href="#{% if m.tags == 'error' %}i-alerta{% else %}i-check{% endif %}"/></svg>
+    <p>{{ m }}</p>
+    <button type="button" data-cerrar-aviso aria-label="Cerrar"><svg class="ico s"><use href="#i-cruz"/></svg></button>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
 </body>
 </html>

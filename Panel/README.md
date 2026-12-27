@@ -11,19 +11,18 @@ Django 5.2 LTS + PostgreSQL. En producción vivirá en **https://kairosremote.gr
   - Nunca reutiliza IDs: las bajas son lógicas y un trigger de PostgreSQL impide cambiar o borrar.
 - **Presencia e inventario:** `POST /api/v1/heartbeat` (cada 30 s). Nunca pisa alias ni cliente.
 - **Estado del servicio:** `GET /salud/`.
-- **Panel:**
-  - Ingreso con usuario y contraseña.
-  - Equipos: contadores de registrados, en línea y sin cliente; búsqueda por alias, nombre, cliente o ID, incluso con espacios o parcial; filtros por cliente y estado; paginación.
-  - Ficha del equipo: datos técnicos, alias y cliente, baja y reactivación con confirmación.
-  - Se adapta a teléfonos y a monitores grandes.
-- **Administración (`/admin/`):**
-  - Clientes.
-  - Usuarios y permisos.
-  - Roles iniciales: **Técnico** (ver), **Supervisor** (ver, editar equipos y clientes) y **Administrador** (todo, incluidas las bajas). Los permisos se verifican en el servidor en cada vista.
-
-- Clientes permite altas y edición. Equipos recibe altas automáticas y muestra CPU, RAM, estado y última señal en la ficha.
-- Configuración controla contacto, intervalo de señal y descargas públicas (inicialmente desactivadas). Revisar el permiso change_serverconfig en grupos preexistentes. Usuarios y grupos se gestionan en /admin/.
-- Versiones resume las instalaciones. Para reconstruir los ZIP locales tras compilar ambas arquitecturas, ejecutar python Panel/empaquetar_prueba.py desde la raíz. Extraer y usar Iniciar.cmd en la misma PC. Los ZIP apuntan a localhost y son exclusivos del laboratorio.
+- **Panel (todo gráfico, sin el administrador de Django):** diseño «Nébula» con el azul noche, el vidrio y los colores del logotipo. Se adapta a teléfonos y a monitores grandes, sin bibliotecas ni fuentes externas.
+  - **Ingreso** con usuario y contraseña.
+  - **Equipos:** tablero con indicadores (registrados, en línea, sin conexión y por asignar), gráficos de disponibilidad, versiones y clientes, búsqueda por alias, nombre, cliente o ID, filtros y lista que se actualiza sola cada 30 s.
+  - **Ficha del equipo:** datos técnicos (incluidos CPU y RAM), alias y cliente, baja y reactivación con confirmación, y botón para copiar el ID.
+  - **Clientes:** alta, edición y eliminación (solo si no tienen equipos).
+  - **Versiones:** equipos por versión y carga de borradores privados (ZIP de Windows o APK). Reconstruir los ZIP locales con `python Panel/empaquetar_prueba.py` desde la raíz; apuntan a localhost y son solo de laboratorio.
+  - **Descargas:** paquetes con tamaño y SHA-256. Es pública solo si Configuración lo permite.
+  - **Configuración:** intervalo de señal, contacto de soporte y descargas públicas.
+  - **Usuarios:** alta, edición, roles, activación y cambio de contraseña. Nadie puede desactivarse ni quitarse el acceso a Usuarios, y solo un superusuario ve o edita superusuarios.
+  - **Roles y permisos:** tarjetas con lo que permite cada rol y editor con permisos en español, agrupados por área. Roles iniciales: **Técnico** (ver), **Supervisor** (ver y editar equipos y clientes) y **Administrador** (todo, incluidas bajas, configuración, usuarios y roles; migración 0005).
+  - **Mi cuenta:** datos propios y cambio de contraseña.
+  - `/admin/` ya no existe: devuelve 404. Los permisos se verifican en el servidor en cada vista.
 - Ver [la prueba en Windows](../Windows/README.md).
 
 **Pendiente:** publicación firmada, instalador, historial de sesiones, auditoría y despliegue en la VPS.

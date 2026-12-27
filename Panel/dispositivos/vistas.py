@@ -7,7 +7,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -51,8 +51,36 @@ def equipos(request):
     parametros.pop('pagina', None)  # para que los enlaces de página conserven los filtros
     return render(request, 'dispositivos/equipos.html', {
         'contadores': contadores, 'filtro': filtro, 'pagina': pagina, 'seccion': 'equipos',
-        'parametros': parametros.urlencode(),
+        'parametros': parametros.urlencode(), 'graficos': graficos(activos, contadores),
     })
+
+
+def _barras(filas, total, nombres=None):
+    resultado = []
+    for clave, cantidad in filas:
+        etiqueta = (nombres or {}).get(clave, clave) or 'Sin informar'
+        resultado.append({'etiqueta': etiqueta, 'cantidad': cantidad,
+                          'porcentaje': round(cantidad * 100 / total) if total else 0})
+    return resultado
+
+
+def graficos(activos, contadores):
+    """Datos para los gráficos del tablero (se dibujan con SVG y CSS, sin bibliotecas externas)."""
+    total = contadores['registrados']
+    en_linea = contadores['en_linea']
+    circunferencia = 301.59  # 2 * pi * 48, radio del anillo en el SVG
+    sistemas = activos.order_by().values_list('sistema').annotate(n=Count('pk')).order_by('-n')
+    versiones = activos.order_by().values_list('version_kairos').annotate(n=Count('pk')).order_by('-n')[:5]
+    clientes = (activos.order_by().values_list('cliente__nombre').annotate(n=Count('pk')).order_by('-n')[:5])
+    return {
+        'porcentaje_en_linea': round(en_linea * 100 / total) if total else 0,
+        'arco': round(circunferencia * en_linea / total, 2) if total else 0,
+        'circunferencia': circunferencia,
+        'sin_conexion': total - en_linea,
+        'sistemas': _barras(sistemas, total, dict(Equipo.SISTEMAS)),
+        'versiones': _barras(versiones, total),
+        'clientes': _barras([(c or 'Sin asignar', n) for c, n in clientes], total),
+    }
 
 
 @login_required

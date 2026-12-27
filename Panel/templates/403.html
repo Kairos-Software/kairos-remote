@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block titulo %}Sin permiso{% endblock %}
+{% block contenido %}
+<div class="tarjeta vacio" style="max-width:560px;margin:40px auto">
+  <div class="icono-caja" style="color:var(--ambar);border-color:rgba(255,174,26,.3);background:rgba(255,174,26,.08)"><svg class="ico"><use href="#i-candado"/></svg></div>
+  <h3>No tenés permiso para ver esta sección</h3>
+  <p>Pedile a un administrador que te asigne un rol con acceso.</p>
+  <p style="margin-top:16px"><a class="boton secundario" href="/">Ir al inicio</a></p>
+</div>
+{% endblock %}
+{% block publico %}<div class="tarjeta vacio" style="max-width:560px;margin:40px auto"><h3>No tenés permiso para ver esta sección</h3><p><a href="/ingresar/">Ingresar</a></p></div>{% endblock %}

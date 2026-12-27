@@ -8,7 +8,7 @@ from django.db.models import Count
 from django.forms import modelform_factory
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_safe
+from django.views.decorators.http import require_POST, require_safe
 from django import forms
 from django.db import IntegrityError, transaction
 from .models import ReleaseDraft, Cliente, Equipo, ServerConfig
@@ -32,6 +32,19 @@ def clients(request, pk=None):
         return redirect('clients')
     return render(request, 'dispositivos/clients.html', dict(seccion='clientes', form=form,
         clients=Cliente.objects.annotate(total=Count('equipos')), editing=pk, can_edit=can_edit))
+
+
+@login_required
+@permission_required('dispositivos.delete_cliente', raise_exception=True)
+@require_POST
+def client_delete(request, pk):
+    client = get_object_or_404(Cliente, pk=pk)
+    if client.equipos.exists():
+        messages.error(request, f'«{client.nombre}» tiene equipos asignados: reasignalos antes de eliminarlo.')
+    else:
+        client.delete()
+        messages.success(request, f'Cliente «{client.nombre}» eliminado.')
+    return redirect('clients')
 
 
 @login_required

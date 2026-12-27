@@ -1,13 +1,25 @@
 from django.apps import AppConfig
 from django.db.models.signals import post_migrate
 
-# Roles iniciales (grupos de Django). Se pueden ajustar desde Administración > Roles.
+# Roles iniciales (grupos de Django). Se ajustan desde el panel, en Roles.
+GESTION_CUENTAS = ['auth.view_user', 'auth.add_user', 'auth.change_user',
+                   'auth.view_group', 'auth.add_group', 'auth.change_group']
 ROLES = {
     'Técnico': ['view_equipo', 'view_cliente'],
     'Supervisor': ['view_equipo', 'change_equipo', 'view_cliente', 'add_cliente', 'change_cliente'],
     'Administrador': ['view_equipo', 'change_equipo', 'dar_baja_equipo',
-                      'view_cliente', 'add_cliente', 'change_cliente', 'delete_cliente', 'change_serverconfig', 'add_releasedraft'],
+                      'view_cliente', 'add_cliente', 'change_cliente', 'delete_cliente', 'change_serverconfig',
+                      'add_releasedraft', *GESTION_CUENTAS],
 }
+
+
+def buscar_permisos(Permission, codigos):
+    from django.db.models import Q
+    condicion = Q(pk__in=[])
+    for codigo in codigos:
+        app, nombre = codigo.split('.') if '.' in codigo else ('dispositivos', codigo)
+        condicion |= Q(content_type__app_label=app, codename=nombre)
+    return Permission.objects.filter(condicion)
 
 
 def crear_roles(sender, **kwargs):
@@ -15,8 +27,7 @@ def crear_roles(sender, **kwargs):
     for nombre, codigos in ROLES.items():
         grupo, creado = Group.objects.get_or_create(name=nombre)
         if creado:  # no pisar los cambios que un administrador haya hecho después
-            grupo.permissions.set(Permission.objects.filter(content_type__app_label='dispositivos',
-                                                            codename__in=codigos))
+            grupo.permissions.set(buscar_permisos(Permission, codigos))
 
 
 class DispositivosConfig(AppConfig):

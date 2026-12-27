@@ -1,13 +1,58 @@
 {% extends "base.html" %}
 {% block titulo %}Clientes{% endblock %}
 {% block contenido %}
-<div class="etiqueta">Organización</div><h1>Clientes</h1>
-<p class="tenue">Asigná cada equipo desde su ficha. Los equipos nuevos llegan sin cliente.</p>
-<div class="ficha"><section class="tarjeta"><h2>Directorio</h2>
-{% for c in clients %}<div class="toolbar"><div><strong>{{ c.nombre }}</strong><br><small class="tenue">{{ c.notas|truncatechars:100 }}</small></div>
-{% if perms.dispositivos.view_equipo %}<a href="{% url 'equipos' %}?cliente={{ c.pk }}">{{ c.total }} equipo{{ c.total|pluralize }}</a>{% endif %}
-{% if perms.dispositivos.change_cliente %}<a href="{% url 'client_edit' c.pk %}">Editar</a>{% endif %}</div>{% empty %}Todavía no hay clientes.{% endfor %}
-</section>{% if can_edit %}<form class="tarjeta pila" method="post">{% csrf_token %}
-<h2>{% if editing %}Editar cliente{% else %}Nuevo cliente{% endif %}</h2>{{ form.as_div }}
-<button class="boton">Guardar cliente</button>{% if editing %} <a href="{% url 'clients' %}">Cancelar</a>{% endif %}</form>{% endif %}</div>
+<div class="encabezado">
+  <div>
+    <div class="ceja">Organización</div>
+    <h1>Clientes</h1>
+    <p>Agrupá los equipos por cliente. Los equipos nuevos llegan sin cliente: asignalos desde su ficha.</p>
+  </div>
+  {% if can_edit and editing %}<div class="acciones"><a class="boton secundario" href="{% url 'clients' %}"><svg class="ico s"><use href="#i-mas"/></svg>Nuevo cliente</a></div>{% endif %}
+</div>
+
+<div class="grilla lado">
+  <section class="pila">
+    {% if clients %}
+    <div class="tarjetas">
+      {% for c in clients %}
+      <article class="tarjeta item"{% if editing == c.pk %} style="border-color:var(--linea-acento)"{% endif %}>
+        <div class="cab">
+          <span class="avatar {% cycle '' 'c1' 'c2' 'c4' %}">{{ c.nombre|slice:":1"|upper }}</span>
+          <div><b>{{ c.nombre }}</b><small class="tenue">Desde {{ c.creado|date:"d/m/Y" }}</small></div>
+        </div>
+        <p class="notas">{{ c.notas|default:"Sin notas"|truncatechars:110 }}</p>
+        <div class="pie">
+          {% if perms.dispositivos.view_equipo %}<a class="chip acento" href="{% url 'equipos' %}?cliente={{ c.pk }}"><svg class="ico s"><use href="#i-equipo"/></svg>{{ c.total }} equipo{{ c.total|pluralize }}</a>{% else %}<span class="chip">{{ c.total }} equipo{{ c.total|pluralize }}</span>{% endif %}
+          <span class="espacio"></span>
+          {% if perms.dispositivos.change_cliente %}<a class="boton secundario icono chico" href="{% url 'client_edit' c.pk %}" title="Editar" aria-label="Editar {{ c.nombre }}"><svg class="ico s"><use href="#i-editar"/></svg></a>{% endif %}
+          {% if perms.dispositivos.delete_cliente and not c.total %}
+          <form method="post" action="{% url 'client_delete' c.pk %}">{% csrf_token %}
+            <button class="boton peligro icono chico" type="submit" title="Eliminar" aria-label="Eliminar {{ c.nombre }}"><svg class="ico s"><use href="#i-borrar"/></svg></button>
+          </form>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="tarjeta vacio">
+      <div class="icono-caja"><svg class="ico"><use href="#i-clientes"/></svg></div>
+      <h3>Todavía no hay clientes</h3><p>Creá el primero con el formulario.</p>
+    </div>
+    {% endif %}
+  </section>
+
+  {% if can_edit %}
+  <form class="tarjeta pila" method="post">{% csrf_token %}
+    <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja"><svg class="ico"><use href="#{% if editing %}i-editar{% else %}i-mas{% endif %}"/></svg></span>
+      <div><h2>{% if editing %}Editar cliente{% else %}Nuevo cliente{% endif %}</h2><p>Nombre único y notas internas.</p></div></div>
+    {% for e in form.non_field_errors %}<div class="error-form">{{ e }}</div>{% endfor %}
+    {% for f in form %}{% include 'campo.html' %}{% endfor %}
+    <div class="acciones">
+      <button class="boton" type="submit"><svg class="ico s"><use href="#i-check"/></svg>Guardar cliente</button>
+      {% if editing %}<a class="boton secundario" href="{% url 'clients' %}">Cancelar</a>{% endif %}
+    </div>
+  </form>
+  {% endif %}
+</div>
 {% endblock %}

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block titulo %}Roles y permisos{% endblock %}
+{% block contenido %}
+<div class="encabezado">
+  <div>
+    <div class="ceja">Accesos</div>
+    <h1>Roles y permisos</h1>
+    <p>Cada rol reúne permisos. Un usuario puede tener varios roles y suma los permisos de todos.</p>
+  </div>
+  {% if puede_crear %}<div class="acciones"><a class="boton" href="{% url 'rol_nuevo' %}"><svg class="ico s"><use href="#i-mas"/></svg>Nuevo rol</a></div>{% endif %}
+</div>
+
+{% if filas %}
+<div class="tarjetas" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">
+  {% for fila in filas %}
+  <article class="tarjeta item">
+    <div class="cab">
+      <span class="icono-caja {% cycle '' 'ambar' 'verde' 'azul' %}"><svg class="ico"><use href="#i-escudo"/></svg></span>
+      <div><b>{{ fila.rol.name }}</b><small class="tenue">{{ fila.rol.miembros }} usuario{{ fila.rol.miembros|pluralize }} · {{ fila.total }} de {{ total_permisos }} permisos</small></div>
+    </div>
+    <div class="progreso"><i style="width:{% widthratio fila.total total_permisos 100 %}%"></i></div>
+    {% for area, items in fila.areas %}
+      <div>
+        <div class="area-titulo">{{ area }}</div>
+        <div class="permisos-lista">
+          {% for texto, tiene in items %}<div{% if not tiene %} class="no"{% endif %}><svg class="ico"><use href="#{% if tiene %}i-check{% else %}i-cruz{% endif %}"/></svg>{{ texto }}</div>{% endfor %}
+        </div>
+      </div>
+    {% endfor %}
+    {% if puede_editar %}<div class="pie"><span class="espacio"></span><a class="boton secundario chico" href="{% url 'rol_editar' fila.rol.pk %}"><svg class="ico s"><use href="#i-editar"/></svg>Editar rol</a></div>{% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="tarjeta vacio"><div class="icono-caja"><svg class="ico"><use href="#i-escudo"/></svg></div><h3>No hay roles</h3><p>Creá el primero para asignar permisos.</p></div>
+{% endif %}
+{% endblock %}

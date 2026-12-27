@@ -1,16 +1,4 @@
 {% extends "base.html" %}
 {% block titulo %}Descargas{% endblock %}
-{% block contenido %}
-<div class="etiqueta">Kairos Remote · Desarrollo</div>
-<h1>Descargar la aplicación</h1>
-<p class="tenue">Prueba local para Windows. Extraé el ZIP completo y abrí <strong>Iniciar.cmd</strong> en esta PC con el panel en ejecución. El equipo aparecerá en Equipos. Los ajustes se guardan en Windows.</p>
-{% if not enabled %}<p>Descargas públicas desactivadas. <a href="/ingresar/?next=/descargas/">Ingresá con una cuenta autorizada</a>.</p>{% endif %}
-<div class="packages">{% for pkg in packages %}<section class="tarjeta pila">
-<div class="etiqueta">{% if pkg.arch == "android" %}APK · Firma de prueba{% else %}Portátil · Prueba local{% endif %}</div><h2>{{ pkg.title }}</h2>
-{% if pkg.digest %}<p>{{ pkg.size|filesizeformat }} · Sin firma de publicación</p>
-{% if enabled %}<a class="boton" href="{% url 'download' pkg.arch %}">Descargar {% if pkg.arch == "android" %}APK{% else %}ZIP{% endif %}</a>{% endif %}
-<details><summary>SHA-256</summary><code>{{ pkg.digest }}</code></details>{% else %}Sin paquete disponible{% endif %}</section>{% endfor %}
-</div>
-<p>Android requiere el panel HTTPS en kairosremote.grupokairosarg.com. Esta versión registra el dispositivo y muestra su estado. La asistencia remota todavía no está habilitada.</p>
-{% if support %}<p>Soporte · {{ support }}</p>{% endif %}
-{% endblock %}
+{% block contenido %}{% include 'dispositivos/descargas_cuerpo.html' %}{% endblock %}
+{% block publico %}{% include 'dispositivos/descargas_cuerpo.html' %}{% endblock %}

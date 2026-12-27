@@ -20,3 +20,7 @@ class EquipoForm(forms.ModelForm):
         model = Equipo
         fields = ['alias', 'cliente']
         widgets = {'alias': forms.TextInput(attrs={'placeholder': 'Ej.: Caja 2 de Farmacia Centro'})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['cliente'].empty_label = 'Sin cliente'

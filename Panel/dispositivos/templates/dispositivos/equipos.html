@@ -1,51 +1,121 @@
 {% extends 'base.html' %}
 {% block titulo %}Equipos{% endblock %}
 {% block contenido %}
-<div class="etiqueta">Centro de soporte</div>
-<div class="toolbar"><h1>Equipos</h1><a class="boton secundario" href="{% url 'downloads' %}">Registrar equipo</a></div>
-<p class="tenue">Cada instalación de Kairos Remote aparece sola al abrir la aplicación por primera vez.</p>
+<div class="encabezado">
+  <div>
+    <div class="ceja">Centro de soporte</div>
+    <h1>Equipos</h1>
+    <p>Cada instalación de Kairos Remote aparece sola al abrir la aplicación por primera vez. El estado se actualiza en vivo.</p>
+  </div>
+  <div class="acciones">
+    <a class="boton secundario" href="{% url 'downloads' %}"><svg class="ico s"><use href="#i-descarga"/></svg>Instalar en un equipo</a>
+  </div>
+</div>
 
-<section class="contadores">
-  <div class="tarjeta contador"><span class="tenue">Equipos registrados</span><b>{{ contadores.registrados }}</b></div>
-  <div class="tarjeta contador destacado"><span class="estado en-linea">En línea</span><b>{{ contadores.en_linea }}</b></div>
-  <div class="tarjeta contador"><span class="tenue">Por asignar a cliente</span><b>{{ contadores.sin_cliente }}</b></div>
+<div data-vivo>
+<section class="grilla cuatro">
+  <a class="tarjeta kpi cian" href="{% url 'equipos' %}">
+    <div class="fila"><span class="rotulo">Equipos registrados</span><span class="icono-caja"><svg class="ico"><use href="#i-equipo"/></svg></span></div>
+    <span class="valor">{{ contadores.registrados }}</span>
+    <div class="pie">Instalaciones activas</div>
+  </a>
+  <a class="tarjeta kpi verde" href="?estado=en_linea">
+    <div class="fila"><span class="rotulo">En línea</span><span class="icono-caja"><svg class="ico"><use href="#i-senal"/></svg></span></div>
+    <span class="valor">{{ contadores.en_linea }}</span>
+    <div class="pie">{{ graficos.porcentaje_en_linea }}% del total ahora</div>
+  </a>
+  <a class="tarjeta kpi rojo" href="?estado=sin_conexion">
+    <div class="fila"><span class="rotulo">Sin conexión</span><span class="icono-caja"><svg class="ico"><use href="#i-sin-senal"/></svg></span></div>
+    <span class="valor">{{ graficos.sin_conexion }}</span>
+    <div class="pie">Sin señal en el último minuto</div>
+  </a>
+  <a class="tarjeta kpi ambar" href="?estado=sin_cliente">
+    <div class="fila"><span class="rotulo">Por asignar a cliente</span><span class="icono-caja"><svg class="ico"><use href="#i-clientes"/></svg></span></div>
+    <span class="valor">{{ contadores.sin_cliente }}</span>
+    <div class="pie">Equipos nuevos sin cliente</div>
+  </a>
 </section>
 
-<form method="get" class="tarjeta filtros">
-  <div><label for="id_q">{{ filtro.q.label }}</label>{{ filtro.q }}</div>
-  <div><label for="id_cliente">{{ filtro.cliente.label }}</label>{{ filtro.cliente }}</div>
-  <div><label for="id_estado">{{ filtro.estado.label }}</label>{{ filtro.estado }}</div>
-  <button class="boton" type="submit">Buscar</button>
-  <a class="boton secundario" href="{% url 'equipos' %}">Limpiar</a>
+{% if contadores.registrados %}
+<section class="grilla tres" style="margin-top:18px">
+  <div class="tarjeta">
+    <div class="tarjeta-titulo"><span class="icono-caja verde"><svg class="ico"><use href="#i-rayo"/></svg></span><div><h2>Disponibilidad</h2><p>Equipos con señal en el último minuto</p></div></div>
+    <div class="dona">
+      <svg viewBox="0 0 120 120" role="img" aria-label="{{ graficos.porcentaje_en_linea }}% en línea">
+        <defs><linearGradient id="g-dona" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5cffc8"/><stop offset="1" stop-color="#00e5ff"/></linearGradient></defs>
+        <circle class="pista" cx="60" cy="60" r="48"/>
+        {% if graficos.arco %}<circle class="arco" cx="60" cy="60" r="48" stroke-dasharray="{{ graficos.arco|stringformat:'s' }} {{ graficos.circunferencia|stringformat:'s' }}"/>{% endif %}
+        <text class="centro" x="60" y="62" text-anchor="middle">{{ graficos.porcentaje_en_linea }}%</text>
+        <text class="sub" x="60" y="78" text-anchor="middle">EN LÍNEA</text>
+      </svg>
+      <div class="leyenda">
+        <div><span class="punto verde"></span>En línea<b>{{ contadores.en_linea }}</b></div>
+        <div><span class="punto rojo"></span>Sin conexión<b>{{ graficos.sin_conexion }}</b></div>
+      </div>
+    </div>
+  </div>
+  <div class="tarjeta">
+    <div class="tarjeta-titulo"><span class="icono-caja"><svg class="ico"><use href="#i-versiones"/></svg></span><div><h2>Versiones de la app</h2><p>Informadas por cada equipo</p></div></div>
+    <div class="barras">
+      {% for b in graficos.versiones %}<div class="barra-fila"><div class="cab"><span>{{ b.etiqueta }}</span><b>{{ b.cantidad }}</b></div><div class="pista-barra"><i style="width:{{ b.porcentaje }}%"></i></div></div>{% endfor %}
+    </div>
+  </div>
+  <div class="tarjeta">
+    <div class="tarjeta-titulo"><span class="icono-caja ambar"><svg class="ico"><use href="#i-clientes"/></svg></span><div><h2>Clientes con más equipos</h2><p>Los cinco principales</p></div></div>
+    <div class="barras ambar">
+      {% for b in graficos.clientes %}<div class="barra-fila"><div class="cab"><span>{{ b.etiqueta }}</span><b>{{ b.cantidad }}</b></div><div class="pista-barra"><i style="width:{{ b.porcentaje }}%"></i></div></div>{% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
+</div>
+
+<form method="get" class="tarjeta filtros" role="search">
+  <div class="campo busqueda"><label for="id_q">{{ filtro.q.label }}</label><svg class="ico s"><use href="#i-buscar"/></svg>{{ filtro.q }}</div>
+  <div class="campo"><label for="id_cliente">{{ filtro.cliente.label }}</label>{{ filtro.cliente }}</div>
+  <div class="campo"><label for="id_estado">{{ filtro.estado.label }}</label>{{ filtro.estado }}</div>
+  <div class="acciones">
+    <button class="boton" type="submit"><svg class="ico s"><use href="#i-buscar"/></svg>Buscar</button>
+    <a class="boton secundario" href="{% url 'equipos' %}">Limpiar</a>
+  </div>
 </form>
 
-<div class="tabla">
-  <table>
+<section class="tarjeta" data-vivo>
+  <div class="tarjeta-titulo">
+    <span class="icono-caja"><svg class="ico"><use href="#i-equipo"/></svg></span>
+    <div><h2>Listado</h2><p>{{ pagina.paginator.count }} equipo{{ pagina.paginator.count|pluralize }}{% if request.GET.q or request.GET.cliente or request.GET.estado %} con los filtros elegidos{% endif %}</p></div>
+  </div>
+  <table class="lista">
     <thead><tr><th>Equipo</th><th>Cliente</th><th>ID de conexión</th><th>Estado</th><th>Última señal</th><th></th></tr></thead>
     <tbody>
     {% for e in pagina %}
       <tr>
-        <td><div class="equipo-nombre">{{ e.alias|default:e.nombre_equipo|default:"Sin nombre" }}</div>
-            <div class="tenue">{{ e.version_sistema|default:e.get_sistema_display|default:"—" }}{% if e.arquitectura %} · {{ e.arquitectura }}{% endif %}</div></td>
-        <td>{{ e.cliente|default:"Sin asignar" }}</td>
-        <td><span class="codigo">{{ e.codigo_formateado }}</span></td>
-        <td>{% if e.en_linea %}<span class="estado en-linea">En línea</span>{% else %}<span class="estado">Sin conexión</span>{% endif %}</td>
-        <td>{{ e.ultima_senal|date:"d/m/Y H:i:s"|default:"—" }}</td>
-        <td><a class="boton secundario" href="{% url 'ficha' e.pk %}">Ver ficha</a></td>
+        <td><div class="principal-celda">
+          <span class="dispositivo-ico{% if e.en_linea %} en-linea{% endif %}"><svg class="ico"><use href="#{% if e.sistema == 'android' %}i-movil{% else %}i-equipo{% endif %}"/></svg></span>
+          <div><b>{{ e.alias|default:e.nombre_equipo|default:"Sin nombre" }}</b><small>{{ e.version_sistema|default:e.get_sistema_display|default:"—" }}{% if e.arquitectura %} · {{ e.arquitectura }}{% endif %}</small></div>
+        </div></td>
+        <td data-rotulo="Cliente">{% if e.cliente %}<span class="chip">{{ e.cliente }}</span>{% else %}<span class="chip" style="color:var(--ambar)">Sin asignar</span>{% endif %}</td>
+        <td data-rotulo="ID"><span class="codigo">{{ e.codigo_formateado }}<button type="button" data-copiar="{{ e.codigo }}" title="Copiar ID" aria-label="Copiar ID"><svg class="ico s"><use href="#i-copiar"/></svg></button></span></td>
+        <td data-rotulo="Estado">{% if e.en_linea %}<span class="estado en-linea">En línea</span>{% else %}<span class="estado">Sin conexión</span>{% endif %}</td>
+        <td data-rotulo="Última señal" class="suave">{% if e.ultima_senal %}<span title="{{ e.ultima_senal|date:'d/m/Y H:i:s' }}">hace {{ e.ultima_senal|timesince }}</span>{% else %}—{% endif %}</td>
+        <td class="derecha"><a class="boton secundario chico" href="{% url 'ficha' e.pk %}">Ver ficha<svg class="ico s"><use href="#i-flecha-der"/></svg></a></td>
       </tr>
     {% empty %}
-      <tr><td colspan="6" class="vacio">
-        {% if contadores.registrados %}Ningún equipo coincide con la búsqueda.{% else %}Todavía no hay equipos. Aparecen solos cuando se instala y abre Kairos Remote en un dispositivo.{% endif %}
-      </td></tr>
+      <tr><td colspan="6"><div class="vacio">
+        <div class="icono-caja"><svg class="ico"><use href="#{% if contadores.registrados %}i-buscar{% else %}i-senal{% endif %}"/></svg></div>
+        {% if contadores.registrados %}<h3>Sin resultados</h3><p>Ningún equipo coincide con la búsqueda.</p>
+        {% else %}<h3>Todavía no hay equipos</h3><p>Aparecen solos cuando se instala y abre Kairos Remote en un dispositivo.</p>
+        <p style="margin-top:14px"><a class="boton" href="{% url 'downloads' %}"><svg class="ico s"><use href="#i-descarga"/></svg>Descargar la app</a></p>{% endif %}
+      </div></td></tr>
     {% endfor %}
     </tbody>
   </table>
-</div>
-{% if pagina.paginator.num_pages > 1 %}
-<div class="paginas">
-  {% if pagina.has_previous %}<a class="boton secundario" href="?{{ parametros }}&pagina={{ pagina.previous_page_number }}">Anterior</a>{% endif %}
-  <span class="tenue">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} · {{ pagina.paginator.count }} equipos</span>
-  {% if pagina.has_next %}<a class="boton secundario" href="?{{ parametros }}&pagina={{ pagina.next_page_number }}">Siguiente</a>{% endif %}
-</div>
-{% endif %}
+  {% if pagina.paginator.num_pages > 1 %}
+  <div class="paginas" style="margin-top:16px">
+    {% if pagina.has_previous %}<a class="boton secundario chico" href="?{{ parametros }}&pagina={{ pagina.previous_page_number }}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Anterior</a>{% endif %}
+    <span class="tenue">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+    {% if pagina.has_next %}<a class="boton secundario chico" href="?{{ parametros }}&pagina={{ pagina.next_page_number }}">Siguiente<svg class="ico s"><use href="#i-flecha-der"/></svg></a>{% endif %}
+  </div>
+  {% endif %}
+</section>
 {% endblock %}

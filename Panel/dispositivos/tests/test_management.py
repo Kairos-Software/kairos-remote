@@ -90,4 +90,4 @@ class AndroidTests(TestCase):
             path.write_bytes(b'bad')
             self.assertEqual(self.client.get('/descargas/android/').status_code,404)
             for url in ['/admin/auth/user/', '/admin/auth/group/']:
-                self.assertContains(self.client.get(url), 'panel/admin.css')
+                self.assertEqual(self.client.get(url).status_code, 404)  # sin administrador de Django

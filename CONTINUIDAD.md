@@ -4,30 +4,36 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 026 · ChatGPT · 2026-12-26
+**Actualizado:** entrada 027 · Claude · 2026-12-27
 
-Etapa de registro, administración local e interfaz nativa. Las 22 verificaciones pasaron, incluidas 41 pruebas Django. Consultar Windows/README.md para ejecutar los dos accesos independientes y Panel/README.md para las descargas.
-- El cliente conserva su ID por perfil con DPAPI. Informa CPU y RAM, envía señales cada 30 s por defecto y abre Ajustes nativos con F2.
-- Django y PostgreSQL gestionan equipos, clientes, roles, configuración, versiones observadas y ZIP locales. SQLite y Node siguen separados.
-- Motor propio con captura GDI, VP8, mensajes y TLS. Faltan instalador, servicio, publicación firmada, sesiones, relay, auditoría, sesiones Android y despliegue. Vista y 7 pendientes en hardware o VM.
+**Funciona y está probado** (`Herramientas\probar-todo.ps1`, TODO OK en 22 verificaciones, 53 pruebas Django):
+- **Diseño «Nébula»** en la app de Windows y en el panel (Diseno/GUIA-INTERFAZ.md, sección 027): azul noche, vidrio, cian del logotipo y los cuatro colores del anillo.
+- **App de Windows** (`Windows/`):
+  - Alta automática y señal cada 30 s; el ID se conserva con DPAPI.
+  - Inicio rediseñado: menú lateral con íconos vectoriales, «Recibir asistencia» con el anillo del logo y «Copiar ID», «Dar asistencia» con ID en tres bloques y franja con estado del panel, cifrado y equipo. Resaltado al pasar el mouse.
+  - Recientes, Favoritos y Ajustes (F2) siguen funcionando.
+- **Panel web** (`Panel/`), todo con pantallas propias:
+  - Equipos (tablero con indicadores y gráficos, lista en vivo), ficha, Clientes (con eliminación), Versiones, Descargas y Configuración.
+  - Usuarios, Roles y permisos (editor en español) y Mi cuenta.
+  - `/admin/` eliminado (404).
+- **Motor C++:** TLS 1.3, captura, VP8, mensajes y cliente del panel, en los 4 presets.
+- **Android 0.1.0** de laboratorio compilado (sin probar en teléfono).
 
-- Inicio Win32 con menú, dos tarjetas, validación local y listas vacías. Versiones admite borradores ZIP privados (0004), sin publicarlos. Ver Panel/README.md para el piloto y Windows/README.md para probar.
+**No existe todavía:** sesiones remotas y relay, servicio de Windows e instalador, publicación firmada, auditoría, despliegue en la VPS.
+
+**Sin probar:** Vista y 7 reales, Android en teléfono, panel de producción (requiere TLS 1.3 y Let's Encrypt).
 
 **Decisiones vigentes:**
-- Interfaz Win32 C++ (GDI+).
-- Panel Django + PostgreSQL en kairosremote.grupokairosarg.com.
-- v141_xp para Vista.
-- La app no usa WinHTTP: usa Winsock más el TLS 1.3 del motor, con raíces ISRG incluidas (entrada 022).
-- Detalle en DECISION-TECNOLOGIA.md, Panel/README.md y Windows/README.md.
+- Interfaz Win32 C++ (GDI+), panel Django + PostgreSQL y v141_xp para Vista.
+- La app usa Winsock más el TLS 1.3 del motor (entrada 022).
+- Diseño «Nébula» común (entrada 027).
+- El panel no publica el administrador de Django (entrada 027).
 
-- Android 0.1.0 de laboratorio compilado y firmado. Ver Android/compilar.ps1. Administración oscura, descargas APK y ajustes Windows compactos. Ver VPS-PILOTO.md.
-
-**Próximo paso** · Validar APK en teléfono y registro HTTPS contra piloto autorizado. Revisar versiones disponibles de requirements, proxy y DNS antes de desplegar. Cerrar Windows antes de recompilar.
-
-**Otros hitos pendientes** (elegir con el propietario):
-1. Primera sesión «solo ver» Windows → Windows: un relay de pruebas (TCP + TLS con clave fijada) y la máquina de estados HELLO → SESSION_REQUEST → ACCEPT → VIDEO → CLOSE, con un indicador visible en el equipo asistido.
-2. O bien preparar el despliegue del panel en la VPS (Gunicorn, Nginx con TLS 1.3, systemd), solo con pedido explícito del propietario.
-3. Probar los binarios vista-x86 y vista-x64 en máquinas virtuales Vista SP2 y 7 SP1.
+**Próximo paso** (elegir con el propietario):
+1. Llevar las tarjetas de vidrio a Ajustes de Windows y a Android.
+2. Primera sesión «solo ver» Windows → Windows (relay de pruebas y máquina de estados de sesión).
+3. Despliegue del panel en la VPS, solo con pedido explícito (ver VPS-PILOTO.md).
+4. Probar en máquinas virtuales con Vista SP2 y 7 SP1, y el APK en un teléfono.
 
 **Para retomar:** AGENTS.md → «Cómo retomar el trabajo».
 ## Encargo
@@ -434,3 +440,65 @@ TODO OK
 Límites, riesgos o pendientes: sin teléfono conectado ni emulador. No se ejecutó Android ni se desplegó el piloto. Sin sesiones reales, actualizador o firma de producción. El APK contacta el dominio del piloto en primer plano, sin usar localhost. No subir la clave de prueba. Mantener los borradores separados de la publicación.
 
 Próximo paso: registrar pruebas de teléfono y piloto autorizado en esta guía y VPS-Y-COMPATIBILIDAD.md.
+
+## 027 · Claude · Diseño «Nébula» en la app y panel completamente gráfico
+Pedido del usuario: ver hasta dónde llegó ChatGPT; rediseñar la ventana principal (más moderna, futurista y profesional, con la esencia y los colores del logo) y el panel web, que debe ser todo gráfico sin mostrar Django, y que todo funcione.
+Decisiones del propietario: el panel no muestra el administrador de Django; todo se gestiona desde pantallas propias.
+Estado recibido: entrada 026 de ChatGPT más un cambio sin commit en `Windows/src/home.inc` (ondas decorativas y un ícono de monitor). Se incorporó: las ondas quedan suaves en el encabezado; el ícono se reemplazó por íconos vectoriales nuevos.
+Cambios y archivos:
+- Panel:
+  - `dispositivos/cuentas.py` (nuevo): Usuarios, Roles y permisos, y Mi cuenta, con catálogo de permisos en español y reglas de seguridad (no desactivarse a sí mismo, no quitarse el acceso a Usuarios, superusuarios solo para superusuarios, permisos ajenos al catálogo conservados).
+  - Migración 0005: Administrador recibe usuarios, roles, configuración y versiones, como ya preveía apps.ROLES.
+  - Eliminación de clientes sin equipos; datos de gráficos en Equipos.
+  - Sin `django.contrib.admin`: se quitaron `admin.py`, `templates/admin/` y `admin.css`, y `/admin/` devuelve 404.
+  - Plantillas rediseñadas: base, ingreso, equipos, ficha, clientes, versiones, descargas (también pública), configuración, usuarios, roles, mi cuenta y 403.
+  - Recursos nuevos: `iconos.html` (íconos SVG propios), `campo.html`, `kairos.css` reescrito y `panel.js` (menú móvil, avisos, copiar ID y lista en vivo).
+  - Pruebas: `tests/test_cuentas.py` (13 pruebas nuevas); `test_management.py` comprueba el 404 de `/admin/`.
+- App de Windows:
+  - `src/home.inc` reescrito: íconos vectoriales, tarjetas de vidrio, anillo del logotipo, ID segmentado, mosaicos de estado y resaltado al pasar el mouse.
+  - `principal.cpp`: paleta «Nébula», fondo con brillo y retícula, mensajes de mouse y cursor de mano.
+  - `marca.rc`: incrusta `Icono.png` (unos 300 KB más).
+- Documentación: Panel/README, Windows/README, Diseno/GUIA-INTERFAZ (sección 027) y PLAN.
+Pruebas ejecutadas y resultado real:
+- Antes de cambiar nada: `probar-todo.ps1` TODO OK en 22 verificaciones (41 pruebas Django).
+- Después:
+```
+OK     Registro SQLite (python -B Registro/test_registry.py)
+OK     Registro central (npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+- Panel en el navegador integrado:
+  - A 1440×900: Equipos, ficha, Usuarios, alta de usuario con rol (formulario real, el usuario quedó con el rol Técnico), Roles, Clientes (alta real), Versiones, Configuración, Descargas e ingreso.
+  - A 390×844: sin desplazamiento horizontal (`scrollWidth` 390); el menú lateral se abre y se cierra.
+  - `/admin/` y `/admin/auth/user/` dan 404.
+- App win7-x64 contra el panel local, capturada con PrintWindow:
+  - Tamaños: 1366×715 (maximizada), 820×620 y 380×700.
+  - Interacción: 5 cifras escritas (el bloque activo brilla); el propio ID con Enter muestra «Es el ID de este equipo».
+  - Recientes y Ajustes (F2).
+  - Se corrigió el degradado de brillo, que GDI+ repetía como franjas.
+Límites, riesgos o pendientes:
+- Ajustes de Windows toma la paleta nueva, pero todavía no las tarjetas de vidrio.
+- Android no se rediseñó.
+- No se probó en Vista ni en 7 reales.
+- En la base de desarrollo quedaron el usuario «tecnico-prueba» (contraseña aleatoria no guardada) y el cliente «Farmacia Centro», creados al probar.
+Próximo paso: el indicado en Estado actual.

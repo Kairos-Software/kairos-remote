@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block titulo %}Mi cuenta{% endblock %}
+{% block contenido %}
+<div class="encabezado">
+  <div><div class="ceja">Cuenta</div><h1>Mi cuenta</h1><p>Tus datos de acceso al panel.</p></div>
+</div>
+<div class="grilla lado">
+  <section class="tarjeta pila">
+    <div style="display:flex;gap:16px;align-items:center">
+      <span class="avatar l">{{ user.get_full_name|default:user.username|slice:":1"|upper }}</span>
+      <div><h2 style="font-size:20px">{{ user.get_full_name|default:user.username }}</h2><p class="tenue">{{ user.username }}{% if user.email %} · {{ user.email }}{% endif %}</p></div>
+    </div>
+    <div class="datos-tec">
+      <div class="dato"><svg class="ico"><use href="#i-escudo"/></svg><div><span>Roles</span><b>{% if user.is_superuser %}Acceso total{% endif %}{% for r in roles_propios %}{% if not forloop.first or user.is_superuser %}, {% endif %}{{ r.name }}{% empty %}{% if not user.is_superuser %}Sin rol{% endif %}{% endfor %}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-reloj"/></svg><div><span>Último ingreso</span><b>{{ user.last_login|date:"d/m/Y H:i"|default:"—" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-calendario"/></svg><div><span>Cuenta creada</span><b>{{ user.date_joined|date:"d/m/Y" }}</b></div></div>
+    </div>
+  </section>
+  <form method="post" class="tarjeta pila">{% csrf_token %}
+    <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja"><svg class="ico"><use href="#i-candado"/></svg></span><div><h2>Cambiar contraseña</h2><p>Al menos 10 caracteres.</p></div></div>
+    {% for e in form.non_field_errors %}<div class="error-form">{{ e }}</div>{% endfor %}
+    {% for f in form %}{% include 'campo.html' %}{% endfor %}
+    <button class="boton" type="submit"><svg class="ico s"><use href="#i-check"/></svg>Actualizar contraseña</button>
+  </form>
+</div>
+{% endblock %}

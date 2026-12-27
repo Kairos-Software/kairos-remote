@@ -1,50 +1,70 @@
 {% extends 'base.html' %}
 {% block titulo %}Equipo {{ equipo.codigo_formateado }}{% endblock %}
 {% block contenido %}
-<a href="{% url 'equipos' %}">← Equipos</a>
-<div class="etiqueta" style="margin-top:14px">Ficha del equipo</div>
-<h1>{{ equipo.alias|default:equipo.nombre_equipo|default:"Sin nombre" }}</h1>
-<p><span class="codigo">{{ equipo.codigo_formateado }}</span>
-  {% if equipo.baja %}<span class="estado">Dado de baja</span>{% elif equipo.en_linea %}<span class="estado en-linea">En línea</span>{% else %}<span class="estado">Sin conexión</span>{% endif %}</p>
+<a class="volver" href="{% url 'equipos' %}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Volver a Equipos</a>
 
-<div class="ficha">
+<section class="tarjeta heroe">
+  <span class="dispositivo-ico{% if equipo.en_linea %} en-linea{% endif %}"><svg class="ico"><use href="#{% if equipo.sistema == 'android' %}i-movil{% else %}i-equipo{% endif %}"/></svg></span>
+  <div class="titulo">
+    <div class="ceja">Ficha del equipo</div>
+    <h1>{{ equipo.alias|default:equipo.nombre_equipo|default:"Sin nombre" }}</h1>
+    <div class="meta">
+      {% if equipo.baja %}<span class="estado baja">Dado de baja</span>{% elif equipo.en_linea %}<span class="estado en-linea">En línea</span>{% else %}<span class="estado">Sin conexión</span>{% endif %}
+      {% if equipo.cliente %}<span class="chip"><svg class="ico s"><use href="#i-clientes"/></svg>{{ equipo.cliente }}</span>{% else %}<span class="chip" style="color:var(--ambar)">Sin cliente asignado</span>{% endif %}
+      {% if equipo.ultima_senal %}<span class="chip"><svg class="ico s"><use href="#i-reloj"/></svg>Última señal hace {{ equipo.ultima_senal|timesince }}</span>{% endif %}
+    </div>
+  </div>
+  <div class="id-grande">
+    <div class="rotulo">ID de conexión</div>
+    <div class="numero">{{ equipo.codigo_formateado }}
+      <button class="boton secundario icono chico" type="button" data-copiar="{{ equipo.codigo }}" title="Copiar ID" aria-label="Copiar ID"><svg class="ico s"><use href="#i-copiar"/></svg></button>
+    </div>
+  </div>
+</section>
+
+<div class="grilla lado">
   <section class="tarjeta">
-    <h2 style="margin-top:0">Datos técnicos</h2>
-    <p class="tenue">Los informa la aplicación en cada señal. No se editan a mano.</p>
-    <dl class="datos">
-      <dt>Nombre del equipo</dt><dd>{{ equipo.nombre_equipo|default:"—" }}</dd>
-      <dt>Sistema</dt><dd>{{ equipo.version_sistema|default:equipo.get_sistema_display|default:"—" }}</dd>
-      <dt>Arquitectura</dt><dd>{{ equipo.get_arquitectura_display|default:"—" }}</dd>
-      <dt>Procesador</dt><dd>{{ equipo.procesador|default:"Sin informar" }}</dd>
-      <dt>RAM utilizable</dt><dd>{{ equipo.memoria|default:"Sin informar" }}</dd>
-      <dt>Versión de Kairos</dt><dd>{{ equipo.version_kairos|default:"—" }}</dd>
-      <dt>Última señal</dt><dd>{{ equipo.ultima_senal|date:"d/m/Y H:i:s"|default:"—" }}</dd>
-      <dt>Última IP</dt><dd>{{ equipo.ultima_ip|default:"—" }}</dd>
-      <dt>Alta</dt><dd>{{ equipo.alta|date:"d/m/Y H:i" }}</dd>
-      {% if equipo.baja %}<dt>Baja</dt><dd>{{ equipo.baja|date:"d/m/Y H:i" }}</dd>{% endif %}
-    </dl>
+    <div class="tarjeta-titulo"><span class="icono-caja"><svg class="ico"><use href="#i-chip"/></svg></span>
+      <div><h2>Datos técnicos</h2><p>Los informa la aplicación en cada señal. No se editan a mano.</p></div></div>
+    <div class="datos-tec">
+      <div class="dato"><svg class="ico"><use href="#i-equipo"/></svg><div><span>Nombre del equipo</span><b>{{ equipo.nombre_equipo|default:"—" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-ajustes"/></svg><div><span>Sistema</span><b>{{ equipo.version_sistema|default:equipo.get_sistema_display|default:"—" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-chip"/></svg><div><span>Arquitectura</span><b>{{ equipo.get_arquitectura_display|default:"—" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-cpu"/></svg><div><span>Procesador</span><b>{{ equipo.procesador|default:"Sin informar" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-memoria"/></svg><div><span>Memoria RAM</span><b>{{ equipo.memoria|default:"Sin informar" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-versiones"/></svg><div><span>Versión de Kairos</span><b>{{ equipo.version_kairos|default:"—" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-red"/></svg><div><span>Última IP</span><b class="mono">{{ equipo.ultima_ip|default:"—" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-reloj"/></svg><div><span>Última señal</span><b>{{ equipo.ultima_senal|date:"d/m/Y H:i:s"|default:"—" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-calendario"/></svg><div><span>Alta</span><b>{{ equipo.alta|date:"d/m/Y H:i" }}</b></div></div>
+      {% if equipo.baja %}<div class="dato"><svg class="ico"><use href="#i-alerta"/></svg><div><span>Baja</span><b>{{ equipo.baja|date:"d/m/Y H:i" }}</b></div></div>{% endif %}
+    </div>
   </section>
 
   <div class="pila">
     <section class="tarjeta">
-      <h2 style="margin-top:0">Asignación</h2>
+      <div class="tarjeta-titulo"><span class="icono-caja ambar"><svg class="ico"><use href="#i-clientes"/></svg></span>
+        <div><h2>Asignación</h2><p>Alias y cliente. La señal de la app nunca los cambia.</p></div></div>
       {% if puede_editar %}
         <form method="post" class="pila">{% csrf_token %}
-          <div><label for="id_alias">Alias</label>{{ formulario.alias }}{{ formulario.alias.errors }}</div>
-          <div><label for="id_cliente">Cliente</label>{{ formulario.cliente }}{{ formulario.cliente.errors }}</div>
-          <button class="boton" type="submit">Guardar</button>
+          {% include 'campo.html' with f=formulario.alias %}
+          {% include 'campo.html' with f=formulario.cliente %}
+          <button class="boton" type="submit"><svg class="ico s"><use href="#i-check"/></svg>Guardar cambios</button>
         </form>
       {% else %}
-        <dl class="datos"><dt>Alias</dt><dd>{{ equipo.alias|default:"—" }}</dd><dt>Cliente</dt><dd>{{ equipo.cliente|default:"Sin asignar" }}</dd></dl>
+        <div class="datos-tec" style="grid-template-columns:1fr">
+          <div class="dato"><svg class="ico"><use href="#i-editar"/></svg><div><span>Alias</span><b>{{ equipo.alias|default:"—" }}</b></div></div>
+          <div class="dato"><svg class="ico"><use href="#i-clientes"/></svg><div><span>Cliente</span><b>{{ equipo.cliente|default:"Sin asignar" }}</b></div></div>
+        </div>
       {% endif %}
     </section>
     {% if puede_dar_baja %}
-    <section class="tarjeta">
-      <h2 style="margin-top:0">{% if equipo.baja %}Reactivar{% else %}Dar de baja{% endif %}</h2>
-      <p class="tenue">{% if equipo.baja %}El equipo vuelve a recibir señales con el mismo ID.{% else %}Deja de aceptar señales de este equipo. Su ID queda reservado y nunca se reutiliza.{% endif %}</p>
+    <section class="tarjeta{% if not equipo.baja %} zona-riesgo{% endif %}">
+      <div class="tarjeta-titulo"><span class="icono-caja {% if equipo.baja %}verde{% else %}rojo{% endif %}"><svg class="ico"><use href="#{% if equipo.baja %}i-rayo{% else %}i-alerta{% endif %}"/></svg></span>
+        <div><h2>{% if equipo.baja %}Reactivar equipo{% else %}Dar de baja{% endif %}</h2>
+        <p>{% if equipo.baja %}El equipo vuelve a recibir señales con el mismo ID.{% else %}Deja de aceptar señales de este equipo. Su ID queda reservado y nunca se reutiliza.{% endif %}</p></div></div>
       <form method="post" action="{% url 'cambiar_baja' equipo.pk %}" class="pila">{% csrf_token %}
-        <label><input type="checkbox" name="confirmo" value="si"> Confirmo</label>
-        <button class="boton {% if not equipo.baja %}peligro{% else %}secundario{% endif %}" type="submit">{% if equipo.baja %}Reactivar{% else %}Dar de baja{% endif %}</button>
+        <label class="confirmar"><input type="checkbox" name="confirmo" value="si" required> Confirmo esta acción</label>
+        <button class="boton {% if equipo.baja %}secundario{% else %}peligro{% endif %}" type="submit">{% if equipo.baja %}Reactivar{% else %}Dar de baja{% endif %}</button>
       </form>
     </section>
     {% endif %}

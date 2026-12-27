@@ -26,3 +26,19 @@ Barra de marca y presencia, menú de Inicio, Recientes, Favoritos y Ajustes. Dos
 
 ## 026 · Densidad
 Windows limita el tamaño de las tarjetas, el menú y las filas. Los ajustes identifican opciones locales y futuras. Administración usa el mismo azul noche y acento cian del panel. Android usa tarjetas verticales con desplazamiento y dos columnas desde 680 dp.
+
+## 027 · Diseño «Nébula» (rige para la app de Windows y el panel web)
+Pedido del propietario: más moderno, futurista y profesional, conservando la esencia y los colores del logotipo, y un panel completamente gráfico.
+- **Base:** azul noche (#040a16 a #071228) con brillo cian arriba a la derecha y una retícula tenue que se desvanece.
+- **Superficies:** tarjetas de vidrio (azul translúcido, borde de 1 px tenue, brillo superior) con una línea de acento en el borde superior.
+- **Acento:** degradado de marca #00ffff → #00bce9 → #1f6fff para botones principales y el elemento activo del menú.
+- **Indicadores:** los cuatro colores del anillo del logotipo (verde #19e3a0, rojo #ff3b5c, ámbar #ffae1a, azul #1f7bff). En la app forman el anillo alrededor del ID; en el panel, la línea superior de cada indicador.
+- **Íconos:** vectoriales de trazo redondeado y propios: SVG en el panel, GDI+ en Windows. No se usan caracteres de símbolo.
+- **Tipografía:** Segoe UI; rótulos en mayúsculas espaciadas, cifras con números tabulares y el ID en Cascadia Mono o Consolas en el panel.
+- **Adaptación:**
+  - App: menú solo de íconos debajo de 900 px y tarjetas apiladas debajo de 700 px de contenido.
+  - Panel: menú desplegable debajo de 960 px y tablas que pasan a tarjetas debajo de 760 px.
+- **Validado:**
+  - App: 1366×715, 820×620, 380×700, Recientes y Ajustes.
+  - Panel: 1440×900 y 390×844, sin desplazamiento horizontal.
+- **Pendiente:** llevar las tarjetas de vidrio a Ajustes de Windows y a Android.

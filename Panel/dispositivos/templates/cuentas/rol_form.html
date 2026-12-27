@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block titulo %}{% if rol %}Editar rol{% else %}Nuevo rol{% endif %}{% endblock %}
+{% block contenido %}
+<a class="volver" href="{% url 'roles' %}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Volver a Roles</a>
+<div class="encabezado">
+  <div>
+    <div class="ceja">Accesos</div>
+    <h1>{% if rol %}{{ rol.name }}{% else %}Nuevo rol{% endif %}</h1>
+    <p>Marcá lo que pueden hacer los usuarios con este rol. Los cambios rigen desde su próxima acción.</p>
+  </div>
+</div>
+<form method="post" class="pila">{% csrf_token %}
+  {% for e in form.non_field_errors %}<div class="error-form"><svg class="ico s"><use href="#i-alerta"/></svg>{{ e }}</div>{% endfor %}
+  <section class="tarjeta" style="max-width:560px">{% include 'campo.html' with f=form.name %}</section>
+  {% for area, items in areas %}
+  <section class="tarjeta pila">
+    <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja {% cycle '' 'ambar' 'azul' 'verde' %}"><svg class="ico"><use href="#{% cycle 'i-equipo' 'i-clientes' 'i-versiones' 'i-usuarios' %}"/></svg></span><div><h2>{{ area }}</h2></div></div>
+    <div class="opciones">
+      {% for codigo, texto, marcado in items %}
+        <label class="opcion"><input type="checkbox" name="permisos" value="{{ codigo }}"{% if marcado %} checked{% endif %}>{{ texto }}</label>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+  {% for e in form.permisos.errors %}<div class="error-form">{{ e }}</div>{% endfor %}
+  <div class="acciones">
+    <button class="boton" type="submit"><svg class="ico s"><use href="#i-check"/></svg>Guardar rol</button>
+    <a class="boton secundario" href="{% url 'roles' %}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,6 +1,0 @@
-{% extends "admin/base.html" %}
-{% load static %}
-{% block title %}{{ title }} · Kairos Remote{% endblock %}
-{% block branding %}<a href="/equipos/"><img width="150" src="{% static 'panel/logo.svg' %}" alt="Kairos Remote"></a>{% endblock %}
-{% block userlinks %}<a href="/equipos/">Volver al panel</a> / {{ block.super }}{% endblock %}
-{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'panel/admin.css' %}">{% endblock %}

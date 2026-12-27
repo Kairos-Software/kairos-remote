@@ -1,16 +1,66 @@
 {% extends "base.html" %}
 {% block titulo %}Versiones{% endblock %}
 {% block contenido %}
-<div class="etiqueta">Inventario</div><div class="toolbar"><h1>Versiones de la app</h1><a class="boton" href="{% url 'downloads' %}">Descargas</a></div>
-{% if form %}
-<form method="post" enctype="multipart/form-data" class="tabla" style="padding:24px">{% csrf_token %}
-<h2>Subir una versión</h2>
-<p class="tenue">Solo se guarda para revisión. Sin firma verificada no se distribuye a los equipos.</p>
-{{ form.as_p }}<button type="submit" class="boton">Guardar borrador</button></form>
-{% if drafts %}<h2>En revisión</h2><div class="tabla"><table><tr><th>Versión</th><th>Windows</th><th>Responsable</th><th>Fecha</th><th>SHA-256</th></tr>
-{% for item in drafts %}<tr><td>{{ item.version }}</td><td>{{ item.arch }}</td><td>{{ item.author }}</td><td>{{ item.created }}</td><td title="{{ item.digest }}">{{ item.digest|truncatechars:17 }}</td></tr>{% endfor %}
-</table></div>{% endif %}{% endif %}
-<h2>Equipos instalados</h2><p class="tenue">Última versión informada por cada equipo activo. La publicación firmada está pendiente.</p>
-<div class="tabla"><table><thead><tr><th>Versión</th><th>Arquitectura del sistema</th><th>Equipos</th></tr></thead>
-<tbody>{% for row in versions %}<tr><td>{{ row.version_kairos|default:"Sin informar" }}</td><td>{{ row.arquitectura|default:"—" }}</td><td>{{ row.total }}</td></tr>{% empty %}<tr><td colspan="3">Sin equipos.</td></tr>{% endfor %}</tbody></table></div>
+<div class="encabezado">
+  <div>
+    <div class="ceja">Plataforma</div>
+    <h1>Versiones de la app</h1>
+    <p>Qué versión usa cada equipo y los paquetes en revisión. Sin firma verificada, ningún paquete se distribuye a los equipos.</p>
+  </div>
+  <div class="acciones"><a class="boton secundario" href="{% url 'downloads' %}"><svg class="ico s"><use href="#i-descarga"/></svg>Descargas</a></div>
+</div>
+
+<div class="grilla lado">
+  <section class="tarjeta">
+    <div class="tarjeta-titulo"><span class="icono-caja"><svg class="ico"><use href="#i-equipo"/></svg></span>
+      <div><h2>Equipos instalados</h2><p>Última versión informada por cada equipo activo</p></div></div>
+    <table class="lista">
+      <thead><tr><th>Versión</th><th>Arquitectura del sistema</th><th class="derecha">Equipos</th></tr></thead>
+      <tbody>{% for row in versions %}
+        <tr><td><span class="chip acento mono">{{ row.version_kairos|default:"Sin informar" }}</span></td>
+            <td data-rotulo="Arquitectura" class="suave">{{ row.arquitectura|default:"—" }}</td>
+            <td data-rotulo="Equipos" class="derecha"><b>{{ row.total }}</b></td></tr>
+      {% empty %}<tr><td colspan="3"><div class="vacio"><div class="icono-caja"><svg class="ico"><use href="#i-equipo"/></svg></div><h3>Sin equipos</h3><p>Todavía no hay equipos activos.</p></div></td></tr>{% endfor %}</tbody>
+    </table>
+  </section>
+
+  {% if form %}
+  <form method="post" enctype="multipart/form-data" class="tarjeta pila">{% csrf_token %}
+    <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja azul"><svg class="ico"><use href="#i-subir"/></svg></span>
+      <div><h2>Subir una versión</h2><p>Queda guardada para revisión, sin distribuirse.</p></div></div>
+    {% for e in form.non_field_errors %}<div class="error-form"><svg class="ico s"><use href="#i-alerta"/></svg>{{ e }}</div>{% endfor %}
+    <div class="campos">
+      {% include 'campo.html' with f=form.version %}
+      {% include 'campo.html' with f=form.arch %}
+    </div>
+    <div class="campo{% if form.package.errors %} con-error{% endif %}">
+      <label for="{{ form.package.id_for_label }}">{{ form.package.label }}</label>
+      <label class="archivo" for="{{ form.package.id_for_label }}">
+        <span class="icono-caja"><svg class="ico"><use href="#i-subir"/></svg></span>
+        <span><b style="color:var(--texto)">Elegí el archivo</b><br><small data-archivo-nombre>Ningún archivo elegido</small></span>
+        {{ form.package }}
+      </label>
+      {% for e in form.package.errors %}<small class="error">{{ e }}</small>{% endfor %}
+    </div>
+    <button type="submit" class="boton"><svg class="ico s"><use href="#i-subir"/></svg>Guardar borrador</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if drafts %}
+<section class="tarjeta">
+  <div class="tarjeta-titulo"><span class="icono-caja ambar"><svg class="ico"><use href="#i-versiones"/></svg></span>
+    <div><h2>En revisión</h2><p>Borradores privados. La publicación firmada está pendiente.</p></div></div>
+  <table class="lista">
+    <thead><tr><th>Versión</th><th>Plataforma</th><th>Responsable</th><th>Fecha</th><th>SHA-256</th></tr></thead>
+    <tbody>{% for item in drafts %}
+      <tr><td><span class="chip acento mono">{{ item.version }}</span></td>
+          <td data-rotulo="Plataforma">{% if item.arch == 'apk' %}Android{% else %}Windows {{ item.arch }}{% endif %}</td>
+          <td data-rotulo="Responsable" class="suave">{{ item.author }}</td>
+          <td data-rotulo="Fecha" class="suave">{{ item.created|date:"d/m/Y H:i" }}</td>
+          <td data-rotulo="SHA-256"><span class="codigo" title="{{ item.digest }}">{{ item.digest|truncatechars:17 }}<button type="button" data-copiar="{{ item.digest }}" title="Copiar" aria-label="Copiar SHA-256"><svg class="ico s"><use href="#i-copiar"/></svg></button></span></td></tr>
+    {% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
 {% endblock %}

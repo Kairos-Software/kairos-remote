@@ -1,0 +1,44 @@
+<div class="encabezado">
+  <div>
+    <div class="ceja">Kairos Remote</div>
+    <h1>Descargar la aplicación</h1>
+    <p>Instalá Kairos Remote en el equipo que vas a asistir. Al abrirla por primera vez se registra sola y aparece en el panel con su ID.</p>
+  </div>
+</div>
+{% if not enabled %}
+<div class="tarjeta" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+  <span class="icono-caja ambar"><svg class="ico"><use href="#i-candado"/></svg></span>
+  <p style="flex:1">Las descargas públicas están desactivadas. Ingresá con una cuenta autorizada para descargar.</p>
+  <a class="boton" href="{% url 'ingresar' %}?next={% url 'downloads' %}">Ingresar</a>
+</div>
+{% endif %}
+<div class="tarjetas">
+  {% for pkg in packages %}
+  <section class="tarjeta item paquete">
+    <div class="cab">
+      <span class="icono-caja {% if pkg.arch == 'android' %}verde{% else %}azul{% endif %}"><svg class="ico"><use href="#{% if pkg.arch == 'android' %}i-movil{% else %}i-equipo{% endif %}"/></svg></span>
+      <div><b>{{ pkg.title }}</b><small class="tenue">{% if pkg.arch == "android" %}APK · Firma de prueba{% else %}Portátil · Prueba local{% endif %}</small></div>
+    </div>
+    {% if pkg.digest %}
+      <div class="chips"><span class="chip">{{ pkg.size|filesizeformat }}</span><span class="chip" style="color:var(--ambar)">Sin firma de publicación</span></div>
+      <details><summary>Verificar SHA-256</summary><code>{{ pkg.digest }}</code></details>
+      <div class="pie">
+        {% if enabled %}<a class="boton ancho" href="{% url 'download' pkg.arch %}"><svg class="ico s"><use href="#i-descarga"/></svg>Descargar {% if pkg.arch == "android" %}APK{% else %}ZIP{% endif %}</a>
+        {% else %}<span class="tenue">Requiere ingresar</span>{% endif %}
+      </div>
+    {% else %}
+      <p class="notas">Sin paquete disponible todavía.</p>
+      <div class="pie"><span class="estado">No disponible</span></div>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+<section class="tarjeta">
+  <div class="tarjeta-titulo" style="margin-bottom:10px"><span class="icono-caja"><svg class="ico"><use href="#i-info"/></svg></span><div><h2>Antes de instalar</h2></div></div>
+  <div class="permisos-lista" style="font-size:14px;gap:8px">
+    <div><svg class="ico"><use href="#i-check"/></svg>Windows: extraé el ZIP completo y abrí <b>&nbsp;Iniciar.cmd</b>. Funciona desde Windows Vista SP2, en 32 y 64 bits.</div>
+    <div><svg class="ico"><use href="#i-check"/></svg>Android 7 o posterior: el panel debe estar publicado por HTTPS en kairosremote.grupokairosarg.com.</div>
+    <div><svg class="ico"><use href="#i-check"/></svg>Esta versión registra el dispositivo y muestra su estado. La asistencia remota todavía no está habilitada.</div>
+  </div>
+  {% if support %}<p class="suave" style="margin-top:14px">Soporte · {{ support }}</p>{% endif %}
+</section>

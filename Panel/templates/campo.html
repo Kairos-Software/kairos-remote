@@ -1,0 +1,10 @@
+{% if f.field.widget.input_type == 'checkbox' %}
+<label class="interruptor" for="{{ f.id_for_label }}">{{ f }}<span>{{ f.label|capfirst }}{% if f.help_text %}<small>{{ f.help_text }}</small>{% endif %}{% for e in f.errors %}<small class="error">{{ e }}</small>{% endfor %}</span></label>
+{% else %}
+<div class="campo{% if f.errors %} con-error{% endif %}">
+  <label for="{{ f.id_for_label }}">{{ f.label|capfirst }}</label>
+  {{ f }}
+  {% if f.help_text %}<small>{{ f.help_text|safe }}</small>{% endif %}
+  {% for e in f.errors %}<small class="error">{{ e }}</small>{% endfor %}
+</div>
+{% endif %}
