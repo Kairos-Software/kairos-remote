@@ -16,9 +16,9 @@ class EquipoAdmin(admin.ModelAdmin):
     list_filter = ['sistema', 'arquitectura', 'cliente']
     search_fields = ['alias', 'nombre_equipo', 'cliente__nombre']
     readonly_fields = ['codigo', 'alta', 'baja', 'nombre_equipo', 'sistema', 'version_sistema', 'arquitectura',
-                       'version_kairos', 'ultima_senal', 'ultima_ip']
+                       'procesador', 'memoria', 'version_kairos', 'ultima_senal', 'ultima_ip']
     fields = ['codigo', 'alias', 'cliente', 'alta', 'baja', 'nombre_equipo', 'sistema', 'version_sistema',
-              'arquitectura', 'version_kairos', 'ultima_senal', 'ultima_ip']
+              'arquitectura', 'procesador', 'memoria', 'version_kairos', 'ultima_senal', 'ultima_ip']
     actions = ['dar_de_baja']
 
     def has_add_permission(self, request):

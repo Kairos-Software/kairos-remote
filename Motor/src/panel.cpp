@@ -305,6 +305,13 @@ extern "C" kr_status kr_panel_build_request(kr_panel_op op, const char* host,
                                             const uint8_t device_token[KR_DEVICE_TOKEN_SIZE],
                                             const char* enroll_key, const kr_inventory* inventory, char* out,
                                             size_t out_size, size_t* written) {
+    return kr_panel_build_inventory_request(op,host,device_token,enroll_key,inventory,nullptr,nullptr,out,out_size,written);
+}
+
+extern "C" kr_status kr_panel_build_inventory_request(kr_panel_op op, const char* host,
+                                        const uint8_t device_token[KR_DEVICE_TOKEN_SIZE],
+                                        const char* enroll_key, const kr_inventory* inventory, const char* cpu, const char* ram, char* out,
+                                        size_t out_size, size_t* written) {
     if (written != nullptr) *written = 0;
     if ((op != KR_PANEL_ENROLL && op != KR_PANEL_HEARTBEAT) || host == nullptr || device_token == nullptr ||
         out == nullptr || written == nullptr || !valid_host(host)) {
@@ -329,7 +336,8 @@ extern "C" kr_status kr_panel_build_request(kr_panel_op op, const char* host,
             !add_field(body, "sistema", inventory->os_name, 16) ||
             !add_field(body, "version_sistema", inventory->os_version, 128) ||
             !add_field(body, "arquitectura", inventory->arch, 16) ||
-            !add_field(body, "version_kairos", inventory->kairos_version, 32)) {
+            !add_field(body, "version_kairos", inventory->kairos_version, 32) ||
+            !add_field(body,"procesador",cpu,128) || !add_field(body,"memoria",ram,32)) {
             return KR_ERR_ARGUMENT;
         }
     }

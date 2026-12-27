@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block titulo %}Versiones{% endblock %}
+{% block contenido %}
+<div class="etiqueta">Inventario</div><div class="toolbar"><h1>Versiones de la app</h1><a class="boton" href="{% url 'downloads' %}">Descargas</a></div>
+<p class="tenue">Última versión informada por cada equipo activo. La publicación firmada está pendiente.</p>
+<div class="tabla"><table><thead><tr><th>Versión</th><th>Arquitectura del sistema</th><th>Equipos</th></tr></thead>
+<tbody>{% for row in versions %}<tr><td>{{ row.version_kairos|default:"Sin informar" }}</td><td>{{ row.arquitectura|default:"—" }}</td><td>{{ row.total }}</td></tr>{% empty %}<tr><td colspan="3">Sin equipos.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

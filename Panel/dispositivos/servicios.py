@@ -16,7 +16,7 @@ from .models import Equipo
 # Códigos de ejemplo que muestra la demo de diseño: nunca se asignan a un equipo real.
 CODIGOS_EXCLUIDOS = frozenset({563192748, 842593271, 273186429})
 INTENTOS_CODIGO = 64
-CAMPOS_TECNICOS = ('nombre_equipo', 'sistema', 'version_sistema', 'arquitectura', 'version_kairos')
+CAMPOS_TECNICOS = ('nombre_equipo', 'sistema', 'version_sistema', 'arquitectura', 'version_kairos', 'procesador', 'memoria')
 
 
 class EquipoDadoDeBaja(Exception):

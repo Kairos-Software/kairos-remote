@@ -265,6 +265,14 @@ void test_random() {
 int main() {
     for (size_t i = 0; i < KR_DEVICE_TOKEN_SIZE; ++i) kToken[i] = static_cast<uint8_t>(i);
     test_build_enroll();
+    kr_inventory hardware = {};
+    char request[KR_PANEL_MAX_REQUEST];
+    size_t count = 0;
+    CHECK(kr_panel_build_inventory_request(KR_PANEL_ENROLL,"h",kToken,nullptr,&hardware,"CPU","8192 MiB",
+          request,sizeof request,&count)==KR_OK);
+    CHECK(std::string(request,count).find("8192 MiB")!=std::string::npos);
+    CHECK(kr_panel_build_inventory_request(KR_PANEL_ENROLL,"h",kToken,nullptr,&hardware,"bad\n","",
+          request,sizeof request,&count)==KR_ERR_ARGUMENT);
     test_build_heartbeat_and_empty();
     test_build_truncates_by_code_points();
     test_build_rejects_invalid();

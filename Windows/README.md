@@ -79,13 +79,9 @@ El equipo aparece en la vista Equipos del panel como «Sin asignar» y «En lín
 - Recurso de versión.
 - Probar en Vista y 7 reales.
 
-## Prueba integrada local · entrada 023
+## Prueba local · entrada 024
 
-Ejecutar **Probar Kairos Windows.cmd** en la raíz después de compilar vista-x86. Inicia PostgreSQL de desarrollo y aplica las migraciones locales de Django. El servidor HTTP escucha solo en http://127.0.0.1:8771/ y termina al cerrar la ventana nativa. No cerrar la consola antes que la ventana. PostgreSQL de desarrollo permanece disponible. Si el puerto está ocupado no se utiliza el servicio ajeno.
-
-- El ID proviene del panel Django. Identidad de prueba separada en %LOCALAPPDATA%/KairosRemote/panel/prueba-interactiva. No copiarla a otras máquinas.
-- Copiar ID o Ctrl+C copia las nueve cifras. El aviso dura 1,6 s.
-- Probar menú o F2 abre en el navegador la propuesta 4 con el ID público de esta prueba. Solo se habilita con --demo-local y panel local. Mantener abierta la app nativa. La demo guarda ajustes y favoritos por origen del navegador, separados de las demos de archivo y de la base de Django.
-- La página de ingreso del panel está en la dirección local indicada. Usar cuenta de desarrollo existente. No se necesita iniciar sesión para probar el menú.
-- Ni el ID visible ni el fragmento URL conceden acceso. La asistencia, los permisos y las invitaciones de la vista web siguen simulados. No abre sesiones remotas.
-- Kairos Remote.cmd y Kairos Registro Central.cmd siguen siendo las demostraciones anteriores (SQLite y laboratorio Node). No usar esos números para comprobar persistencia en Django.
+1. Abrir Panel Kairos.cmd arranca el entorno local en http://127.0.0.1:8771/ingresar/. Mantener la consola abierta. Si ya está activo, usar directamente el enlace.
+2. Probar Kairos Windows.cmd abre el cliente vista-x86 por separado. El alta y la señal actualizan Equipos. La identidad está en %LOCALAPPDATA%/KairosRemote/panel/prueba-interactiva. No copiarla. Cerrar el cliente antes de recompilar.
+3. Ajustes o F2 abre diez categorías nativas incluso sin conexión. Flechas horizontales para categorías, verticales para opciones, Enter o espacio para cambiar y Esc para volver. preferencias.ini conserva los cambios. Inicio, color, fondo, tamaño y privacidad del ID tienen efecto local. Las opciones de sesiones, idioma y actualizaciones quedan guardadas para etapas futuras.
+4. En Clientes crear el cliente y en Equipos abrir la ficha para asignarlo y editar el alias. Cerrar la app deja el panel activo. Las demos anteriores de HTML, SQLite y Node son independientes.

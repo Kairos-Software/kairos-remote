@@ -1,12 +1,5 @@
 @echo off
 setlocal
-pushd "%~dp0Panel"
-set "py=%LOCALAPPDATA%\KairosRemote\herramientas\panel-venv\Scripts\python.exe"
-if not exist "%py%" (
- echo Falta preparar el entorno de desarrollo. Ver HERRAMIENTAS.md.
- pause
- exit /b 1
-)
-"%py%" -B prueba_windows.py
-if errorlevel 1 pause
+pushd "%~dp0Motor\build\vista-x86\Release" || exit /b 1
+start "" "KairosRemote.exe" --demo-local --panel http://127.0.0.1:8771 --datos "%LOCALAPPDATA%\KairosRemote\panel\prueba-interactiva"
 popd

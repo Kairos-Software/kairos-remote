@@ -8,8 +8,8 @@
   <link rel="stylesheet" href="{% static 'panel/kairos.css' %}">
 </head>
 <body>
-  <header class="barra">
-    <a class="marca" href="{% url 'equipos' %}">KAIROS <span>REMOTE</span></a>
+  {% if user.is_authenticated %}<header class="barra">
+    <a class="marca" href="{% url 'equipos' %}"><img src="{% static 'panel/logo.svg' %}" class="brand-logo" alt="Kairos Remote"></a>
     <span class="tenue">Panel de soporte</span>
     <span class="espacio"></span>
     <span class="usuario">{{ user.get_username }}</span>
@@ -21,13 +21,17 @@
     <nav class="menu" aria-label="Secciones">
       <h2>Espacio de trabajo</h2>
       <a href="{% url 'equipos' %}" class="{% if seccion == 'equipos' %}activo{% endif %}">Equipos</a>
-      {% if perms.dispositivos.view_cliente %}<a href="{% url 'admin:dispositivos_cliente_changelist' %}">Clientes</a>{% endif %}
+      {% if perms.dispositivos.view_cliente %}<a href="{% url 'clients' %}" {% if seccion == 'clientes' %}class="activo"{% endif %}>Clientes</a>{% endif %}
+      {% if perms.dispositivos.view_equipo %}<a href="{% url 'versions' %}" {% if seccion == 'versiones' %}class="activo"{% endif %}>Versiones de la app</a>{% endif %}
+      <a href="{% url 'downloads' %}" {% if seccion == 'descargas' %}class="activo"{% endif %}>Descargas</a>
+      {% if perms.dispositivos.change_serverconfig %}<a href="{% url 'server_config' %}" {% if seccion == 'configuracion' %}class="activo"{% endif %}>Configuración</a>{% endif %}
       {% if user.is_staff and perms.auth.view_user %}
         <h2>Administración</h2>
         <a href="{% url 'admin:auth_user_changelist' %}">Usuarios y permisos</a>
         <a href="{% url 'admin:auth_group_changelist' %}">Roles</a>
       {% endif %}
     </nav>
+    {% else %}<header class="barra"><a class="marca" href="/"><img src="{% static 'panel/logo.svg' %}" class="brand-logo" alt="Kairos Remote"></a><span class="espacio"></span><a href="/ingresar/">Ingresar</a></header><div>{% endif %}
     <main class="contenido">
       {% if messages %}<ul class="mensajes">{% for m in messages %}<li class="{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
       {% block contenido %}{% endblock %}

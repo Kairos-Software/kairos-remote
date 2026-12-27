@@ -13,8 +13,10 @@
     <p class="tenue">Los informa la aplicación en cada señal. No se editan a mano.</p>
     <dl class="datos">
       <dt>Nombre del equipo</dt><dd>{{ equipo.nombre_equipo|default:"—" }}</dd>
-      <dt>Sistema</dt><dd>{{ equipo.get_sistema_display|default:"—" }} {{ equipo.version_sistema }}</dd>
+      <dt>Sistema</dt><dd>{{ equipo.version_sistema|default:equipo.get_sistema_display|default:"—" }}</dd>
       <dt>Arquitectura</dt><dd>{{ equipo.get_arquitectura_display|default:"—" }}</dd>
+      <dt>Procesador</dt><dd>{{ equipo.procesador|default:"Sin informar" }}</dd>
+      <dt>RAM utilizable</dt><dd>{{ equipo.memoria|default:"Sin informar" }}</dd>
       <dt>Versión de Kairos</dt><dd>{{ equipo.version_kairos|default:"—" }}</dd>
       <dt>Última señal</dt><dd>{{ equipo.ultima_senal|date:"d/m/Y H:i:s"|default:"—" }}</dd>
       <dt>Última IP</dt><dd>{{ equipo.ultima_ip|default:"—" }}</dd>

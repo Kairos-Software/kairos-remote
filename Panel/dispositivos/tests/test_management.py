@@ -1,0 +1,53 @@
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from django.contrib.auth.models import User
+from django.test import TestCase, override_settings
+from .test_api import Base
+from dispositivos.models import ServerConfig, Cliente, Equipo
+import secrets
+
+
+class InventoryTests(Base):
+    def test_technical_fields(self):
+        key = secrets.token_hex(32)
+        self.assertEqual(self.enroll(key, {'procesador': 'CPU', 'memoria': '8192 MiB'}).status_code, 201)
+        self.assertEqual(Equipo.objects.get().procesador, 'CPU')
+        self.assertEqual(self.heartbeat(key, {'memoria': 'x'*33}).status_code, 400)
+        self.assertEqual(self.heartbeat(key, {'procesador': 1}).status_code, 400)
+        ServerConfig.objects.create(pk=1, interval_seconds=20)
+        self.assertEqual(self.heartbeat(key).json()['intervalo'], 20)
+        self.assertEqual(Equipo.objects.get().memoria, '8192 MiB')
+
+
+class ManagementTests(TestCase):
+    def test_permissions(self):
+        self.client.force_login(User.objects.create_user('test'))
+        for page in ('configuracion', 'versiones', 'clientes'):
+            self.assertEqual(self.client.get('/'+page+'/').status_code, 403)
+
+    def test_admin(self):
+        self.client.force_login(User.objects.create_superuser('manager'))
+        for page in ('configuracion', 'versiones', 'clientes', 'descargas'):
+            self.assertEqual(self.client.get('/'+page+'/').status_code, 200)
+        self.client.post('/clientes/', {'nombre':'Cliente de prueba'})
+        self.assertEqual(Cliente.objects.count(), 1)
+        self.client.post('/configuracion/', {'interval_seconds': 20})
+        self.assertEqual(ServerConfig.interval(), 20)
+        self.client.post('/configuracion/', {'interval_seconds': 1})
+        self.assertEqual(ServerConfig.interval(), 20)
+
+    def test_download(self):
+        self.assertEqual(self.client.get('/descargas/').status_code, 200)
+        url = '/descargas/x86/'
+        self.assertEqual(self.client.get(url).status_code, 403)
+        ServerConfig.objects.create(pk=1,downloads_enabled=True)
+        with TemporaryDirectory() as d, override_settings(CASA_LOCAL=Path(d),PRODUCCION=False):
+            path = Path(d)/'paquetes'/'KairosRemote-prueba-x86.zip'
+            path.parent.mkdir()
+            path.write_bytes(b'example')
+            path.with_suffix('.sha256').write_text(sha256(b'example').hexdigest())
+            self.assertEqual(self.client.get(url).content,b'example')
+            path.write_bytes(b'wrong')
+            self.assertEqual(self.client.get(url).status_code,404)
+            self.assertEqual(self.client.get('/descargas/unknown/').status_code,404)

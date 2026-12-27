@@ -1,0 +1,99 @@
+"""Administración del panel. Los ajustes personales nunca pasan por estas vistas."""
+from hashlib import sha256
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required, permission_required
+from django.core.exceptions import PermissionDenied
+from django.db.models import Count
+from django.forms import modelform_factory
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_safe
+from .models import Cliente, Equipo, ServerConfig
+
+ClientForm = modelform_factory(Cliente, fields=['nombre', 'notas'])
+ConfigForm = modelform_factory(ServerConfig, fields=['interval_seconds', 'support', 'downloads_enabled'])
+PLATFORMS = {'x86': 'Windows · 32 bits', 'x64': 'Windows · 64 bits'}
+
+
+@login_required
+@permission_required('dispositivos.view_cliente', raise_exception=True)
+def clients(request, pk=None):
+    instance = get_object_or_404(Cliente, pk=pk) if pk else None
+    can_edit = request.user.has_perm('dispositivos.change_cliente' if pk else 'dispositivos.add_cliente')
+    if not can_edit and (pk or request.method == 'POST'):
+        raise PermissionDenied
+    form = ClientForm(request.POST if request.method == 'POST' else None, instance=instance)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        messages.success(request, 'Cliente guardado.')
+        return redirect('clients')
+    return render(request, 'dispositivos/clients.html', dict(seccion='clientes', form=form,
+        clients=Cliente.objects.annotate(total=Count('equipos')), editing=pk, can_edit=can_edit))
+
+
+@login_required
+@permission_required('dispositivos.change_serverconfig', raise_exception=True)
+def server_config(request):
+    obj = ServerConfig.objects.filter(pk=1).first() or ServerConfig(pk=1)
+    form = ConfigForm(request.POST if request.method == 'POST' else None, instance=obj)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        messages.success(request, 'Configuración guardada. Los equipos reciben el intervalo en la próxima señal.')
+        return redirect('server_config')
+    return render(request, 'dispositivos/config.html', dict(seccion='configuracion', form=form,
+        host=request.build_absolute_uri('/api/v1/'), timeout=settings.KAIROS['ONLINE_SEGUNDOS']))
+
+
+def package(arch):
+    if settings.PRODUCCION or arch not in PLATFORMS:
+        raise Http404
+    name = f'KairosRemote-prueba-{arch}.zip'
+    path = settings.CASA_LOCAL / 'paquetes' / name
+    try:
+        data = path.read_bytes()
+        digest = sha256(data).hexdigest()
+        if digest != path.with_suffix('.sha256').read_text().strip():
+            raise Http404
+    except OSError:
+        raise Http404
+    return name, data, digest
+
+
+def catalog():
+    rows = []
+    for arch, title in PLATFORMS.items():
+        try:
+            _, data, digest = package(arch)
+            rows.append(dict(arch=arch, title=title, size=len(data), digest=digest))
+        except Http404:
+            rows.append(dict(arch=arch, title=title))
+    return rows
+
+
+@require_safe
+def downloads(request):
+    conf = ServerConfig.objects.filter(pk=1).first() or ServerConfig()
+    enabled = conf.downloads_enabled or request.user.has_perm('dispositivos.view_equipo')
+    return render(request, 'dispositivos/downloads.html', dict(seccion='descargas', packages=catalog(),
+                  enabled=enabled, support=conf.support))
+
+
+@require_safe
+def download(request, arch):
+    if not (request.user.has_perm('dispositivos.view_equipo') or
+            ServerConfig.objects.filter(pk=1, downloads_enabled=True).exists()):
+        raise PermissionDenied
+    name, data, _ = package(arch)
+    response = HttpResponse(data, content_type='application/zip')
+    response['Content-Disposition'] = f'attachment; filename="{name}"'
+    response['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@login_required
+@permission_required('dispositivos.view_equipo', raise_exception=True)
+def versions(request):
+    versions = Equipo.objects.activos().values('version_kairos', 'arquitectura').annotate(
+        total=Count('pk')).order_by('version_kairos', 'arquitectura')
+    return render(request, 'dispositivos/versions.html', dict(seccion='versiones', versions=versions))

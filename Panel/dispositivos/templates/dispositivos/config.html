@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block titulo %}Configuración{% endblock %}
+{% block contenido %}
+<div class="etiqueta">Administración</div><h1>Configuración del servidor</h1>
+<p class="tenue">Los ajustes personales se cambian en la aplicación de cada dispositivo.</p>
+<div class="ficha"><form class="tarjeta pila" method="post">{% csrf_token %}
+<h2>Presencia y distribución</h2>{{ form.as_div }}
+<p class="tenue">El contacto se muestra en la página de descargas. Al habilitar las descargas públicas se permite bajar los paquetes disponibles sin iniciar sesión.</p>
+<button class="boton">Guardar configuración</button></form>
+<section class="tarjeta"><h2>Servicio de equipos</h2><p>API actual</p><code>{{ host }}</code>
+<p>Sin conexión después de {{ timeout }} segundos sin señal.</p>
+<a href="{% url 'downloads' %}">Ver descargas</a></section></div>
+{% endblock %}

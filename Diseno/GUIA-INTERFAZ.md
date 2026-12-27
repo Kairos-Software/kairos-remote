@@ -16,3 +16,7 @@ Siguiente prototipo sugerido: ficha de identidad y buscador en Ajustes. Validar 
 
 ## Prueba 023
 El cliente Windows muestra la marca, el indicador de presencia, el ID y las acciones de prueba. El logotipo e icono provienen de Diseno/Marca mediante Windows/marca.rc. El menú y los dos paneles de la propuesta 4 permanecen en la vista web de prueba (F2), sin sesión real. Al trasladar esos controles a Win32 comprobar que el ID coincide, que el estado refleja la señal real y que la acción de terminar es accesible en tamaños pequeños.
+
+## 024 · Sustituye el acceso de 023
+
+F2 abre Ajustes dentro de Windows. Conservar la navegación local y el acento configurable. El panel web administrativo tiene navegación independiente, inventario filtrable, fichas y descargas. Ver Windows/README.md.

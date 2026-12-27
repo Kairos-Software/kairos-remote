@@ -94,7 +94,7 @@ Presentacion presentar(const Vista& v) {
             break;
         case Estado::EnLinea:
             p.chip = verde;
-            p.detalle = prueba ? L"Registro local activo. Las sesiones de asistencia aún son simuladas."
+            p.detalle = prueba ? L"Registro local activo. La asistencia remota aún no está habilitada."
                                : L"Registrado en el panel de soporte. Compartí este ID con tu técnico.";
             break;
         case Estado::SinConexion:
@@ -171,6 +171,8 @@ void texto(Graphics& g, const std::wstring& t, const wchar_t* familia, INT estil
     g.DrawString(t.c_str(), -1, &f, caja, &fmt, &b);
 }
 
+#include "preferences.inc"
+
 void dibujar(HDC hdc, int ancho, int alto) {
     if (ancho <= 0 || alto <= 0) return;
     const Vista v = leer_vista();
@@ -187,7 +189,7 @@ void dibujar(HDC hdc, int ancho, int alto) {
     // Fondo con el brillo azul arriba a la derecha.
     SolidBrush fondo(rgb(kFondo));
     g.FillRectangle(&fondo, 0.0f, 0.0f, W, H);
-    {
+    if (!groups[1].fields[2].value) {
         GraphicsPath luz;
         luz.AddEllipse(W * 0.74f - W * 0.6f, -H * 0.6f, W * 1.2f, H * 1.2f);
         PathGradientBrush brillo(&luz);
@@ -206,6 +208,7 @@ void dibujar(HDC hdc, int ancho, int alto) {
     Pen linea(rgb(kLinea), 1.0f);
     g.DrawLine(&linea, 0.0f, barra - 0.5f, W, barra - 0.5f);
 
+    if (settingsOpen) { paintPreferences(g,W,H,barra,s); return; }
     if (logo && logo->GetLastStatus() == Ok) {
         const REAL wLogo = std::min(W * 0.4f, barra * 2.7f);
         const REAL hLogo = wLogo * 240.0f / 984.0f;
@@ -220,7 +223,7 @@ void dibujar(HDC hdc, int ancho, int alto) {
         RectF caja;
         g.MeasureString(L"KAIROS", -1, &f, PointF(0, 0), &fmt, &caja);
         const REAL y = (barra - caja.Height) / 2;
-        SolidBrush blanco(rgb(kTexto)), cian(rgb(kAcento));
+        SolidBrush blanco(rgb(kTexto)), cian(rgb(accent()));
         g.DrawString(L"KAIROS", -1, &f, PointF(margen, y), &fmt, &blanco);
         g.DrawString(L"REMOTE", -1, &f, PointF(margen + caja.Width + tamMarca * 0.28f, y), &fmt, &cian);
     }
@@ -259,8 +262,8 @@ void dibujar(HDC hdc, int ancho, int alto) {
     const REAL tamEtiqueta = std::max(11.0f, 15.0f * s);
     const REAL tamDetalle = std::max(12.0f, 16.0f * s);
     const REAL tamAyuda = std::max(10.0f, 12.5f * s);
-    const std::wstring codigo = formatear_codigo(v.codigo);
-    const REAL tamCodigo = ajustar(g, codigo, fuente, FontStyleBold, std::max(30.0f, 84.0f * s), interior);
+    const std::wstring codigo = v.codigo && groups[3].fields[0].value ? L"••• ••• •••" : formatear_codigo(v.codigo);
+    const REAL tamCodigo = ajustar(g, codigo, fuente, FontStyleBold, std::max(30.0f, (groups[1].fields[1].value == 1 ? 100.0f : groups[1].fields[1].value == 2 ? 64.0f : 84.0f) * s), interior);
     REAL altoDetalle = tamDetalle * 1.5f;
     {
         Font f(fuente, tamDetalle, FontStyleRegular, UnitPixel);
@@ -274,7 +277,7 @@ void dibujar(HDC hdc, int ancho, int alto) {
     const REAL altoAcento = std::max(2.0f, 3.0f * s), aire = std::max(10.0f, 18.0f * s);
     boton = RectF();
     demo = RectF();
-    const REAL altoAyuda = v.codigo != 0 ? tamAyuda * 3.2f + aire : 0.0f;
+    const REAL altoAyuda = tamAyuda * 3.2f + aire;
     const REAL th = std::min(libreAlto - 16.0f,
                              relleno + altoEtiqueta + altoCodigo + aire + altoAcento + aire + altoDetalle + altoAyuda +
                                  relleno);
@@ -297,7 +300,7 @@ void dibujar(HDC hdc, int ancho, int alto) {
         y += altoCodigo + aire;
 
         // Subrayado de acento bajo el número.
-        SolidBrush acento(rgb(kAcento));
+        SolidBrush acento(rgb(accent()));
         const REAL ancho_acento = std::min(interior * 0.3f, 160.0f * s);
         g.FillRectangle(&acento, tx + (tw - ancho_acento) / 2, y, ancho_acento, altoAcento);
         y += altoAcento + aire;
@@ -305,22 +308,22 @@ void dibujar(HDC hdc, int ancho, int alto) {
         texto(g, p.detalle, fuente, FontStyleRegular, tamDetalle, kTexto, RectF(ix, y, interior, altoDetalle),
               StringAlignmentCenter);
         y += altoDetalle;
-        if (v.codigo != 0) {
-            const REAL bw = std::min(prueba ? (interior - aire) / 2 : interior, tamAyuda * 16);
-            boton = RectF((W - (prueba ? 2 * bw + aire : bw)) / 2, y + aire, bw, altoAyuda - aire);
+        {
+            const REAL bw = std::min((interior - aire) / 2, tamAyuda * 16);
+            boton = RectF((W - (2 * bw + aire)) / 2, y + aire, bw, altoAyuda - aire);
             GraphicsPath forma;
             redondeado(forma, boton.X, boton.Y, boton.Width, boton.Height, tamAyuda * 0.75f);
-            LinearGradientBrush tinta(boton, rgb(copiado ? 0x69e7c3 : kAcento), rgb(0x48baff), 0.0f);
+            LinearGradientBrush tinta(boton, rgb(copiado ? 0x69e7c3 : accent()), rgb(0x48baff), 0.0f);
             g.FillPath(&tinta, &forma);
-            texto(g, copiado ? L"ID copiado" : L"Copiar ID   ·   Ctrl+C", fuente, FontStyleBold,
+            texto(g, !v.codigo || groups[3].fields[1].value ? L"Copia inactiva" : copiado ? L"ID copiado" : L"Copiar ID   ·   Ctrl+C", fuente, FontStyleBold,
                   tamAyuda, kFondo, boton, StringAlignmentCenter);
-            if (prueba) {
+            {
                 demo = RectF(boton.X + bw + aire, boton.Y, bw, boton.Height);
                 GraphicsPath marco;
                 redondeado(marco, demo.X, demo.Y, bw, demo.Height, tamAyuda * 0.75f);
-                Pen borde(rgb(kAcento), 1.0f);
+                Pen borde(rgb(accent()), 1.0f);
                 g.DrawPath(&borde, &marco);
-                texto(g, L"Probar menú  ·  F2", fuente, FontStyleBold, tamAyuda, kAcento, demo, StringAlignmentCenter);
+                texto(g, L"Ajustes  ·  F2", fuente, FontStyleBold, tamAyuda, accent(), demo, StringAlignmentCenter);
             }
         }
     }
@@ -352,7 +355,7 @@ void pintar(HWND hwnd, HDC destino) {
 
 void copiar_codigo(HWND hwnd) {
     const Vista v = leer_vista();
-    if (v.codigo == 0 || !OpenClipboard(hwnd)) return;
+    if (groups[3].fields[1].value || v.codigo == 0 || !OpenClipboard(hwnd)) return;
     EmptyClipboard();
     wchar_t t[16];
     swprintf(t, 16, L"%u", v.codigo);
@@ -376,11 +379,9 @@ void copiar_codigo(HWND hwnd) {
     CloseClipboard();
 }
 
-void abrir_demo(HWND hwnd) {
-    const Vista v = leer_vista();
-    if (!prueba || !v.codigo) return;
-    const std::wstring url = g_config.url_texto + L"/App/index.html#device=" + std::to_wstring(v.codigo);
-    ShellExecuteW(hwnd, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+void togglePreferences(HWND hwnd) {
+    settingsOpen = !settingsOpen;
+    InvalidateRect(hwnd, nullptr, FALSE);
 }
 
 LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -422,12 +423,43 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         case WM_LBUTTONUP:
-            if (demo.Contains(static_cast<REAL>(LOWORD(lp)), static_cast<REAL>(HIWORD(lp)))) abrir_demo(hwnd);
+            if (settingsOpen) {
+                const REAL x = static_cast<REAL>(LOWORD(lp)), y = static_cast<REAL>(HIWORD(lp));
+                if(backBox.Contains(x,y)) togglePreferences(hwnd);
+                else {
+                    for(int i=0;i<10;++i) if(groupBox[i].Contains(x,y)) {
+                        selected=i; focused=0;
+                        InvalidateRect(hwnd,nullptr,FALSE);
+                        return 0;
+                    }
+                    for(int i=0;i<4;++i) if(fieldBox[i].Contains(x,y)) {
+                        focused=i; changePreference(i);
+                    }
+                    InvalidateRect(hwnd,nullptr,FALSE);
+                }
+                return 0;
+            }
+            if (demo.Contains(static_cast<REAL>(LOWORD(lp)), static_cast<REAL>(HIWORD(lp)))) togglePreferences(hwnd);
             if (boton.Contains(static_cast<REAL>(LOWORD(lp)), static_cast<REAL>(HIWORD(lp)))) copiar_codigo(hwnd);
             return 0;
         case WM_KEYDOWN:
-            if (wp == VK_F2) abrir_demo(hwnd);
-            if (wp == 'C' && (GetKeyState(VK_CONTROL) & 0x8000) != 0) copiar_codigo(hwnd);
+            if (wp == VK_F2) togglePreferences(hwnd);
+            else if(settingsOpen) {
+                if(wp==VK_ESCAPE)togglePreferences(hwnd);
+                if(wp==VK_LEFT || wp==VK_RIGHT){
+                    selected=(selected+(wp==VK_LEFT?9:1))%10;
+                    focused=0;
+                }
+                if(wp==VK_DOWN || wp==VK_UP || wp==VK_TAB){
+                    for(int i=0;i<4;++i){
+                        focused=(focused+(wp==VK_UP?3:1))%4;
+                        if(groups[selected].fields[focused].key) break;
+                    }
+                }
+                if(wp==VK_RETURN || wp==VK_SPACE)changePreference(focused);
+                InvalidateRect(hwnd,nullptr,FALSE);
+            }
+            else if (wp == 'C' && (GetKeyState(VK_CONTROL) & 0x8000) != 0) copiar_codigo(hwnd);
             return 0;
         case WM_DESTROY:
             PostQuitMessage(0);
@@ -540,6 +572,8 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
         return 3;
     }
 
+    loadPreferences();
+    settingsOpen = groups[0].fields[0].value != 0;
     cargar_logo(instancia);
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof wc;

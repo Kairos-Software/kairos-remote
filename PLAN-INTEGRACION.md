@@ -25,7 +25,7 @@ Origen **Panel** o **Cliente** significa que se encontró implementación en Kai
 | 02 | Inventario de SO, nombre de equipo, CPU, memoria y versiones de producto y motor | Panel | La app de Windows informa nombre del equipo, versión de Windows, arquitectura del sistema y versión de la app (entrada 022). Faltan CPU y memoria | Ficha técnica. Actualizar datos técnicos sin pisar campos manuales. Minimizar información personal. |
 | 02 | Presencia, última actividad y versión de inventario | Panel | `POST /api/v1/heartbeat`; en línea si hubo señal en los últimos 60 s (entrada 021) | Pasar a desconectado tras vencer el plazo. No confundir presencia con sesión activa. |
 | 02 | Búsqueda y filtros por cliente, estado, sin asignar y contadores | Panel | Hecho en Equipos, con pruebas (entrada 021) | Panel. Comprobar filtros combinados y listas vacías. |
-| 03 | Recibir, copiar ID, dar asistencia, validar destino y avisar errores | Cliente | App Win32: muestra el ID real del panel y el estado de conexión, y copia el ID por botón o Ctrl+C. F2 en prueba local abre la demo con el mismo ID (023). Dar asistencia: simulado | Mantener las tarjetas y errores claros para código propio, inválido o desconectado. |
+| 03 | Recibir, copiar ID, dar asistencia, validar destino y avisar errores | Cliente | App Win32: muestra el ID real del panel y el estado de conexión, y copia el ID por botón o Ctrl+C. F2 abre Ajustes nativos (024). Dar asistencia: simulado | Mantener las tarjetas y errores claros para código propio, inválido o desconectado. |
 | 03 | Agenda, grupos, favoritos, recientes, invitaciones, lista o tarjetas | Motor + Capturas | Favoritos y recientes locales, invitación simulada | Guardar por identidad interna. Separar los ejemplos de datos reales. |
 | 03 | Ficha de identidad, buscador de ajustes, ayuda y accesos rápidos | Capturas | Ayuda y diez categorías | Buscar por función y llegar al ajuste en un paso. |
 | 03 | Idioma, apariencia, inicio, bandeja, avisos y versión | Cliente + Capturas | Apariencia local, integración simulada | Verificar idioma completo, cierre y reapertura antes de ofrecer inicio automático. |
@@ -80,3 +80,9 @@ Rutas relativas a KAIROS SOPORTE/kairos-soporte-remoto. Revisión estática, sin
 
 Consultar también Diseno/GUIA-INTERFAZ.md, Registro/README.md y VPS-Y-COMPATIBILIDAD.md en la raíz nueva. Al cerrar cada parte, registrar pruebas y pendientes en CONTINUIDAD.md y actualizar la columna Actual.
 
+## Avance 024 · Administración
+
+- Clientes permite altas y edición. Equipos recibe altas automáticas y muestra CPU, RAM, estado y última señal en la ficha.
+- Configuración controla contacto, intervalo de señal y descargas públicas (inicialmente desactivadas). Revisar el permiso change_serverconfig en grupos preexistentes. Usuarios y grupos se gestionan en /admin/.
+- Versiones resume las instalaciones. Para reconstruir los ZIP locales tras compilar ambas arquitecturas, ejecutar python Panel/empaquetar_prueba.py desde la raíz. Extraer y usar Iniciar.cmd en la misma PC. Los ZIP apuntan a localhost y son exclusivos del laboratorio.
+- Ver [la prueba en Windows](Windows/README.md).

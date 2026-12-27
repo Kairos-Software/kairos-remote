@@ -76,12 +76,12 @@ const char* nombre_resultado(const Intercambio& r) {
     return "?";
 }
 
-Intercambio llamar(kr_panel_op op, const Identidad& id, const kr_inventory& inv) {
+Intercambio llamar(kr_panel_op op, const Identidad& id, const kr_inventory& inv, const Inventario& info) {
     char peticion[KR_PANEL_MAX_REQUEST];
     size_t n = 0;
     Intercambio r;
     const char* clave = g->config.clave_alta.empty() ? nullptr : g->config.clave_alta.c_str();
-    r.detalle = kr_panel_build_request(op, g->config.url.host_header.c_str(), id.token, clave, &inv, peticion,
+    r.detalle = kr_panel_build_inventory_request(op, g->config.url.host_header.c_str(), id.token, clave, &inv, info.cpu.c_str(), info.ram.c_str(), peticion,
                                        sizeof peticion, &n);
     if (r.detalle != KR_OK) {
         r.resultado = Resultado::Formato;
@@ -125,7 +125,7 @@ unsigned __stdcall hilo_principal(void*) {
     char texto[256];
     while (WaitForSingleObject(g->parar, 0) == WAIT_TIMEOUT) {
         const kr_panel_op op = registrado ? KR_PANEL_HEARTBEAT : KR_PANEL_ENROLL;
-        const Intercambio r = llamar(op, id, inv);
+        const Intercambio r = llamar(op, id, inv, inventario);
         DWORD siguiente = espera_red;
 
         if (r.resultado == Resultado::Ok && (r.reply.http_status == 200 || r.reply.http_status == 201)) {

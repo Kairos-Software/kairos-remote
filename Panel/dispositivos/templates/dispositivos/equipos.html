@@ -2,7 +2,7 @@
 {% block titulo %}Equipos{% endblock %}
 {% block contenido %}
 <div class="etiqueta">Centro de soporte</div>
-<h1>Equipos</h1>
+<div class="toolbar"><h1>Equipos</h1><a class="boton secundario" href="{% url 'downloads' %}">Registrar equipo</a></div>
 <p class="tenue">Cada instalación de Kairos Remote aparece sola al abrir la aplicación por primera vez.</p>
 
 <section class="contadores">
@@ -26,7 +26,7 @@
     {% for e in pagina %}
       <tr>
         <td><div class="equipo-nombre">{{ e.alias|default:e.nombre_equipo|default:"Sin nombre" }}</div>
-            <div class="tenue">{{ e.get_sistema_display|default:"—" }}{% if e.version_sistema %} · {{ e.version_sistema }}{% endif %}{% if e.arquitectura %} · {{ e.arquitectura }}{% endif %}</div></td>
+            <div class="tenue">{{ e.version_sistema|default:e.get_sistema_display|default:"—" }}{% if e.arquitectura %} · {{ e.arquitectura }}{% endif %}</div></td>
         <td>{{ e.cliente|default:"Sin asignar" }}</td>
         <td><span class="codigo">{{ e.codigo_formateado }}</span></td>
         <td>{% if e.en_linea %}<span class="estado en-linea">En línea</span>{% else %}<span class="estado">Sin conexión</span>{% endif %}</td>

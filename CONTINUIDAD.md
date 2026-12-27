@@ -4,27 +4,12 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 023 · ChatGPT · 2026-12-26
+**Actualizado:** entrada 024 · ChatGPT · 2026-12-26
 
-**Funciona y está probado** (`Herramientas\probar-todo.ps1`, TODO OK en 22 verificaciones):
-- **App de Windows** (`Windows/`, Win32 C++ con GDI+), en los 4 presets:
-  - Se registra sola en el panel: crea un token, lo guarda con DPAPI y conserva el ID entre arranques.
-  - Envía la señal cada 30 s. Sin red muestra «Sin conexión», conserva el ID, reintenta y se recupera sola.
-  - Probar Kairos Windows.cmd inicia el panel de desarrollo en 127.0.0.1:8771 y la app nativa vista-x86. En la ventana maximizada están el logo, el ID real del panel local, Copiar ID y Probar menú (F2). Este último abre la propuesta 4 en el navegador con el mismo ID. Mantener abierta la ventana nativa.
-  - El menú y las sesiones simuladas siguen siendo HTML. No hay control de otro equipo. Ver Windows/README.md. Los lanzadores anteriores son demos independientes.
-  - Probada de punta a punta en Windows 10 contra el panel local, por HTTP y por TLS 1.3 (proxy de pruebas), con los binarios vista-x86 y win7-x64.
-- **Motor C++** (`Motor/`): encuadre, captura GDI, VP8, mensajes, TLS 1.3 con clave fijada o con autoridades propias (panel), y armado y validación de las peticiones al panel (`kr_panel_*`).
-- **Panel web y API** (`Panel/`, Django 5.2 LTS + PostgreSQL), 35 pruebas: alta idempotente, señal, Equipos, ficha y roles.
-- **Registro local SQLite** y **registro central de laboratorio en Node**. Este último queda como referencia.
-
-**No existe todavía:**
-- Servicio de Windows e instalador. Hoy la identidad es por usuario de Windows (DPAPI de usuario).
-- Sockets de sesión y relay.
-- Aplicación Android.
-- En el panel: versiones, descargas, configuración, historial de sesiones y auditoría.
-- Despliegue en la VPS.
-
-**Sin probar:** ejecución en Vista y 7 reales, Android real, y el panel de producción. Requiere TLS 1.3 y un certificado de Let's Encrypt (ver VPS-Y-COMPATIBILIDAD.md).
+Etapa de registro, administración local e interfaz nativa. Las 22 verificaciones pasaron, incluidas 39 pruebas Django. Consultar Windows/README.md para ejecutar los dos accesos independientes y Panel/README.md para las descargas.
+- El cliente conserva su ID por perfil con DPAPI. Informa CPU y RAM, envía señales cada 30 s por defecto y abre Ajustes nativos con F2.
+- Django y PostgreSQL gestionan equipos, clientes, roles, configuración, versiones observadas y ZIP locales. SQLite y Node siguen separados.
+- Motor propio con captura GDI, VP8, mensajes y TLS. Faltan instalador, servicio, publicación firmada, sesiones, relay, auditoría, Android y despliegue. Vista y 7 pendientes en hardware o VM.
 
 **Decisiones vigentes:**
 - Interfaz Win32 C++ (GDI+).
@@ -33,7 +18,7 @@
 - La app no usa WinHTTP: usa Winsock más el TLS 1.3 del motor, con raíces ISRG incluidas (entrada 022).
 - Detalle en DECISION-TECNOLOGIA.md, Panel/README.md y Windows/README.md.
 
-**Próximo paso** · Recoger la evaluación del propietario sobre la prueba 023. Para completar el diseño 4 en Win32, trasladar primero la navegación y las dos tarjetas conservando la presencia real. Cerrar la ventana de prueba antes de recompilar vista-x86 para no bloquear el ejecutable.
+**Próximo paso** · Recoger la evaluación del propietario sobre la prueba 024. Para completar el diseño 4 en Win32, trasladar primero la navegación y las dos tarjetas conservando la presencia real. Cerrar la ventana de prueba antes de recompilar vista-x86 para no bloquear el ejecutable.
 
 **Otros hitos pendientes** (elegir con el propietario):
 1. Primera sesión «solo ver» Windows → Windows: un relay de pruebas (TCP + TLS con clave fijada) y la máquina de estados HELLO → SESSION_REQUEST → ACCEPT → VIDEO → CLOSE, con un indicador visible en el equipo asistido.
@@ -328,3 +313,42 @@ TODO OK
 Primera alta 201, reapertura 200, una fila en PostgreSQL y heartbeat 200 cada 30 s. Capturas Win32 de 1366×715, 984×581 y 364×581 sin solapamientos. Con la prueba abierta, python -B Panel/verificar_prueba.py dio 3 OK. Edge aislado comprobó la demo por URL con ID del registro, sus diez categorías, solicitud simulada, recientes y favoritos. Diseño web probado en siete tamaños de escritorio y ancho 320 con desplazamiento vertical.
 Límites: el menú sigue siendo demo web. No verificados directamente F2 ni la escritura al portapapeles. Se observó demora por permisos de renombrado de pg_wal durante limpieza de la base temporal, terminó correctamente. Revisar si persiste sin manipular archivos internos. Vista y 7 reales y sesiones pendientes. VPS intacta. Cerrar la ventana antes de recompilar.
 Próximo paso: evaluar la prueba con el usuario y trasladar navegación y tarjetas a Win32.
+
+## 024 · ChatGPT · Ajustes nativos e inventario administrativo
+Pedido del usuario: separar aplicación y panel, administrar equipos y clientes, descargar y consultar el acceso local.
+
+Decisiones del propietario: conservar la configuración en el dispositivo y registrar automáticamente su ficha técnica.
+
+Cambios y archivos: Windows/src/preferences.inc, inventario y lanzadores separados. Motor incorpora datos opcionales. Panel/dispositivos añade migración 0003, vistas, permisos y pruebas. Panel/empaquetar_prueba.py genera los ZIP. Ver ambos README. Mantener las credenciales fuera de Git.
+
+Pruebas ejecutadas y resultado real: alta, señal, CPU y RAM reales, persistencia del acento tras reinicio en perfil temporal, ingreso y seis vistas en Edge a 1366 y 390 px sin desborde horizontal. Dos ZIP comprobados. Herramientas/probar-todo.ps1
+
+```
+OK     Registro SQLite (python -B Registro/test_registry.py)
+OK     Registro central (npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+
+Límites, riesgos o pendientes: puede aparecer un segundo registro del perfil temporal. No borrar reservas. Los ZIP requieren servidor en la misma PC. Las preferencias de funciones futuras solo persisten. Sin cambios en VPS.
+
+Próximo paso: completar las dos tarjetas de la propuesta 4 en Win32 sin perder Ajustes ni el registro. Actualizar esta guía al terminar cada intervención.

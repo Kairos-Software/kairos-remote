@@ -21,7 +21,12 @@ Django 5.2 LTS + PostgreSQL. En producción vivirá en **https://kairosremote.gr
   - Usuarios y permisos.
   - Roles iniciales: **Técnico** (ver), **Supervisor** (ver, editar equipos y clientes) y **Administrador** (todo, incluidas las bajas). Los permisos se verifican en el servidor en cada vista.
 
-**Pendiente:** versiones de la app, descargas, configuración, historial de sesiones, auditoría y despliegue en la VPS.
+- Clientes permite altas y edición. Equipos recibe altas automáticas y muestra CPU, RAM, estado y última señal en la ficha.
+- Configuración controla contacto, intervalo de señal y descargas públicas (inicialmente desactivadas). Revisar el permiso change_serverconfig en grupos preexistentes. Usuarios y grupos se gestionan en /admin/.
+- Versiones resume las instalaciones. Para reconstruir los ZIP locales tras compilar ambas arquitecturas, ejecutar python Panel/empaquetar_prueba.py desde la raíz. Extraer y usar Iniciar.cmd en la misma PC. Los ZIP apuntan a localhost y son exclusivos del laboratorio.
+- Ver [la prueba en Windows](../Windows/README.md).
+
+**Pendiente:** publicación firmada, instalador, historial de sesiones, auditoría y despliegue en la VPS.
 
 ## Ejecutar en desarrollo
 

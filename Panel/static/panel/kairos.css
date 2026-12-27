@@ -87,3 +87,17 @@ tr:hover td { background: #0e2036; }
   .menu h2 { display: none; }
   .ficha { grid-template-columns: 1fr; }
 }
+.toolbar {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 0}
+.toolbar+.toolbar {border-top:1px solid var(--borde)}
+.packages {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:18px;margin:28px 0}
+.tarjeta,code,.toolbar div {min-width:0;overflow-wrap:anywhere}
+textarea {width:100%;background:var(--fondo);border:1px solid var(--campo);color:var(--texto);border-radius:10px;padding:12px;font:inherit;max-height:150px}
+summary {cursor:pointer;color:var(--acento)}
+.tarjeta h2{margin-top:0}
+@media(max-width:620px){.datos{grid-template-columns:1fr}.barra .tenue{display:none}.barra{flex-wrap:wrap;gap:6px;padding:10px}.barra .boton{padding:0 9px}}
+.brand-logo {display:block;width:170px;max-width:42vw}
+.ingreso .brand-logo {width:205px;max-width:100%;margin-bottom:24px}
+.menu a.activo {box-shadow:inset 3px 0 var(--acento)}
+.contador.destacado {background:linear-gradient(120deg,#0e343b,#112338)}
+.contenido {margin-inline:auto}
+@media(max-height:800px) and (min-width:901px){.contenido{padding-top:18px}.contador,.filtros{padding:15px}.toolbar{padding-block:4px}.contadores{margin:14px 0}}

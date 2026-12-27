@@ -67,3 +67,7 @@ La aplicación y el panel muestran la misma información sobre equipos, favorito
 ## 8. Trabajo entre Claude y ChatGPT
 
 El proyecto se desarrolla alternando Claude y ChatGPT/Codex. Cualquiera de las dos debe poder retomar donde quedó la otra. Las reglas están en [AGENTS.md](AGENTS.md) y las herramientas en [HERRAMIENTAS.md](HERRAMIENTAS.md).
+
+## Decisión 024 · Separación de funciones
+
+Mantener los ajustes locales en la aplicación instalada. Al ejecutarse, registrar automáticamente el equipo y su ficha técnica en el panel independiente. Administrar allí clientes, asignaciones, configuración del servidor y descargas.

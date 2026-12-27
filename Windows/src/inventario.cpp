@@ -66,5 +66,17 @@ Inventario leer_inventario() {
         case 12: inv.arquitectura = "arm64"; break;  // PROCESSOR_ARCHITECTURE_ARM64 (no está en el SDK 7.1A)
         default: break;
     }
+    MEMORYSTATUSEX memory = {};
+    memory.dwLength = sizeof memory;
+    if (GlobalMemoryStatusEx(&memory)) inv.ram = std::to_string(memory.ullTotalPhys / 1048576ULL) + " MiB";
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",0,KEY_READ,&key)==ERROR_SUCCESS) {
+        wchar_t model[160] = {};
+        DWORD bytes=sizeof model-sizeof(wchar_t), type=0;
+        if(RegQueryValueExW(key,L"ProcessorNameString",nullptr,&type,reinterpret_cast<BYTE*>(model),&bytes)==ERROR_SUCCESS && type==REG_SZ)
+            inv.cpu=utf8(model);
+        RegCloseKey(key);
+    }
+    inv.cpu += " (" + std::to_string(si.dwNumberOfProcessors) + " CPU)";
     return inv;
 }

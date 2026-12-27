@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block titulo %}Clientes{% endblock %}
+{% block contenido %}
+<div class="etiqueta">Organización</div><h1>Clientes</h1>
+<p class="tenue">Asigná cada equipo desde su ficha. Los equipos nuevos llegan sin cliente.</p>
+<div class="ficha"><section class="tarjeta"><h2>Directorio</h2>
+{% for c in clients %}<div class="toolbar"><div><strong>{{ c.nombre }}</strong><br><small class="tenue">{{ c.notas|truncatechars:100 }}</small></div>
+{% if perms.dispositivos.view_equipo %}<a href="{% url 'equipos' %}?cliente={{ c.pk }}">{{ c.total }} equipo{{ c.total|pluralize }}</a>{% endif %}
+{% if perms.dispositivos.change_cliente %}<a href="{% url 'client_edit' c.pk %}">Editar</a>{% endif %}</div>{% empty %}Todavía no hay clientes.{% endfor %}
+</section>{% if can_edit %}<form class="tarjeta pila" method="post">{% csrf_token %}
+<h2>{% if editing %}Editar cliente{% else %}Nuevo cliente{% endif %}</h2>{{ form.as_div }}
+<button class="boton">Guardar cliente</button>{% if editing %} <a href="{% url 'clients' %}">Cancelar</a>{% endif %}</form>{% endif %}</div>
+{% endblock %}

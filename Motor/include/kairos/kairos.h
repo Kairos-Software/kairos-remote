@@ -250,6 +250,10 @@ KR_API kr_status kr_panel_build_request(kr_panel_op op, const char* host,
                                         const uint8_t device_token[KR_DEVICE_TOKEN_SIZE],
                                         const char* enroll_key, const kr_inventory* inventory, char* out,
                                         size_t out_size, size_t* written);
+KR_API kr_status kr_panel_build_inventory_request(kr_panel_op op, const char* host,
+                                        const uint8_t device_token[KR_DEVICE_TOKEN_SIZE],
+                                        const char* enroll_key, const kr_inventory* inventory, const char* cpu, const char* ram, char* out,
+                                        size_t out_size, size_t* written);
 
 typedef struct kr_panel_reply {
     int http_status;     /* 200, 201, 403, ... */

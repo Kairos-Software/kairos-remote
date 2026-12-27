@@ -36,3 +36,7 @@ El alta y la señal de presencia no usan estas tramas: van por HTTPS al panel, c
 - **Petición:** HTTP/1.0 con `Connection: close`, `Authorization: Bearer` y cuerpo JSON. Nunca se usa transferencia fragmentada.
 - **Respuesta:** hasta 64 KiB. Se rechazan `Transfer-Encoding` y un `Content-Length` repetido o inválido. Si es 2xx, exige un JSON con `codigo` entre 100000000 y 999999999. El intervalo se acota a [10, 3600] s.
 - **Transporte:** solo TLS 1.3, con la cadena validada contra las raíces que trae la app. Si falla, no se envía nada.
+
+## Inventario 024
+
+El generador kr_panel_build_inventory_request añade los textos opcionales procesador (128) y memoria (32, RAM en MiB). Se mantiene el generador anterior. El inventario no determina el ID.

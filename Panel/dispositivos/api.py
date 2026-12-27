@@ -25,12 +25,12 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from . import servicios
-from .models import Equipo
+from .models import Equipo, ServerConfig
 
 MAX_CUERPO = 16 * 1024
 TOKEN = re.compile(r'^Bearer ([0-9a-f]{64})$')
 CONTROL = re.compile(r'[\x00-\x1f\x7f]')
-LIMITES_TEXTO = {'nombre_equipo': 128, 'version_sistema': 128, 'version_kairos': 32}
+LIMITES_TEXTO = {'nombre_equipo': 128, 'version_sistema': 128, 'version_kairos': 32, 'procesador': 128, 'memoria': 32}
 SISTEMAS = {c for c, _ in Equipo.SISTEMAS}
 ARQUITECTURAS = {c for c, _ in Equipo.ARQUITECTURAS}
 
@@ -109,7 +109,7 @@ def enroll(request):
     except (servicios.SinCodigoDisponible, DatabaseError):
         return _error(503, 'servicio_no_disponible')
     return _respuesta(201 if nuevo else 200, codigo=equipo.codigo, nuevo=nuevo,
-                      intervalo=settings.KAIROS['INTERVALO_SENAL'])
+                      intervalo=ServerConfig.interval())
 
 
 @csrf_exempt
@@ -133,7 +133,7 @@ def heartbeat(request):
         return _error(403, 'equipo_dado_de_baja')
     except DatabaseError:
         return _error(503, 'servicio_no_disponible')
-    return _respuesta(200, codigo=equipo.codigo, intervalo=settings.KAIROS['INTERVALO_SENAL'])
+    return _respuesta(200, codigo=equipo.codigo, intervalo=ServerConfig.interval())
 
 
 @require_GET
