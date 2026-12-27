@@ -4,7 +4,9 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 028 · Claude · 2026-12-27
+**Actualizado:** entrada 029 · Claude · 2026-12-27
+
+**En curso (pedido del propietario): publicar el panel.** Paso 1, preparar el proyecto: hecho (entrada 029). Paso 2, repositorio nuevo en GitHub: pendiente. Paso 3, clonar en la VPS y crear systemd y Nginx: pendiente; `despliegue/README.md` todavía copia con `tar` y hay que pasarlo a `git clone`.
 
 **Estructura (entrada 028, igual que kairos-tv):** el mapa está en [README.md](../README.md) y cada carpeta tiene su `README.md`. Django está en la raíz (`manage.py`, `proyecto/`, `dispositivos/`, `api/`, `usuarios/`, `templates/`, `static/`). El resto vive en `motor/`, `app_windows/`, `app_movil/`, `scripts/`, `despliegue/`, `docs/`, `diseno_kairos_remote/` y `archivo/`. Las variables de entorno se documentan en `.env.example`.
 
@@ -31,7 +33,7 @@
 - Diseño «Nébula» común (entrada 027).
 - El panel no publica el administrador de Django (entrada 027).
 
-**Próximo paso** (elegir con el propietario):
+**Próximo paso:** paso 2 de la publicación. Después, elegir con el propietario:
 1. Llevar las tarjetas de vidrio a Ajustes de Windows y a Android.
 2. Primera sesión «solo ver» Windows → Windows (relay de pruebas y máquina de estados de sesión).
 3. Despliegue del panel en la VPS, solo con pedido explícito (ver despliegue/README.md).
@@ -578,3 +580,21 @@ Límites, riesgos o pendientes:
 - La guía de despliegue cambió y no se ejecutó en la VPS.
 - Quien tenga accesos directos a las rutas viejas (por ejemplo, `Panel\manage.py`) debe actualizarlos.
 Próximo paso: el indicado en Estado actual.
+
+## 029 · Claude · Panel preparado para producción
+Pedido del usuario: poner el proyecto en producción por pasos (preparar, repositorio nuevo, VPS). Esta entrada cubre solo el paso 1, desde una PC nueva que recibió la carpeta copiada.
+Decisiones del propietario: publicar el panel en tres pasos.
+Cambios y archivos:
+- `proyecto/settings.py`: un `KAIROS_ENTORNO` desconocido impide arrancar (antes, `production` arrancaba en desarrollo con DEBUG); en producción los errores 500 van a la salida del proceso (journalctl) y el puerto predeterminado de la base es 5432; se toleran espacios en las listas de hosts y proxies.
+- `requirements.txt`: gunicorn 26.2.0, solo fuera de Windows.
+- `scripts/crear_base_local.py` (nuevo): usuario y base de desarrollo en el PostgreSQL del sistema.
+- `.gitignore` (`entorno/`, `venv/`), `.env.example`, `proyecto/tests.py` (2 pruebas nuevas), README.md, scripts/README.md, docs/HERRAMIENTAS.md y docs/PANEL.md (rutas viejas).
+Pruebas ejecutadas y resultado real:
+- Panel contra un PostgreSQL 17 temporal: antes 55 pruebas correctas; después 57 (proyecto 4, dispositivos 23, api 18, usuarios 12). Migraciones al día. Registro SQLite de laboratorio: 4 correctas (antes de los cambios).
+- Ensayo en modo producción en Windows con el cliente de pruebas de Django: redirección a HTTPS, host ajeno 400, `/admin/` 404, alta 201 con la IP de X-Real-IP, 8 pantallas en 200, error 500 sin detalle al usuario y registrado en la salida. `check --deploy`: solo W005 y W021 (HSTS en subdominios y precarga), que no se activan para no afectar otros sitios del dominio.
+- `runserver` en 127.0.0.1:8770: ingreso y estáticos en 200.
+- `probar-todo.ps1` NO se ejecutó: esta PC no tiene Visual Studio Build Tools ni `panel-venv`. El motor y la app de Windows no se compilaron y no se modificaron.
+Límites, riesgos o pendientes:
+- Gunicorn, Nginx y systemd sin probar: solo se comprobó que las dependencias tienen paquetes para Linux con Python 3.12.
+- Los `.exe`, `.dll` y el APK no están en git ni en esta PC. Sin el APK, Descargas aparece vacía en producción.
+Próximo paso: crear el repositorio nuevo en GitHub y subir `main`.

@@ -55,11 +55,26 @@ Solo las usa el panel web. La app de Windows no usa variables de entorno.
 | `.env.produccion` | Datos del servidor | No, nunca |
 | `.env.example` | Plantilla con todas las variables explicadas, sin secretos | **Sí** |
 
-- **En desarrollo no hace falta crear ninguno.** Las claves se generan solas en `%LOCALAPPDATA%\KairosRemote\panel\`, fuera del proyecto.
-- **En producción son obligatorias** `KAIROS_SECRET_KEY` y `KAIROS_DB_CLAVE`.
+- **En desarrollo, con el PostgreSQL embebido, no hace falta crear ninguno.** Las claves se generan solas en `%LOCALAPPDATA%\KairosRemote\panel\`, fuera del proyecto.
+- **En producción son obligatorias** `KAIROS_SECRET_KEY` y `KAIROS_DB_CLAVE`. Un `KAIROS_ENTORNO` mal escrito impide arrancar.
 - Las variables definidas en el sistema tienen prioridad sobre los archivos `.env`.
 
-## Puesta en marcha (PC nueva)
+## Solo el panel web (lo mínimo)
+
+Para trabajar en el panel alcanzan Python 3.13 y PostgreSQL 17 o posterior instalado como servicio. No hacen falta Visual Studio, Node ni Android.
+
+```powershell
+python -m venv entorno
+.\entorno\Scripts\python.exe -m pip install -r requirements.txt
+# Crear .env (KAIROS_ENTORNO=desarrollo) y .env.desarrollo a partir de .env.example, con
+# KAIROS_DB_PUERTO=5432 y una KAIROS_DB_CLAVE inventada. Después:
+.\entorno\Scripts\python.exe scripts\crear_base_local.py   # pide la contraseña de "postgres"
+.\entorno\Scripts\python.exe manage.py migrate
+.\entorno\Scripts\python.exe manage.py createsuperuser
+.\entorno\Scripts\python.exe manage.py runserver 127.0.0.1:8770
+```
+
+## Puesta en marcha completa (panel, motor y apps)
 
 ```powershell
 # 1. Instalar herramientas: VS 2022 Build Tools, Python, Node, PostgreSQL de desarrollo, Android

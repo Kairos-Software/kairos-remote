@@ -32,6 +32,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\probar-todo.ps1
 | Python | 3.13 | `%LOCALAPPDATA%\Programs\Python\Python313` | Entornos aislados de abajo | PSF |
 | Entorno generador nanopb | protobuf 7.37.0, grpcio-tools 1.86.0 (`scripts/requirements-generador.txt`) | `%LOCALAPPDATA%\KairosRemote\herramientas\nanopb-venv` | Generar `kairos.pb.c/h` al compilar | BSD-3 / Apache-2.0 |
 | Entorno del panel | `requirements.txt`: Django 5.2.20 LTS, psycopg 3.3.10 | `%LOCALAPPDATA%\KairosRemote\herramientas\panel-venv` | Panel web y API | BSD-3 / LGPL-3.0 |
+| Entorno del panel (alternativa mínima) | Igual, más gunicorn 26.2.0 solo en Linux | `entorno\` en la raíz, fuera de git | Panel con el PostgreSQL 17 del sistema (5432) | BSD-3 / LGPL-3.0 / MIT |
 | PostgreSQL de desarrollo | 17.12 (binarios embebidos `@embedded-postgres/windows-x64@17.12.0-beta.19`) | `%LOCALAPPDATA%\KairosRemote\lab` (binarios), `...\panel\pgdata` (datos del panel, puerto 55440) | Pruebas del panel y del laboratorio | PostgreSQL |
 | Node.js | 26.x | Sistema | Registro central de laboratorio (`archivo/registro_laboratorio/Central`) | MIT |
 | JDK | Microsoft OpenJDK 17 | `C:\Program Files\Microsoft\jdk-17*` | Gradle y SDK de Android | GPL-2.0 + Classpath |

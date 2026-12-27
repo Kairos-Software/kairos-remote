@@ -2,6 +2,10 @@
 # Tiene su propio repositorio git.
 /KAIROS SOPORTE/
 
+# Entorno virtual de Python
+entorno/
+venv/
+
 # Dependencias y builds
 node_modules/
 target/

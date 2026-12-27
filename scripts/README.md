@@ -12,6 +12,7 @@ Los `.ps1` se escriben en ASCII y con fin de línea CRLF, para que funcionen en 
 | `instalar-buildtools.ps1`, `instalar-nasm-make.ps1` | Instaladores puntuales que usa `preparar-entorno.ps1` |
 | `requirements-generador.txt`, `android-paquetes.txt` | Versiones fijadas del generador de nanopb y de los paquetes del SDK de Android |
 | `pg_local.py` | PostgreSQL de desarrollo: `iniciar`, `detener` o `estado` (solo 127.0.0.1:55440) |
+| `crear_base_local.py` | Crea la base de desarrollo en el PostgreSQL instalado como servicio, según `.env.desarrollo` |
 | `prueba_windows.py` | Levanta el panel de prueba en el puerto 8771 (lo usa «Abrir Panel Kairos.cmd») |
 | `simular_dispositivo.py` | Simula un equipo que se da de alta y envía señales, sin compilar la app |
 | `empaquetar_prueba.py` | Arma los ZIP de prueba de Windows para la sección Descargas |

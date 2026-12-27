@@ -4,3 +4,5 @@
 Django==5.2.20
 psycopg==3.3.10
 psycopg-binary==3.3.10
+# Servidor web de producción (Linux). No funciona en Windows, donde se usa "manage.py runserver".
+gunicorn==26.2.0; sys_platform != "win32"

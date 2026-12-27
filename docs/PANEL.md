@@ -33,12 +33,12 @@ Requisitos: `scripts\preparar-entorno.ps1`, que crea el entorno `panel-venv` e i
 
 ```powershell
 $py = "$env:LOCALAPPDATA\KairosRemote\herramientas\panel-venv\Scripts\python.exe"
-cd Panel
-& $py pg_local.py iniciar          # PostgreSQL solo en 127.0.0.1:55440
+# Desde la raíz del proyecto
+& $py scripts\pg_local.py iniciar          # PostgreSQL solo en 127.0.0.1:55440
 & $py manage.py migrate
 & $py manage.py createsuperuser    # cuenta local de prueba
 & $py manage.py runserver 127.0.0.1:8770
-& $py simular_dispositivo.py       # en otra terminal: un "equipo" se da de alta y aparece en el panel
+& $py scripts\simular_dispositivo.py       # en otra terminal: un "equipo" se da de alta y aparece en el panel
 ```
 
 Pruebas: `& $py manage.py test dispositivos`, o todo el proyecto con `scripts\probar-todo.ps1`.

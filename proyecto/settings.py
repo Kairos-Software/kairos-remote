@@ -9,6 +9,8 @@ import os
 import secrets
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 from proyecto.entorno import cargar as cargar_entorno
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -16,6 +18,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # ya definidas en el sistema tienen prioridad.
 cargar_entorno(BASE_DIR)
 ENTORNO = os.environ.get('KAIROS_ENTORNO', 'desarrollo')
+if ENTORNO not in ('desarrollo', 'produccion', 'prueba'):
+    # Un nombre mal escrito (por ejemplo, "production") no debe arrancar en modo desarrollo.
+    raise ImproperlyConfigured(f'KAIROS_ENTORNO={ENTORNO!r} no es válido: usar desarrollo, produccion o prueba.')
 PRODUCCION = ENTORNO == 'produccion'
 CASA_LOCAL = Path(os.environ.get('LOCALAPPDATA', str(BASE_DIR))) / 'KairosRemote' / 'panel'
 
@@ -31,7 +36,8 @@ def _secreto_local(nombre):
 if PRODUCCION:
     SECRET_KEY = os.environ['KAIROS_SECRET_KEY']
     DEBUG = False
-    ALLOWED_HOSTS = os.environ.get('KAIROS_HOSTS', 'kairosremote.grupokairosarg.com').split(',')
+    ALLOWED_HOSTS = [h.strip() for h in os.environ.get(
+        'KAIROS_HOSTS', 'kairosremote.grupokairosarg.com').split(',') if h.strip()]
     CSRF_TRUSTED_ORIGINS = [f'https://{h}' for h in ALLOWED_HOSTS]
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
@@ -39,6 +45,14 @@ if PRODUCCION:
     SECURE_HSTS_SECONDS = 31536000
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     _clave_db = os.environ['KAIROS_DB_CLAVE']
+    # Sin esto, con DEBUG apagado Django no muestra el detalle de los errores 500. Van a la salida
+    # del proceso, que systemd guarda (journalctl).
+    LOGGING = {
+        'version': 1,
+        'disable_existing_loggers': False,
+        'handlers': {'salida': {'class': 'logging.StreamHandler'}},
+        'root': {'handlers': ['salida'], 'level': 'WARNING'},
+    }
 else:
     SECRET_KEY = os.environ.get('KAIROS_SECRET_KEY') or _secreto_local('django.secret')
     DEBUG = os.environ.get('KAIROS_DEBUG', '1') == '1'
@@ -54,7 +68,7 @@ DATABASES = {
         'USER': os.environ.get('KAIROS_DB_USUARIO', 'kr_panel'),
         'PASSWORD': _clave_db,
         'HOST': os.environ.get('KAIROS_DB_HOST', '127.0.0.1'),
-        'PORT': os.environ.get('KAIROS_DB_PUERTO', '55440'),
+        'PORT': os.environ.get('KAIROS_DB_PUERTO', '5432' if PRODUCCION else '55440'),
         'CONN_MAX_AGE': 60,
     }
 }
@@ -136,5 +150,5 @@ KAIROS = {
     # No es un secreto fuerte (viaja dentro del instalador): solo frena altas casuales.
     'CLAVE_ALTA': os.environ.get('KAIROS_CLAVE_ALTA', ''),
     # IP exactas de proxies propios (Nginx) cuyo encabezado X-Real-IP se acepta.
-    'PROXIES_CONFIABLES': [p for p in os.environ.get('KAIROS_PROXIES_CONFIABLES', '').split(',') if p],
+    'PROXIES_CONFIABLES': [p.strip() for p in os.environ.get('KAIROS_PROXIES_CONFIABLES', '').split(',') if p.strip()],
 }
