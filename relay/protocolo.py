@@ -14,9 +14,13 @@ CABECERA = 8
 MAX_CARGA = 4 * 1024 * 1024
 TAM_SESION = 16
 TAM_TOKEN = 32
+TAM_PRUEBA = 32
+MAX_TEXTO_INPUT = 64
+MAX_PORTAPAPELES = 262144
 
 PERM_VER = 1
 PERM_CONTROL = 2
+PERM_PORTAPAPELES = 4
 PERM_TODOS = 31
 
 
@@ -29,6 +33,8 @@ class Tipo(enum.IntEnum):
     CLOSE = 6
     WELCOME = 7
     PING = 8
+    INPUT = 9
+    CLIPBOARD = 10
 
 
 class Rechazo(enum.IntEnum):
@@ -38,6 +44,7 @@ class Rechazo(enum.IntEnum):
     OCUPADO = 3
     BLOQUEADO = 4
     NO_CONECTADO = 5
+    CLAVE_INCORRECTA = 6
 
 
 class Cierre(enum.IntEnum):
@@ -45,6 +52,17 @@ class Cierre(enum.IntEnum):
     USUARIO = 1
     PERMISO_REVOCADO = 2
     ERROR = 3
+
+
+class Evento(enum.IntEnum):
+    """InputEvent.Kind de kairos.proto."""
+    MOVER = 1
+    BAJAR = 2
+    SUBIR = 3
+    RUEDA = 4
+    TECLA_ABAJO = 5
+    TECLA_ARRIBA = 6
+    TEXTO = 7
 
 
 class ErrorProtocolo(Exception):
@@ -70,7 +88,7 @@ def leer_cabecera(datos: bytes):
     if datos[2] != VERSION:
         raise ErrorProtocolo('versión no soportada')
     tipo = datos[3]
-    if not Tipo.HELLO <= tipo <= Tipo.PING:
+    if not Tipo.HELLO <= tipo <= Tipo.CLIPBOARD:
         raise ErrorProtocolo('tipo de trama desconocido')
     longitud = struct.unpack('>I', datos[4:8])[0]
     if longitud > MAX_CARGA:
@@ -233,7 +251,7 @@ def leer_welcome(carga: bytes):
 
 
 def leer_solicitud(carga: bytes):
-    """(sesión, ID de destino, permisos, nombre del técnico)."""
+    """(sesión, ID de destino, permisos, nombre del técnico, prueba de acceso: b'' o 32 bytes)."""
     c = campos(carga)
     sesion = _sesion(c)
     destino = _entero(c, 2)
@@ -242,11 +260,21 @@ def leer_solicitud(carga: bytes):
         raise ErrorProtocolo('ID de destino inválido')
     if permisos == 0 or permisos & ~PERM_TODOS:
         raise ErrorProtocolo('permisos inválidos')
-    return sesion, destino, permisos, _texto(c, 4, 64)
+    prueba = _bytes(c, 5)
+    if prueba and len(prueba) != TAM_PRUEBA:
+        raise ErrorProtocolo('prueba de acceso inválida')
+    return sesion, destino, permisos, _texto(c, 4, 64), prueba
 
 
-def solicitud(sesion: bytes, destino: int, permisos: int, tecnico: str) -> bytes:
-    return codificar((1, sesion), (2, destino), (3, permisos), (4, recortar_utf8(tecnico, 64)))
+def solicitud(sesion: bytes, destino: int, permisos: int, tecnico: str, prueba: bytes = b'') -> bytes:
+    return codificar((1, sesion), (2, destino), (3, permisos), (4, recortar_utf8(tecnico, 64)), (5, prueba))
+
+
+def prueba_acceso(clave: str, destino: int) -> bytes:
+    """SessionRequest.access_proof (motor/PROTOCOLO.md, entrada 037)."""
+    import hashlib
+    return hashlib.pbkdf2_hmac('sha256', clave.encode('utf-8'), f'kairos-remote/acceso/v1/{destino}'.encode(),
+                               100000, TAM_PRUEBA)
 
 
 def leer_aceptacion(carga: bytes):
@@ -300,3 +328,48 @@ def leer_video(carga: bytes):
 
 def video(sesion: bytes, secuencia: int, ancho: int, alto: int, clave: bool, datos: bytes) -> bytes:
     return codificar((1, sesion), (2, secuencia), (3, ancho), (4, alto), (5, clave), (6, datos))
+
+
+def _zigzag(valor: int) -> int:
+    return (valor << 1) ^ (valor >> 31)
+
+
+def _de_zigzag(valor: int) -> int:
+    return (valor >> 1) ^ -(valor & 1)
+
+
+def leer_input(carga: bytes):
+    """(sesión, tipo de evento). Mismas reglas que el motor: lo fuera de rango se rechaza."""
+    c = campos(carga)
+    sesion = _sesion(c)
+    tipo = _entero(c, 2)
+    if not Evento.MOVER <= tipo <= Evento.TEXTO:
+        raise ErrorProtocolo('evento desconocido')
+    x, y, boton, tecla = _entero(c, 3), _entero(c, 4), _entero(c, 5), _entero(c, 7)
+    rueda = _de_zigzag(_entero(c, 6))
+    if x > 65535 or y > 65535:
+        raise ErrorProtocolo('coordenadas fuera de rango')
+    if tipo in (Evento.BAJAR, Evento.SUBIR) and not 1 <= boton <= 3:
+        raise ErrorProtocolo('botón inválido')
+    if tipo == Evento.RUEDA and not (rueda and -1200 <= rueda <= 1200):
+        raise ErrorProtocolo('rueda fuera de rango')
+    if tipo in (Evento.TECLA_ABAJO, Evento.TECLA_ARRIBA) and not 1 <= tecla <= 254:
+        raise ErrorProtocolo('tecla inválida')
+    if tipo == Evento.TEXTO and not _texto(c, 8, MAX_TEXTO_INPUT):
+        raise ErrorProtocolo('texto vacío')
+    return sesion, Evento(tipo)
+
+
+def input_evento(sesion: bytes, tipo: int, x=0, y=0, boton=0, rueda=0, tecla=0, texto='') -> bytes:
+    return codificar((1, sesion), (2, int(tipo)), (3, x), (4, y), (5, boton), (6, _zigzag(rueda)), (7, tecla),
+                     (8, texto))
+
+
+def leer_portapapeles(carga: bytes):
+    """(sesión, texto)."""
+    c = campos(carga)
+    return _sesion(c), _texto(c, 2, MAX_PORTAPAPELES)
+
+
+def portapapeles(sesion: bytes, texto: str) -> bytes:
+    return codificar((1, sesion), (2, texto))

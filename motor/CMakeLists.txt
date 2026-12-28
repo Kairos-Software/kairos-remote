@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(KairosMotor VERSION 0.1.0 LANGUAGES C CXX)
+project(KairosMotor VERSION 0.2.0 LANGUAGES C CXX)
 
 # Requisito del propietario: Windows Vista SP2+ (x86 y x64) y Android 7 (API 24). Ver REQUISITOS.md
 # y DECISION-TECNOLOGIA.md (entrada 020).
@@ -122,6 +122,7 @@ add_library(kairos_core SHARED
     src/tls.cpp
     src/video_vp8.cpp
     src/messages.cpp
+    src/access.cpp
     src/panel.cpp
 )
 target_include_directories(kairos_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

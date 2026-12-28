@@ -29,8 +29,10 @@ Reglas del decodificador (`kr_frame_decode_header`):
 | 6 | CLOSE | Fin de sesión desde cualquiera de los dos extremos |
 | 7 | WELCOME | El relay aceptó el HELLO: informa el ID del equipo y cada cuántos segundos enviar PING (entrada 031) |
 | 8 | PING | Señal de vida sin carga. La app la envía cada `ping_interval` s y el relay la responde (entrada 031) |
+| 9 | INPUT | Evento de mouse o teclado del técnico (`InputEvent`). Solo con el permiso de control (entrada 037) |
+| 10 | CLIPBOARD | Texto del portapapeles en cualquier sentido (`Clipboard`). Solo con el permiso de portapapeles (entrada 037) |
 
-Motivos de rechazo (`SessionReject.reason`): 0 sin motivo, 1 rechazada, 2 sin respuesta, 3 ocupado, 4 bloqueado y 5 **no conectado** (agregado en la entrada 031; el relay no distingue «no existe» de «no está conectado»).
+Motivos de rechazo (`SessionReject.reason`): 0 sin motivo, 1 rechazada, 2 sin respuesta, 3 ocupado, 4 bloqueado, 5 **no conectado** (agregado en la entrada 031; el relay no distingue «no existe» de «no está conectado») y 6 **contraseña incorrecta** (entrada 037).
 
 ## Sesión a través del relay (entrada 031)
 
@@ -45,6 +47,40 @@ Implementación: `relay/servidor.py` (servidor) y `app_windows/src/sesion.cpp` (
 Los mensajes de una sesión que ya terminó o que no es propia se ignoran. Una trama mal formada corta solo la conexión de quien la envió.
 
 Conocer el ID público no autoriza nada. Toda sesión requiere SESSION_ACCEPT explícito del receptor.
+
+## Control, portapapeles y acceso con contraseña (entrada 037)
+
+Decisión del propietario (entrada 037): además de ver, el técnico puede **controlar** el equipo con mouse y teclado, compartir el **portapapeles** y entrar **sin confirmación** si conoce la contraseña de acceso que se configuró en ese equipo.
+
+**Permisos.** El técnico pide `VIEW | CONTROL | CLIPBOARD` (7). Con «Aceptar» el receptor concede lo pedido; con «Solo ver», solo VIEW. El relay recorta lo concedido a lo pedido y guarda ambos en el historial.
+
+**INPUT (9)**, del técnico al receptor:
+- El relay solo lo reenvía con la sesión activa, desde el técnico y con CONTROL concedido. El receptor lo vuelve a comprobar y descarta lo demás.
+- Las coordenadas van de 0 a 65535 sobre la imagen que manda el receptor, así no dependen de la resolución del técnico.
+- Las teclas usan el código de tecla virtual de Windows: VK_*, de 1 a 254.
+- `KIND_TEXT` lleva caracteres ya compuestos (hasta 64 bytes de UTF-8), por ejemplo desde el teclado de un celular.
+- El receptor descarta los valores fuera de rango.
+- Carga máxima de la trama: 4096 bytes. El relay corta a quien supere 400 tramas INPUT por segundo.
+
+**CLIPBOARD (10)**, en cualquier sentido:
+- Solo se reenvía con CLIPBOARD concedido.
+- Lleva texto de hasta 262144 bytes de UTF-8; la carga de la trama puede ocupar hasta 262200 bytes.
+- Cada app lo envía cuando cambia su portapapeles durante la sesión, y no reenvía lo que acaba de recibir.
+
+**Acceso sin confirmación:**
+- **Configuración en el receptor:** en el equipo asistido se activa «Acceso sin confirmación» y se elige una contraseña de al menos 8 caracteres. El equipo guarda solo la prueba derivada de la contraseña (con DPAPI en Windows), nunca la contraseña.
+- **La prueba:** el técnico escribe la contraseña y su app envía en `SessionRequest.access_proof` el valor PBKDF2-HMAC-SHA256(contraseña en UTF-8, sal `kairos-remote/acceso/v1/<ID de destino en decimal>`, 100000 iteraciones), de 32 bytes. Como la sal incluye el ID, la misma contraseña da pruebas distintas en cada equipo.
+- **El relay:** reenvía la prueba sin registrarla en logs ni en la base. El relay es parte del servicio propio: quien lo opere podría repetir una prueba, lo mismo que con el resto del tráfico, porque el TLS termina en el relay. Está anotado como límite hasta el cifrado de punta a punta.
+- **Prueba correcta:** el receptor compara en tiempo constante y, si coincide, acepta solo, sin preguntar, con los permisos pedidos. Muestra igual el indicador de sesión con «Finalizar».
+- **Prueba incorrecta:** el receptor responde SESSION_REJECT con el motivo 6. Tras 5 fallos en 10 minutos ignora las pruebas durante 10 minutos y responde siempre con el motivo 6.
+- **Sin prueba:** el receptor pregunta como siempre.
+
+Vectores de prueba (PBKDF2, 100000 iteraciones, 32 bytes):
+
+| Contraseña | ID de destino | access_proof |
+|---|---|---|
+| `Clave-Prueba-2026` | 960833734 | `c2b0980d4e38dfe89f87cf6f7ea539e3e323e5ddca0c7a31b90ae2ff70621811` |
+| `ñandú 123` (UTF-8) | 123456789 | `6a2038f2a0294e35e3cd12e27857d6305247396cc3b085f59da8bfcb43f4e341` |
 
 ## Conexión con el panel web (HTTP)
 

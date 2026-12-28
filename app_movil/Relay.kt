@@ -1,0 +1,329 @@
+// Conexión permanente con el relay de sesiones (relay/servidor.py), lado técnico.
+//
+// Igual que la app de Windows (app_windows/src/sesion.cpp): se presenta con HELLO, recibe WELCOME,
+// mantiene la conexión con PING y se reconecta sola. El técnico pide la sesión por ID
+// (SESSION_REQUEST), espera SESSION_ACCEPT o SESSION_REJECT y recibe VIDEO hasta el CLOSE.
+// Android todavía no comparte su pantalla: si alguien le pide una sesión, la rechaza enseguida.
+//
+// No usa nada de Android: la conexión TLS la arma quien crea el cliente (función `abrir`), y así
+// también se prueba en la PC contra el relay real (app_movil/pruebas).
+package ar.com.grupokairos.remote
+
+import java.io.IOException
+import java.io.InputStream
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.security.SecureRandom
+import java.util.concurrent.LinkedBlockingQueue
+
+class ClienteRelay(
+    private val abrir: () -> Socket,
+    token: ByteArray,
+    private val versionApp: String,
+    private val oyente: Oyente,
+) {
+    interface Oyente {
+        /** Conectado = el relay aceptó el HELLO. */
+        fun estado(conectado: Boolean) {}
+        fun aceptada(permisos: Int) {}
+        fun rechazada(motivo: Int) {}
+        fun video(v: Protocolo.Video) {}
+        /** La sesión o la solicitud terminó del otro lado (o se cortó la conexión). */
+        fun cerrada(motivo: Int, porCorte: Boolean) {}
+        /** Texto del portapapeles del otro equipo (solo con el permiso de portapapeles). */
+        fun portapapeles(texto: String) {}
+    }
+
+    enum class Rol { NINGUNO, PIDIENDO, VIENDO }
+
+    private val token = token.copyOf()
+    private val azar = SecureRandom()
+    private val candado = Object()
+    @Volatile private var activo = false
+    @Volatile private var hilo: Thread? = null
+    private var socket: Socket? = null
+    private var cola: LinkedBlockingQueue<ByteArray>? = null
+    private var sesion = ByteArray(Protocolo.TAM_SESION)
+
+    @Volatile var conectado = false
+        private set
+    @Volatile var codigo = 0L
+        private set
+    @Volatile var rol = Rol.NINGUNO
+        private set
+    @Volatile var destino = 0L
+        private set
+    /** Permisos que concedió el otro equipo en la sesión en curso. */
+    @Volatile var permisos = 0
+        private set
+
+    init {
+        require(token.size == Protocolo.TAM_TOKEN)
+    }
+
+    fun iniciar() {
+        synchronized(candado) {
+            if (activo) return
+            activo = true
+            hilo = Thread({ bucle() }, "kairos-relay").apply { isDaemon = true; start() }
+        }
+    }
+
+    fun detener() {
+        val h: Thread?
+        val r: Rol
+        val estaba: Boolean
+        synchronized(candado) {
+            if (!activo) return
+            activo = false
+            h = hilo
+            hilo = null
+            runCatching { socket?.close() }
+            socket = null
+            cola?.put(FIN)
+            cola = null
+            r = rol
+            rol = Rol.NINGUNO
+            estaba = conectado
+            conectado = false
+            candado.notifyAll()
+        }
+        h?.interrupt()
+        if (estaba) oyente.estado(false)
+        if (r != Rol.NINGUNO) oyente.cerrada(Protocolo.CIERRE_ERROR, true)
+    }
+
+    /**
+     * false si no hay conexión con el relay, ya hay una sesión o el ID es inválido. Con [prueba]
+     * (Protocolo.pruebaAcceso) el otro equipo acepta solo si coincide con su contraseña de acceso.
+     */
+    fun pedir(codigoDestino: Long, prueba: ByteArray = ByteArray(0)): Boolean {
+        synchronized(candado) {
+            val c = cola
+            if (!conectado || c == null || rol != Rol.NINGUNO || !Protocolo.codigoValido(codigoDestino) ||
+                codigoDestino == codigo) return false
+            val s = ByteArray(Protocolo.TAM_SESION)
+            do azar.nextBytes(s) while (s.all { it.toInt() == 0 })
+            sesion = s
+            destino = codigoDestino
+            permisos = 0
+            rol = Rol.PIDIENDO
+            c.put(Protocolo.trama(Protocolo.SESSION_REQUEST,
+                Protocolo.solicitud(s, codigoDestino, Protocolo.PERM_PEDIDOS, prueba)))
+            return true
+        }
+    }
+
+    /** Evento de mouse o teclado. Se descarta si no hay sesión con permiso de control. */
+    fun enviarInput(tipo: Int, x: Int = 0, y: Int = 0, boton: Int = 0, rueda: Int = 0, tecla: Int = 0, texto: String = "") {
+        synchronized(candado) {
+            if (rol != Rol.VIENDO || permisos and Protocolo.PERM_CONTROL == 0) return
+            cola?.put(Protocolo.trama(Protocolo.INPUT, Protocolo.input(sesion, tipo, x.coerceIn(0, 65535),
+                y.coerceIn(0, 65535), boton, rueda.coerceIn(-1200, 1200), tecla, texto)))
+        }
+    }
+
+    /** Copia [texto] al portapapeles del otro equipo. false si no hay permiso de portapapeles. */
+    fun enviarPortapapeles(texto: String): Boolean {
+        synchronized(candado) {
+            if (rol != Rol.VIENDO || permisos and Protocolo.PERM_PORTAPAPELES == 0) return false
+            cola?.put(Protocolo.trama(Protocolo.CLIPBOARD, Protocolo.portapapeles(sesion, texto))) ?: return false
+            return true
+        }
+    }
+
+    /** Cancela la solicitud o termina la sesión (CLOSE con motivo usuario). */
+    fun terminar() {
+        synchronized(candado) {
+            if (rol == Rol.NINGUNO) return
+            rol = Rol.NINGUNO
+            cola?.put(Protocolo.trama(Protocolo.CLOSE, Protocolo.cierre(sesion, Protocolo.CIERRE_USUARIO)))
+        }
+    }
+
+    // ---- Hilo de red ----------------------------------------------------------------------
+
+    // Un hilo detenido puede tardar en salir: si mientras tanto se inició otro, el viejo ya no toca nada.
+    private fun vigente() = hilo === Thread.currentThread()
+
+    private fun bucle() {
+        var espera = 2000L
+        while (vigente()) {
+            val bienvenido = try { conexion() } catch (e: Exception) { false }
+            if (!vigente()) break
+            cortado()
+            espera = if (bienvenido) 2000L else minOf(espera * 2, 30_000L)
+            try {
+                synchronized(candado) { if (vigente()) candado.wait(espera) }
+            } catch (e: InterruptedException) {
+                break
+            }
+        }
+    }
+
+    private fun cortado() {
+        val r: Rol
+        val estaba: Boolean
+        synchronized(candado) {
+            runCatching { socket?.close() }
+            socket = null
+            cola?.put(FIN)
+            cola = null
+            r = rol
+            rol = Rol.NINGUNO
+            estaba = conectado
+            conectado = false
+        }
+        if (estaba) oyente.estado(false)
+        if (r != Rol.NINGUNO) oyente.cerrada(Protocolo.CIERRE_ERROR, true)
+    }
+
+    /** Una conexión completa. true si llegó a recibir WELCOME. */
+    private fun conexion(): Boolean {
+        val s = abrir()
+        val salida = LinkedBlockingQueue<ByteArray>()
+        synchronized(candado) {
+            if (!vigente()) { s.close(); return false }
+            socket = s
+            cola = salida
+        }
+        s.soTimeout = 1000
+        s.tcpNoDelay = true
+        val escritor = Thread({
+            try {
+                val out = s.getOutputStream()
+                while (true) {
+                    val t = salida.take()
+                    if (t === FIN) break
+                    out.write(t)
+                    out.flush()
+                }
+            } catch (e: Exception) {
+                runCatching { s.close() }
+            }
+        }, "kairos-relay-tx").apply { isDaemon = true; start() }
+
+        salida.put(Protocolo.trama(Protocolo.HELLO, Protocolo.hello(token, versionApp)))
+        val entrada: InputStream = s.getInputStream()
+        val lector = Protocolo.Lector()
+        val buf = ByteArray(65536)
+        val inicio = System.currentTimeMillis()
+        var ultimoRx = inicio
+        var ultimoPing = inicio
+        var ping = 20
+        var bienvenido = false
+        try {
+            while (vigente()) {
+                val n = try { entrada.read(buf) } catch (e: SocketTimeoutException) { 0 }
+                if (n < 0) break
+                val ahora = System.currentTimeMillis()
+                if (n > 0) {
+                    ultimoRx = ahora
+                    lector.agregar(buf, 0, n)
+                    while (true) {
+                        val (tipo, carga) = lector.siguiente() ?: break
+                        if (tipo == Protocolo.WELCOME) {
+                            if (bienvenido) throw ErrorProtocolo("WELCOME repetido")
+                            val w = Protocolo.leerWelcome(carga)
+                            bienvenido = true
+                            ping = w.ping
+                            codigo = w.codigo
+                            conectado = true
+                            oyente.estado(true)
+                        } else {
+                            if (!bienvenido) throw ErrorProtocolo("mensaje antes de WELCOME")
+                            procesar(tipo, carga, salida)
+                        }
+                    }
+                }
+                if (!bienvenido && ahora - inicio > ESPERA_WELCOME_MS) break  // token rechazado
+                if (bienvenido && ahora - ultimoPing >= ping * 1000L) {
+                    salida.put(Protocolo.trama(Protocolo.PING))
+                    ultimoPing = ahora
+                }
+                if (bienvenido && ahora - ultimoRx > ping * 3000L) break  // relay mudo
+            }
+        } catch (e: ErrorProtocolo) {
+            // El relay mandó algo inválido: se corta y se reconecta.
+        } catch (e: IOException) {
+        } finally {
+            salida.put(FIN)
+            runCatching { s.close() }
+            escritor.join(1000)
+            buf.fill(0)
+        }
+        return bienvenido
+    }
+
+    private fun esMia(s: ByteArray) = s.contentEquals(sesion)
+
+    private fun procesar(tipo: Int, carga: ByteArray, salida: LinkedBlockingQueue<ByteArray>) {
+        when (tipo) {
+            Protocolo.PING -> if (carga.isNotEmpty()) throw ErrorProtocolo("PING con carga")
+            Protocolo.SESSION_REQUEST -> {
+                val m = Protocolo.leerSolicitud(carga)
+                // Compartir la pantalla de Android todavía no existe: se rechaza sin preguntar.
+                val motivo = if (rol == Rol.NINGUNO) Protocolo.RECHAZO_BLOQUEADO else Protocolo.RECHAZO_OCUPADO
+                salida.put(Protocolo.trama(Protocolo.SESSION_REJECT, Protocolo.rechazo(m.sesion, motivo)))
+            }
+            Protocolo.SESSION_ACCEPT -> {
+                val m = Protocolo.leerAceptacion(carga)
+                val ver = m.permisos and Protocolo.PERM_VER != 0
+                val ok = synchronized(candado) {
+                    (rol == Rol.PIDIENDO && esMia(m.sesion)).also { mia ->
+                        if (mia) {
+                            rol = if (ver) Rol.VIENDO else Rol.NINGUNO
+                            permisos = m.permisos
+                        }
+                    }
+                }
+                if (ok) {
+                    if (ver) oyente.aceptada(m.permisos)
+                    else {  // aceptó sin el permiso de ver: no sirve, se cierra
+                        salida.put(Protocolo.trama(Protocolo.CLOSE, Protocolo.cierre(m.sesion, Protocolo.CIERRE_USUARIO)))
+                        oyente.cerrada(Protocolo.CIERRE_SIN_MOTIVO, false)
+                    }
+                }
+            }
+            Protocolo.SESSION_REJECT -> {
+                val m = Protocolo.leerRechazo(carga)
+                val ok = synchronized(candado) {
+                    (rol == Rol.PIDIENDO && esMia(m.sesion)).also { if (it) rol = Rol.NINGUNO }
+                }
+                if (ok) oyente.rechazada(m.motivo)
+            }
+            Protocolo.VIDEO -> {
+                val m = Protocolo.leerVideo(carga)
+                if (rol == Rol.VIENDO && esMia(m.sesion)) oyente.video(m)
+            }
+            Protocolo.INPUT -> Protocolo.leerInputSesion(carga)  // Android no es controlado todavía: se ignora
+            Protocolo.CLIPBOARD -> {
+                val (s, texto) = Protocolo.leerPortapapeles(carga)
+                if (rol == Rol.VIENDO && esMia(s) && permisos and Protocolo.PERM_PORTAPAPELES != 0) oyente.portapapeles(texto)
+            }
+            Protocolo.CLOSE -> {
+                val m = Protocolo.leerCierre(carga)
+                val ok = synchronized(candado) {
+                    (rol != Rol.NINGUNO && esMia(m.sesion)).also { if (it) rol = Rol.NINGUNO }
+                }
+                if (ok) oyente.cerrada(m.motivo, false)
+            }
+            else -> throw ErrorProtocolo("trama inesperada")  // HELLO o WELCOME fuera de lugar
+        }
+    }
+
+    companion object {
+        private val FIN = ByteArray(0)
+        private const val ESPERA_WELCOME_MS = 15_000L
+
+        fun textoRechazo(motivo: Int) = when (motivo) {
+            Protocolo.RECHAZO_RECHAZADA -> "El equipo rechazó la solicitud."
+            Protocolo.RECHAZO_SIN_RESPUESTA -> "El equipo no respondió a tiempo."
+            Protocolo.RECHAZO_OCUPADO -> "El equipo está en otra sesión. Probá más tarde."
+            Protocolo.RECHAZO_BLOQUEADO -> "El equipo no acepta solicitudes en este momento."
+            Protocolo.RECHAZO_NO_CONECTADO -> "El equipo no está conectado o el ID no existe."
+            Protocolo.RECHAZO_CLAVE_INCORRECTA -> "Contraseña incorrecta o bloqueada por intentos fallidos."
+            else -> "No se pudo iniciar la sesión."
+        }
+    }
+}

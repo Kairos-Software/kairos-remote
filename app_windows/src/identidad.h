@@ -24,3 +24,8 @@ void apartar_identidad_danada(const std::wstring& carpeta);
 // Genera un token nuevo con el generador criptográfico del motor.
 bool nueva_identidad(Identidad* out);
 void borrar(Identidad* id);
+
+// Prueba de acceso ligada a la cuenta de Windows y al ID de destino.
+bool save_access(const std::wstring& folder, uint32_t code, uint8_t proof[32]);
+bool load_access(const std::wstring& folder, uint32_t code, uint8_t proof[32]);
+bool remove_access(const std::wstring& folder);

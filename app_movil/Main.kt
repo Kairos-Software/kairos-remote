@@ -15,8 +15,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import android.app.ActivityManager
 
+const val VERSION_APP="0.2.0"
+
 class Main: Activity() {
     private val prefs by lazy { getSharedPreferences("local",0) }
+    private lateinit var relayEstado: TextView
+    private lateinit var conectar: Button
+    private lateinit var campo: EditText
+    private lateinit var clave: EditText
+    private var enviando=false
+    private val alCambiar: ()->Unit = { mostrarSesion() }
     private val timer=Handler(Looper.getMainLooper())
     private lateinit var status: TextView
     private lateinit var id: TextView
@@ -35,12 +43,11 @@ class Main: Activity() {
             it.text=label; it.textSize=size.toFloat(); it.setTextColor(color(tone))
             it.setPadding(0,dp(7),0,dp(7)); addView(it)
         }
-    private fun LinearLayout.action(label:String,task:()->Unit){
-        addView(Button(this@Main).apply {
+    private fun LinearLayout.action(label:String,task:()->Unit):Button =
+        Button(this@Main).apply {
             text=label; isAllCaps=false; setTextColor(color("071426"))
             background=shape("51E4FA"); setOnClickListener { task() }
-        })
-    }
+        }.also { addView(it) }
     private fun LinearLayout.card(title:String):LinearLayout {
         val section=LinearLayout(this@Main).apply {
             orientation=LinearLayout.VERTICAL; background=shape("10243C")
@@ -84,19 +91,19 @@ class Main: Activity() {
             }
         }
         with(cards.card("Dar asistencia")){
-            val field=EditText(this@Main).apply {
+            campo=EditText(this@Main).apply {
                 hint="ID de nueve cifras"; inputType=2; setTextColor(Color.WHITE)
-                setHintTextColor(color("B7CDE1")); filters=arrayOf(android.text.InputFilter.LengthFilter(9))
+                setHintTextColor(color("B7CDE1")); filters=arrayOf(android.text.InputFilter.LengthFilter(11))
             }
-            addView(field)
-            action("Validar ID"){
-                val value=field.text.toString()
-                toast(when{
-                    !value.matches(Regex("[1-9][0-9]{8}")) -> "Revisá las nueve cifras"
-                    value==prefs.getString("id","") -> "Es tu propio equipo"
-                    else -> "Formato válido. Sesiones aún no disponibles."
-                })
+            addView(campo)
+            clave=EditText(this@Main).apply {
+                hint="Contraseña del equipo (opcional)"; setTextColor(Color.WHITE); setHintTextColor(color("B7CDE1"))
+                inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                filters=arrayOf(android.text.InputFilter.LengthFilter(128))
             }
+            addView(clave)
+            conectar=action("Conectar"){ conectarOCancelar() }
+            relayEstado=line("",13)
         }
         with(root.card("Ajustes")){
             addView(Switch(this@Main).apply {
@@ -104,26 +111,63 @@ class Main: Activity() {
                 isChecked=prefs.getBoolean("hide",false)
                 setOnCheckedChangeListener { _,yes -> prefs.edit().putBoolean("hide",yes).apply();showId() }
             })
-            line("Esta prueba registra modelo y versión de Android al abrir la app. No comparte tu pantalla.",14)
+            line("Registra modelo y versión de Android al abrir la app. Desde este teléfono se puede ver y controlar otro equipo; este teléfono todavía no comparte su pantalla.",14)
             action("Reintentar registro"){refresh()}
         }
     }
     private fun toast(msg:String)=Toast.makeText(this,msg,Toast.LENGTH_SHORT).show()
+    // Sesiones como técnico (entrada 037): pedir por ID, cancelar y abrir el visor al aceptar.
+    private fun conectarOCancelar(){
+        if(Sesiones.rol!=ClienteRelay.Rol.NINGUNO){ Sesiones.terminar(); return }
+        val value=campo.text.toString().filter{it.isDigit()}
+        when{
+            !value.matches(Regex("[1-9][0-9]{8}")) -> toast("Revisá las nueve cifras")
+            value==prefs.getString("id","") -> toast("Es tu propio equipo")
+            !Sesiones.disponible -> toast("Ver otros equipos requiere Android 10 o posterior por ahora.")
+            !Sesiones.conectado -> toast("Sin conexión con el servicio de sesiones. Se reintenta solo.")
+            enviando -> {}
+            else -> {
+                enviando=true; conectar.isEnabled=false
+                Sesiones.pedir(value.toLong(),clave.text.toString()){ ok ->
+                    enviando=false; conectar.isEnabled=true
+                    if(!ok) toast("No se pudo enviar la solicitud. Probá de nuevo.")
+                }
+            }
+        }
+    }
+    private fun mostrarSesion(){
+        if(!::conectar.isInitialized)return
+        val rol=Sesiones.rol
+        if(rol==ClienteRelay.Rol.VIENDO){ startActivity(Intent(this,Visor::class.java)); return }
+        conectar.text=if(rol==ClienteRelay.Rol.PIDIENDO)"Cancelar solicitud" else "Conectar"
+        campo.isEnabled=rol==ClienteRelay.Rol.NINGUNO
+        clave.isEnabled=rol==ClienteRelay.Rol.NINGUNO
+        relayEstado.text=when{
+            rol==ClienteRelay.Rol.PIDIENDO -> "Esperando la respuesta de ${Sesiones.destino.toString().chunked(3).joinToString(" ")}…"
+            !Sesiones.disponible -> "Ver otros equipos requiere Android 10 o posterior por ahora."
+            !enrolled -> "Las sesiones se habilitan cuando el dispositivo está en línea."
+            Sesiones.conectado -> "Servicio de sesiones conectado. Con la contraseña del equipo se entra sin esperar que acepten."
+            else -> "Conectando con el servicio de sesiones…"
+        }
+    }
     private fun showId(){
         id.text=if(prefs.getBoolean("hide",false))"••• ••• •••"
             else prefs.getString("id","")!!.chunked(3).joinToString(" ").ifEmpty{"—"}
     }
+    override fun onStart(){super.onStart();Sesiones.usar();Sesiones.escuchar(alCambiar);mostrarSesion()}
+    override fun onStop(){Sesiones.dejar(alCambiar);Sesiones.soltar();super.onStop()}
     override fun onResume(){super.onResume();active=true;refresh()}
     override fun onPause(){active=false;timer.removeCallbacks(sync);super.onPause()}
-    private fun token():String {
+    // Los 32 bytes del token del dispositivo: el panel los recibe en hexadecimal (Bearer) y el relay
+    // tal cual (HELLO). Salen de una clave HMAC que nunca deja el almacén de claves de Android.
+    private fun tokenBytes():ByteArray {
         val store=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val key=store.getKey("device",null) ?: KeyGenerator.getInstance("HmacSHA256","AndroidKeyStore").run {
             init(KeyGenParameterSpec.Builder("device",KeyProperties.PURPOSE_SIGN).build());generateKey()
         }
-        return Mac.getInstance("HmacSHA256").run {
-            init(key);doFinal("Kairos Remote v1".toByteArray()).joinToString(""){"%02x".format(it)}
-        }
+        return Mac.getInstance("HmacSHA256").run { init(key);doFinal("Kairos Remote v1".toByteArray()) }
     }
+    private fun token():String=tokenBytes().joinToString(""){"%02x".format(it)}
     // Hardware para el Gestor de IDs (entrada 032). Android no deja a una app común leer los
     // usuarios del teléfono ni la marca del chip de almacenamiento: no se envían.
     private fun hardware(json:JSONObject){
@@ -164,7 +208,7 @@ class Main: Activity() {
                         setRequestProperty("Content-Type","application/json")
                     }
                     val body=JSONObject().put("nombre_equipo",Build.MODEL).put("sistema","android")
-                        .put("version_sistema",Build.VERSION.RELEASE).put("version_kairos","0.1.0")
+                        .put("version_sistema",Build.VERSION.RELEASE).put("version_kairos",VERSION_APP)
                     hardware(body)
                     connection.outputStream.use{it.write(body.toString().toByteArray())}
                     require(connection.responseCode in 200..201)
@@ -178,7 +222,11 @@ class Main: Activity() {
                 busy=false
                 if(isDestroyed)return@post
                 enrolled=result!=null
-                if(result!=null)prefs.edit().putString("id",result.first).apply()
+                if(result!=null){
+                    prefs.edit().putString("id",result.first).apply()
+                    runCatching { Sesiones.arrancar(this,tokenBytes(),VERSION_APP) }
+                }
+                mostrarSesion()
                 showId();status.text=if(enrolled)"●  En línea" else "Sin conexión al panel · Reintentando"
                 timer.removeCallbacks(sync)
                 if(active)timer.postDelayed(sync,(result?.second?:60)*1000L)

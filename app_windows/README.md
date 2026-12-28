@@ -1,6 +1,6 @@
 # App de Windows · Kairos Remote
 
-Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). Hoy hace dos cosas de punta a punta: **se registra sola en el panel con su ID** y permite la **primera sesión remota «solo ver»** a través del relay (entrada 031).
+Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). La versión 0.2.0 registra el equipo automáticamente y permite sesiones de asistencia por relay con permisos de vista, control y portapapeles (entrada 037).
 
 ## Qué hace hoy
 
@@ -14,14 +14,15 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
 5. **Ventana (diseño «Nébula», el mismo del panel web, entrada 027):** arranca maximizada y se adapta a cualquier tamaño y DPI.
    - Menú lateral con íconos vectoriales y el logotipo. Debajo de 900 px queda solo con íconos.
    - **Recibir asistencia:** el ID en grande con el anillo de cuatro colores del logotipo y el botón «Copiar ID» (también Ctrl+C).
-   - **Dar asistencia:** ID remoto en tres bloques de tres cifras, validación local y botón «Conectar».
+   - **Dar asistencia:** ID remoto en tres bloques de tres cifras, contraseña opcional enmascarada y botón «Conectar».
    - Franja inferior con el estado real del panel, si la conexión es cifrada y los datos del equipo.
    - Resaltado y cursor de mano al pasar el mouse. Recientes y Favoritos muestran su estado vacío; F2 abre Ajustes.
-6. **Sesiones remotas (`src/sesion.cpp`, entrada 031):** después del alta se conecta al relay (TLS 1.3, puerto 8443 del servidor del panel) y lo mantiene con PING. Si se corta, se reconecta sola.
-   - **Dar asistencia:** con el ID y «Conectar» se envía la solicitud; el botón pasa a «Cancelar solicitud». Al aceptarse se abre el **visor** maximizado con la pantalla remota escalada, el chip «Solo ver» y «Finalizar».
-   - **Recibir asistencia:** aparece un **aviso flotante** con el ID verificado de quien pide y los botones Rechazar y Aceptar (Esc rechaza; nada se comparte antes de aceptar). Al aceptar, una **barra roja «Compartiendo tu pantalla»** queda siempre visible con «Finalizar».
-   - Los resultados («rechazó», «no respondió», «no está conectado», «terminó la sesión») se muestran debajo de «Conectar».
-   - La pantalla se captura con GDI y se codifica en VP8 a 10 cuadros por segundo y 2,5 Mbps, con un cuadro clave cada 3 s. Si la red no da abasto, se saltean cuadros.
+6. **Sesiones remotas**. Después del alta se conecta al relay por TLS 1.3 en el puerto 8443, envía PING y se reconecta ante cortes.
+   - **Dar asistencia**. Ingresá el ID y, si corresponde, la contraseña. Conectar pide los tres permisos. Podés cancelar mientras esperás. El visor indica «Control» o «Solo ver» y permite finalizar.
+   - **Recibir asistencia**. El aviso identifica al técnico e indica lo que solicita. «Aceptar» concede los permisos solicitados, «Solo ver» concede únicamente la imagen y «Rechazar» o Esc cancela. La barra roja permanece visible durante la sesión y permite finalizarla, también cuando se entró con contraseña.
+   - **Imagen**. Se captura el monitor principal con el cursor mediante GDI. VP8 apunta a 20 cuadros/s y 4000 kbps, con un cuadro clave cada 3 s. Se omiten cuadros antes de codificar si todavía hay uno pendiente de envío.
+   - **Control**. El visor descuenta la barra y las bandas negras al calcular las coordenadas. Envía movimiento, botones izquierdo, derecho y medio, rueda y teclas virtuales. Al perder el foco libera las entradas pendientes. El equipo asistido las libera también al cortar la sesión.
+   - **Portapapeles**. Con permiso se comparten los cambios de texto en ambos sentidos durante la sesión, hasta 262144 bytes UTF-8. Esto incluye información sensible que copies mientras está activa. «Solo ver» lo deja desactivado.
 
 | Estado en pantalla | Cuándo |
 |---|---|
@@ -34,6 +35,11 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
 | Error local | No se pudo crear o guardar la identidad |
 
 ## Seguridad
+
+- **Acceso sin confirmación**. En F2 → Seguridad → Acceso sin confirmación → Configurar, marcá la casilla, ingresá la contraseña dos veces y guardá. Requiere un ID, al menos 8 caracteres y hasta 128 bytes en UTF-8. Para quitar el acceso, desmarcá la casilla y guardá. Si cambia el ID, volvé a configurar la contraseña. Sin contraseña siempre se pide autorización local.
+- La prueba se deriva mediante PBKDF2-HMAC-SHA256 con 100000 iteraciones y la sal definida en el protocolo. Cinco fallos en diez minutos bloquean el acceso por contraseña durante diez minutos. El contador se conserva al reconectar el relay y se reinicia al cerrar la aplicación.
+- La prueba es reutilizable. El TLS termina en el relay, por lo que quien lo opere podría repetirla. Usá una contraseña exclusiva para este equipo.
+- **Límites de Windows**. Sin ejecutarse como administrador, la aplicación no puede controlar ventanas elevadas por UIPI. Tampoco controla el escritorio seguro de UAC. Algunos atajos como Alt+Tab pueden quedar en el equipo local.
 
 - **TLS:** solo TLS 1.3, con el Mbed TLS del motor. No se usa WinHTTP porque en Windows Vista no negocia TLS 1.2 ni 1.3.
 - **Certificado del panel:** se valida la cadena contra las raíces incluidas en la app (ISRG Root X1 y X2 de Let's Encrypt, en `src/raices_panel.h`), además de la vigencia y el nombre. No se usa el almacén de Windows, que en Vista y 7 suele estar desactualizado.
@@ -48,6 +54,7 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
 ## Archivos del equipo
 
 En `%LOCALAPPDATA%\KairosRemote\equipo\`:
+- `acceso.bin` contiene solo la prueba de 32 bytes protegida con DPAPI para la cuenta de Windows y el ID de este equipo. Se elimina al desactivar el acceso.
 - `identidad.bin`: token e ID, cifrados con DPAPI. Si no se puede descifrar (por ejemplo, porque se copió de otro usuario), se aparta como `.danado` y se crea una identidad nueva.
 - `registro.log`: altas, cortes y recuperaciones, sin datos secretos. Al pasar de 256 KiB se rota a `.anterior`.
 
@@ -59,10 +66,12 @@ Se compila con el motor, con los mismos presets: `cmake --preset vista-x64` y `c
 
 `ctest` ejecuta `kairos_app_tests` (`tests/test_app.cpp`), que prueba:
 - Direcciones del panel válidas e inválidas.
-- Identidad DPAPI: guardar, leer, que no quede en claro y archivo dañado.
+- Identidad y prueba de acceso con DPAPI, cambio de ID, borrado y archivo de identidad dañado.
 - Inventario.
 - Intercambio HTTP completo contra un servidor local (201, 403, cierre sin respuesta, basura y puerto cerrado).
 - Dirección del relay (`tls://`, `tcp://` solo local, puerto obligatorio) y lector de tramas con entradas inválidas.
+
+`kairos_control_tests` verifica los eventos Win32 sin inyectarlos, el bloqueo por intentos y el intercambio de tramas con un relay simulado en 127.0.0.1 y una identidad de prueba.
 
 ## Opciones de línea de comandos (pruebas y soporte)
 
@@ -87,12 +96,12 @@ motor\build\vista-x86\Release\KairosRemote.exe --panel http://127.0.0.1:8770 --d
 
 El equipo aparece en la vista Equipos del panel como «Sin asignar» y «En línea».
 
-**Sesión entre dos instancias en la misma PC:** con el panel y `manage.py relay` corriendo, abrir dos copias con carpetas distintas (`--datos $env:TEMP\kr-tecnico` y `--datos $env:TEMP\kr-caja`). En una, escribir el ID de la otra y Conectar; en la otra, Aceptar. El visor muestra la pantalla de esta misma PC.
+**Sesión entre dos instancias en la misma PC:** con el panel y `manage.py relay` corriendo, abrir dos copias con carpetas distintas (`--datos $env:TEMP\kr-tecnico` y `--datos $env:TEMP\kr-caja`). En una, escribir el ID de la otra y Conectar; en la otra, elegir «Solo ver» para evitar que el control y el portapapeles vuelvan al mismo escritorio. Probar el control completo entre dos PC distintas.
 
 ## Pendiente
 
 - Servicio de Windows e instalador (identidad por máquina, inicio con el sistema).
-- Control de teclado y mouse, portapapeles, archivos y varios monitores (hoy solo el principal).
+- Transferencia de archivos y varios monitores (hoy solo el principal).
 - Cifrado de punta a punta entre los dos equipos (hoy el TLS termina en el relay).
 - Probar entre dos PC distintas y contra el relay de la VPS.
 - Recurso de versión.
@@ -106,4 +115,4 @@ El equipo aparece en la vista Equipos del panel como «Sin asignar» y «En lín
 4. En Clientes crear el cliente y en Equipos abrir la ficha para asignarlo y editar el alias. Cerrar la app deja el panel activo. Las demos anteriores de HTML, SQLite y Node son independientes.
 
 ## Inicio · 025
-Escribir nueve cifras en Inicio y pulsar Enter o Solicitar acceso. Retroceso corrige y Esc limpia o vuelve desde las listas. F2 abre y cierra Ajustes. El destino se valida localmente, sin enviar solicitudes. No hay servicio ni actualización de binarios implementada.
+Escribir nueve cifras en Inicio y pulsar Enter o Solicitar acceso. Retroceso corrige y Esc limpia o vuelve desde las listas. F2 abre y cierra Ajustes. El destino se valida localmente antes de enviar la solicitud. No hay servicio ni actualización de binarios implementada.

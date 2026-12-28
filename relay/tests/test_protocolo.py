@@ -15,11 +15,11 @@ class TramasTests(SimpleTestCase):
 
     def test_cabeceras_invalidas(self):
         for mala in [b'XR\x01\x01\x00\x00\x00\x00', b'KR\x02\x01\x00\x00\x00\x00', b'KR\x01\x00\x00\x00\x00\x00',
-                     b'KR\x01\x09\x00\x00\x00\x00', b'KR\x01\x05\x00\x40\x00\x01', b'KR\x01']:
+                     b'KR\x01\x0b\x00\x00\x00\x00', b'KR\x01\x05\x00\x40\x00\x01', b'KR\x01']:
             with self.subTest(mala=mala), self.assertRaises(ErrorProtocolo):
                 p.leer_cabecera(mala)
         with self.assertRaises(ValueError):
-            p.cabecera(9, 0)
+            p.cabecera(11, 0)
         with self.assertRaises(ValueError):
             p.cabecera(Tipo.VIDEO, p.MAX_CARGA + 1)
 
@@ -28,7 +28,7 @@ class MensajesTests(SimpleTestCase):
     def test_solicitud_armada_como_en_el_motor(self):
         # Mismos bytes que motor/tests/test_messages.cpp (test_session_request).
         wire = bytes([0x0A, 16]) + SESION + bytes([0x10, 0x95, 0x9A, 0xEF, 0x3A, 0x18, 0x01])
-        self.assertEqual(p.leer_solicitud(wire), (SESION, 123456789, p.PERM_VER, ''))
+        self.assertEqual(p.leer_solicitud(wire), (SESION, 123456789, p.PERM_VER, '', b''))
         self.assertEqual(p.solicitud(SESION, 123456789, p.PERM_VER, ''), wire)
 
     def test_solicitudes_invalidas(self):
@@ -54,7 +54,7 @@ class MensajesTests(SimpleTestCase):
 
     def test_campos_desconocidos_se_ignoran(self):
         carga = p.solicitud(SESION, 123456789, 3, 'Técnico') + bytes([0x2D, 1, 2, 3, 4, 0x31]) + bytes(8)
-        self.assertEqual(p.leer_solicitud(carga), (SESION, 123456789, 3, 'Técnico'))
+        self.assertEqual(p.leer_solicitud(carga), (SESION, 123456789, 3, 'Técnico', b''))
 
     def test_nombre_se_recorta_sin_partir_caracteres(self):
         carga = p.solicitud(SESION, 123456789, 1, 'ñ' * 40)
@@ -78,7 +78,7 @@ class MensajesTests(SimpleTestCase):
             p.leer_aceptacion(p.codificar((1, SESION)))  # sin permisos
         self.assertEqual(p.leer_rechazo(p.rechazo(SESION, Rechazo.NO_CONECTADO)), (SESION, Rechazo.NO_CONECTADO))
         with self.assertRaises(ErrorProtocolo):
-            p.leer_rechazo(p.codificar((1, SESION), (2, 6)))
+            p.leer_rechazo(p.codificar((1, SESION), (2, 7)))
         self.assertEqual(p.leer_cierre(p.cierre(SESION, 3)), (SESION, 3))
         with self.assertRaises(ErrorProtocolo):
             p.leer_cierre(p.codificar((1, SESION), (2, 4)))

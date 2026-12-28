@@ -50,6 +50,22 @@ bool leer_archivo(const std::wstring& ruta, std::vector<uint8_t>* datos, bool* n
     return ok;
 }
 
+bool write_protected(const std::wstring& destino, DATA_BLOB cifrado) {
+    const std::wstring temporal = destino + L".nuevo";
+    bool ok = false;
+    HANDLE h = CreateFileW(temporal.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h != INVALID_HANDLE_VALUE) {
+        DWORD escritos = 0;
+        ok = WriteFile(h, cifrado.pbData, cifrado.cbData, &escritos, nullptr) != 0 && escritos == cifrado.cbData &&
+             FlushFileBuffers(h) != 0;
+        CloseHandle(h);
+        ok = ok && MoveFileExW(temporal.c_str(), destino.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        if (!ok) DeleteFileW(temporal.c_str());
+    }
+    LocalFree(cifrado.pbData);
+    return ok;
+}
+
 }  // namespace
 
 std::wstring carpeta_datos_predeterminada() {
@@ -112,20 +128,42 @@ bool guardar_identidad(const std::wstring& carpeta, const Identidad& id) {
     SecureZeroMemory(plano, sizeof plano);
     if (!protegido) return false;
 
-    const std::wstring destino = carpeta + kArchivo;
-    const std::wstring temporal = destino + L".nuevo";
-    bool ok = false;
-    HANDLE h = CreateFileW(temporal.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h != INVALID_HANDLE_VALUE) {
-        DWORD escritos = 0;
-        ok = WriteFile(h, cifrado.pbData, cifrado.cbData, &escritos, nullptr) != 0 && escritos == cifrado.cbData &&
-             FlushFileBuffers(h) != 0;
-        CloseHandle(h);
-        ok = ok && MoveFileExW(temporal.c_str(), destino.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-        if (!ok) DeleteFileW(temporal.c_str());
-    }
-    LocalFree(cifrado.pbData);
+    return write_protected(carpeta + kArchivo, cifrado);
+}
+
+// DPAPI autentica también la entropía. Un ID distinto no puede abrir la prueba anterior.
+bool save_access(const std::wstring& folder, uint32_t code, uint8_t proof[32]) {
+    if (folder.empty() || !proof || code < 100000000 || code > 999999999) return false;
+    DATA_BLOB entropy{sizeof code, reinterpret_cast<BYTE*>(&code)};
+    DATA_BLOB input{32, proof}, encrypted{};
+    if (!CryptProtectData(&input, L"Kairos Remote", &entropy, nullptr, nullptr,
+                          CRYPTPROTECT_UI_FORBIDDEN, &encrypted)) return false;
+    return write_protected(folder + L"\\acceso.bin", encrypted);
+}
+
+bool load_access(const std::wstring& folder, uint32_t code, uint8_t proof[32]) {
+    if (!proof) return false;
+    SecureZeroMemory(proof, 32);
+    if (folder.empty() || code < 100000000 || code > 999999999) return false;
+    std::vector<uint8_t> data;
+    bool missing;
+    if (!leer_archivo(folder + L"\\acceso.bin", &data, &missing)) return false;
+    DATA_BLOB entropy{sizeof code, reinterpret_cast<BYTE*>(&code)};
+    DATA_BLOB encrypted{static_cast<DWORD>(data.size()), data.data()}, plain{};
+    if (!CryptUnprotectData(&encrypted, nullptr, &entropy, nullptr, nullptr,
+                            CRYPTPROTECT_UI_FORBIDDEN, &plain)) return false;
+    const bool ok = plain.cbData == 32;
+    if (ok) std::memcpy(proof, plain.pbData, 32);
+    SecureZeroMemory(plain.pbData, plain.cbData);
+    LocalFree(plain.pbData);
     return ok;
+}
+
+bool remove_access(const std::wstring& folder) {
+    if (folder.empty()) return false;
+    if (DeleteFileW((folder + L"\\acceso.bin").c_str())) return true;
+    const DWORD error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
 }
 
 void apartar_identidad_danada(const std::wstring& carpeta) {

@@ -4,14 +4,11 @@
 // socket no bloqueante), se presenta con HELLO y mantiene la conexión con PING. Lee y escribe
 // tramas sin bloquearse: la interfaz y el hilo de captura solo encolan lo que hay que enviar.
 //
-// Técnico: pedir_sesion -> SESSION_REQUEST -> SESSION_ACCEPT / SESSION_REJECT -> VIDEO (se
-// decodifica acá y queda listo para el visor) -> CLOSE.
-// Equipo asistido: SESSION_REQUEST -> la interfaz pregunta -> SESSION_ACCEPT inicia el hilo de
-// captura (GDI + VP8, 10 cuadros por segundo) -> CLOSE lo detiene.
-// Nada de la pantalla sale del equipo antes de que la persona acepte.
+// La captura y el control empiezan después de mostrar el indicador local.
 #include "sesion.h"
 
 #include "identidad.h"
+#include "control.h"
 #include "tramas.h"
 #include "trabajador.h"
 
@@ -23,9 +20,9 @@
 namespace {
 
 constexpr DWORD kEsperaWelcomeMs = 15000;
-constexpr uint32_t kFps = 10;
-constexpr uint32_t kKbps = 2500;
-constexpr int kMaxVideosEnCola = 3;
+constexpr uint32_t kFps = 20;
+constexpr uint32_t kKbps = 4000;
+constexpr int kMaxVideosEnCola = 1;
 constexpr DWORD kClaveCadaMs = 3000;  // fotograma clave periódico: el relay puede descartar video
 
 struct Salida {
@@ -39,6 +36,13 @@ struct Compartido {
     uint8_t sesion[KR_SESSION_ID_SIZE] = {};
     std::deque<Salida> cola;
     int videos = 0;
+    AccessAttempts attempts;
+    Pressed injected;
+    std::string clipboard;
+    bool clipboardPending = false;
+    char password[128]{};
+    size_t passwordSize = 0;
+    bool requestPending = false;
 
     CRITICAL_SECTION cs_foto;
     std::vector<uint8_t> foto;
@@ -78,7 +82,14 @@ std::wstring ancho(const char* s) {
 
 void encolar(std::vector<uint8_t> datos, bool video = false) {
     if (datos.empty()) return;
-    g->cola.push_back(Salida{std::move(datos), video});
+    // Conservar el orden de INPUT y de los mensajes de sesión. Una trama a medio
+    // escribir nunca se interrumpe (el transporte es un flujo).
+    auto pos = g->cola.end();
+    if (datos[3] == KR_FRAME_INPUT) {
+        // Un pegado debe seguir al texto que acaba de copiarse.
+        while (pos != g->cola.begin() && (pos - 1)->video) --pos;
+    }
+    g->cola.insert(pos, Salida{std::move(datos), video});
     if (video) ++g->videos;
     SetEvent(g->hay_salida);
 }
@@ -88,7 +99,9 @@ std::vector<uint8_t> mensaje(uint8_t tipo, const M& m, F codificar) {
     uint8_t buf[256];
     size_t n = 0;
     if (codificar(&m, buf, sizeof buf, &n) != KR_OK) return {};
-    return armar_trama(tipo, buf, n);
+    auto frame = armar_trama(tipo, buf, n);
+    if (tipo == KR_FRAME_SESSION_REQUEST || tipo == KR_FRAME_HELLO) SecureZeroMemory(buf, sizeof buf);
+    return frame;
 }
 
 std::vector<uint8_t> cierre(const uint8_t* sesion, uint32_t motivo) {
@@ -116,9 +129,71 @@ const wchar_t* texto_rechazo(uint32_t motivo) {
         case KR_REJECT_TIMEOUT: return L"El equipo no respondió a tiempo.";
         case KR_REJECT_BUSY: return L"El equipo está en otra sesión. Probá más tarde.";
         case KR_REJECT_BLOCKED: return L"El equipo no acepta solicitudes en este momento.";
+        case KR_REJECT_WRONG_PASSWORD: return L"Contraseña incorrecta o bloqueada por intentos fallidos.";
         case KR_REJECT_OFFLINE: return L"El equipo no está conectado o el ID no existe.";
         default: return L"No se pudo iniciar la sesión.";
     }
+}
+
+bool inject(const kr_msg_input& m) {
+    INPUT events[128];
+    const UINT count = build_inputs(m, events);
+    return count && SendInput(count, events, sizeof(INPUT)) == count;
+}
+
+// Todos los caminos de cierre pasan por aquí con g->cs tomado, incluso los cortes de red.
+void reset_session() {
+    // Evitar acciones, imágenes y texto atrasados después de Finalizar o de un corte.
+    for (auto it = g->cola.begin(); it != g->cola.end();) {
+        const uint8_t type = it->datos[3];
+        if (it->video || type == KR_FRAME_INPUT || type == KR_FRAME_CLIPBOARD) {
+            if (it->video) --g->videos;
+            it = g->cola.erase(it);
+        } else ++it;
+    }
+    g->vista.rol = Rol::Ninguno;
+    g->vista.permisos = 0;
+    g->injected.release(inject);
+    g->clipboard.clear();
+    g->clipboardPending = false;
+    SecureZeroMemory(g->password, sizeof g->password);
+    g->passwordSize = 0;
+    g->requestPending = false;
+    InterlockedExchange(&g->capturando, 0);
+}
+
+// El hilo del relay deriva la prueba sin retener el bloqueo ni detener la interfaz.
+void prepare_request() {
+    kr_msg_session_request m{};
+    char password[128];
+    size_t size;
+    uint32_t generation;
+    {
+        Bloqueo lock(&g->cs);
+        if (!g->requestPending) return;
+        generation = g->vista.generation;
+        m.target_code = g->vista.otro;
+        m.permissions = kSessionPermissions;
+        std::memcpy(m.session_id, g->sesion, sizeof m.session_id);
+        size = g->passwordSize;
+        std::memcpy(password, g->password, size);
+        SecureZeroMemory(g->password, sizeof g->password);
+        g->passwordSize = 0;
+    }
+    const bool ok = !size || kr_access_proof(password, size, m.target_code, m.access_proof) == KR_OK;
+    SecureZeroMemory(password, sizeof password);
+    m.access_proof_size = size ? 32u : 0u;
+    Bloqueo lock(&g->cs);
+    if (g->requestPending && generation == g->vista.generation) {
+        auto frame = ok ? mensaje(KR_FRAME_SESSION_REQUEST, m, kr_msg_encode_session_request) : std::vector<uint8_t>();
+        g->requestPending = false;
+        if (frame.empty()) {
+            reset_session();
+            poner_aviso(L"No se pudo preparar la solicitud.");
+            avisar();
+        } else encolar(std::move(frame));
+    }
+    SecureZeroMemory(&m, sizeof m);
 }
 
 // ---- Captura (equipo asistido) ------------------------------------------------------------
@@ -127,9 +202,8 @@ void fin_por_error_local(const wchar_t* texto) {
     Bloqueo b(&g->cs);
     if (g->vista.rol != Rol::Compartiendo) return;
     encolar(cierre(g->sesion, KR_CLOSE_ERROR));
-    g->vista.rol = Rol::Ninguno;
+    reset_session();
     poner_aviso(texto);
-    InterlockedExchange(&g->capturando, 0);
     avisar();
 }
 
@@ -172,7 +246,7 @@ unsigned __stdcall hilo_captura(void*) {
             // Sin lugar en la cola (red lenta) se saltea el cuadro sin codificarlo.
             if (lugar) {
                 kr_packet pk;
-                if (kr_encoder_encode(enc, &img, forzar || t0 - ultima_clave > kClaveCadaMs ? 1 : 0, &pk) == KR_OK &&
+                if (kr_encoder_encode(enc, &img, forzar || t0 - ultima_clave >= kClaveCadaMs ? 1 : 0, &pk) == KR_OK &&
                     pk.size > 0) {
                     forzar = false;
                     if (pk.keyframe) ultima_clave = t0;
@@ -207,7 +281,7 @@ unsigned __stdcall hilo_captura(void*) {
 
 void esperar_captura() {
     if (g->captura != nullptr) {
-        WaitForSingleObject(g->captura, 5000);
+        WaitForSingleObject(g->captura, INFINITE);
         CloseHandle(g->captura);
         g->captura = nullptr;
     }
@@ -215,8 +289,6 @@ void esperar_captura() {
 
 // Solo desde el hilo de la interfaz (o al terminar): espera al hilo anterior antes de crear otro.
 void iniciar_captura() {
-    esperar_captura();
-    InterlockedExchange(&g->capturando, 1);
     g->captura = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, hilo_captura, nullptr, 0, nullptr));
     if (g->captura == nullptr) fin_por_error_local(L"No se pudo iniciar la captura de pantalla.");
 }
@@ -280,8 +352,7 @@ void fin_por_corte() {
     g->videos = 0;
     if (g->vista.rol != Rol::Ninguno) {
         const bool habia_sesion = g->vista.rol != Rol::Pidiendo && g->vista.rol != Rol::Preguntado;
-        g->vista.rol = Rol::Ninguno;
-        InterlockedExchange(&g->capturando, 0);
+        reset_session();
         poner_aviso(habia_sesion ? L"Se cortó la conexión: la sesión terminó." : L"Se cortó la conexión con el servicio.");
         avisar();
     }
@@ -289,7 +360,7 @@ void fin_por_corte() {
 
 struct Procesador {
     bool bienvenido = false;
-    uint32_t ping = 20;
+    uint32_t ping = 20, ownCode = 0;
     kr_decoder* dec = nullptr;
 
     ~Procesador() { kr_decoder_close(dec); }
@@ -322,6 +393,7 @@ struct Procesador {
                 if (bienvenido || kr_msg_decode_welcome(d, c.size(), &w) != KR_OK) return false;
                 bienvenido = true;
                 ping = w.ping_interval;
+                ownCode = w.code;
                 publicar_relay(EstadoRelay::Conectado);
                 return true;
             }
@@ -335,10 +407,28 @@ struct Procesador {
                     encolar(rechazo(m.session_id, KR_REJECT_BUSY));
                     return true;
                 }
+                if (m.access_proof_size) {
+                    const ULONGLONG now = GetTickCount64();
+                    uint8_t expected[32]{};
+                    const bool enabled = !g->attempts.blocked(now) && m.target_code == ownCode &&
+                        leer_vista().codigo == ownCode && load_access(g->config.carpeta, ownCode, expected);
+                    const bool allowed = g->attempts.verify(now, enabled, expected, m.access_proof);
+                    SecureZeroMemory(expected, sizeof expected);
+                    SecureZeroMemory(m.access_proof, sizeof m.access_proof);
+                    if (!allowed) {
+                        encolar(rechazo(m.session_id, KR_REJECT_WRONG_PASSWORD));
+                        return true;
+                    }
+                }
+                if (!(m.permissions & KR_PERM_VIEW) || m.target_code != ownCode) {
+                    encolar(rechazo(m.session_id, KR_REJECT_DECLINED));
+                    return true;
+                }
                 std::memcpy(g->sesion, m.session_id, KR_SESSION_ID_SIZE);
-                g->vista.rol = Rol::Preguntado;
+                ++g->vista.generation;
+                g->vista.rol = m.access_proof_size ? Rol::Preparando : Rol::Preguntado;
                 g->vista.quien = ancho(m.technician_name);
-                g->vista.permisos = m.permissions;
+                g->vista.permisos = m.permissions & kSessionPermissions;
                 avisar();
                 return true;
             }
@@ -347,6 +437,8 @@ struct Procesador {
                 if (kr_msg_decode_session_accept(d, c.size(), &m) != KR_OK) return false;
                 Bloqueo b(&g->cs);
                 if (g->vista.rol == Rol::Pidiendo && es_mia(m.session_id)) {
+                    if (g->requestPending || !(m.granted_permissions & KR_PERM_VIEW) ||
+                        (m.granted_permissions & ~kSessionPermissions)) return false;
                     g->vista.rol = Rol::Viendo;
                     g->vista.permisos = m.granted_permissions;
                     avisar();
@@ -358,9 +450,28 @@ struct Procesador {
                 if (kr_msg_decode_session_reject(d, c.size(), &m) != KR_OK) return false;
                 Bloqueo b(&g->cs);
                 if (g->vista.rol == Rol::Pidiendo && es_mia(m.session_id)) {
-                    g->vista.rol = Rol::Ninguno;
+                    reset_session();
                     poner_aviso(texto_rechazo(m.reason));
                     avisar();
+                }
+                return true;
+            }
+            case KR_FRAME_INPUT: {
+                kr_msg_input m{};
+                if (kr_msg_decode_input(d, c.size(), &m) != KR_OK) return true;
+                Bloqueo lock(&g->cs);
+                if (g->vista.rol == Rol::Compartiendo && (g->vista.permisos & KR_PERM_CONTROL) &&
+                    es_mia(m.session_id) && inject(m)) g->injected.record(m);
+                return true;
+            }
+            case KR_FRAME_CLIPBOARD: {
+                kr_msg_clipboard m{};
+                if (kr_msg_decode_clipboard(d, c.size(), &m) != KR_OK) return true;
+                Bloqueo lock(&g->cs);
+                if (clipboard_allowed(g->vista) && es_mia(m.session_id)) {
+                    if (m.size) g->clipboard.assign(reinterpret_cast<const char*>(m.text), m.size);
+                    else g->clipboard.clear();
+                    if (!g->clipboardPending) g->clipboardPending = PostMessageW(g->ventana, g->mensaje, 2, 0) != 0;
                 }
                 return true;
             }
@@ -381,8 +492,7 @@ struct Procesador {
                 Bloqueo b(&g->cs);
                 const Rol r = g->vista.rol;
                 if (r != Rol::Ninguno && es_mia(m.session_id)) {
-                    g->vista.rol = Rol::Ninguno;
-                    InterlockedExchange(&g->capturando, 0);
+                    reset_session();
                     if (r == Rol::Preguntado) poner_aviso(L"La solicitud de asistencia se canceló.");
                     else if (m.reason == KR_CLOSE_ERROR) poner_aviso(L"Se cortó la conexión con el otro equipo.");
                     else poner_aviso(r == Rol::Compartiendo ? L"El técnico terminó la sesión."
@@ -414,6 +524,8 @@ bool conexion(const Identidad& id) {
     int error = 0;
     SOCKET s = conectar_socket(g->config.url, &g->cancelador, &error);
     if (s == INVALID_SOCKET) return false;
+    const int enabled = 1;
+    setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&enabled), sizeof enabled);
     WSAEVENT ev = WSACreateEvent();
     WSAEventSelect(s, ev, FD_READ | FD_WRITE | FD_CLOSE);  // también deja el socket no bloqueante
     Canal canal;
@@ -459,12 +571,15 @@ bool conexion(const Identidad& id) {
     DWORD ultimo_rx = inicio, ultimo_ping = inicio;
     std::vector<uint8_t> buf(65536);
     while (ok && WaitForSingleObject(g->parar, 0) == WAIT_TIMEOUT) {
+        prepare_request();
         // Escribir todo lo posible.
         for (;;) {
             if (enviado >= enviando.size()) {
                 Bloqueo b(&g->cs);
                 if (enviando_video) --g->videos;
                 enviando_video = false;
+                if (!enviando.empty() && (enviando[3] == KR_FRAME_SESSION_REQUEST || enviando[3] == KR_FRAME_HELLO))
+                    SecureZeroMemory(enviando.data(), enviando.size());
                 enviando.clear();
                 enviado = 0;
                 if (g->cola.empty()) break;
@@ -486,7 +601,11 @@ bool conexion(const Identidad& id) {
             if (!lector.agregar(buf.data(), static_cast<size_t>(r))) ok = false;
             uint8_t tipo = 0;
             std::vector<uint8_t> carga;
-            while (ok && lector.siguiente(&tipo, &carga)) ok = proc.procesar(tipo, carga);
+            while (ok && lector.siguiente(&tipo, &carga)) {
+                ok = proc.procesar(tipo, carga);
+                if (tipo == KR_FRAME_SESSION_REQUEST && !carga.empty()) SecureZeroMemory(carga.data(), carga.size());
+            }
+            if (lector.error()) ok = false;
         }
         proc.cerrar_decodificador_si_no_ve();
 
@@ -575,51 +694,98 @@ EstadoSesion leer_sesion() {
     return g->vista;
 }
 
-bool pedir_sesion(uint32_t codigo) {
-    if (g == nullptr) return false;
-    Bloqueo b(&g->cs);
+bool pedir_sesion(uint32_t codigo, const char* password, size_t size) {
+    if (!g || size > sizeof g->password || (size && !password) || codigo < 100000000 || codigo > 999999999) return false;
+    Bloqueo lock(&g->cs);
     if (g->vista.relay != EstadoRelay::Conectado || g->vista.rol != Rol::Ninguno) return false;
-    kr_msg_session_request m{};
-    if (kr_random_bytes(m.session_id, KR_SESSION_ID_SIZE) != KR_OK) return false;
-    m.target_code = codigo;
-    m.permissions = KR_PERM_VIEW;  // primera etapa: solo ver
-    std::vector<uint8_t> t = mensaje(KR_FRAME_SESSION_REQUEST, m, kr_msg_encode_session_request);
-    if (t.empty()) return false;
-    std::memcpy(g->sesion, m.session_id, KR_SESSION_ID_SIZE);
+    if (kr_random_bytes(g->sesion, KR_SESSION_ID_SIZE) != KR_OK) return false;
     {
         Bloqueo f(&g->cs_foto);
         g->foto.clear();
         g->foto_ancho = g->foto_alto = 0;
+        InterlockedExchange(&g->foto_avisada, 0);
     }
+    ++g->vista.generation;
     g->vista.rol = Rol::Pidiendo;
     g->vista.otro = codigo;
-    g->vista.permisos = KR_PERM_VIEW;
-    encolar(std::move(t));
+    g->vista.permisos = kSessionPermissions;
+    if (size) std::memcpy(g->password, password, size);
+    g->passwordSize = size;
+    g->requestPending = true;
+    SetEvent(g->hay_salida);
     avisar();
     return true;
 }
 
-void responder_solicitud(bool aceptar) {
-    if (g == nullptr) return;
-    bool capturar = false;
+void responder_solicitud(uint32_t permissions, uint32_t generation) {
+    if (!g) return;
+    Bloqueo lock(&g->cs);
+    if (g->vista.rol != Rol::Preguntado || generation != g->vista.generation) return;
+    g->vista.permisos &= permissions;
+    if (g->vista.permisos & KR_PERM_VIEW) g->vista.rol = Rol::Preparando;
+    else {
+        encolar(rechazo(g->sesion, KR_REJECT_DECLINED));
+        reset_session();
+    }
+    avisar();
+}
+
+void start_sharing(uint32_t generation) {
+    esperar_captura();
     {
-        Bloqueo b(&g->cs);
-        if (g->vista.rol != Rol::Preguntado) return;
-        if (aceptar && (g->vista.permisos & KR_PERM_VIEW)) {
-            kr_msg_session_accept m{};
-            std::memcpy(m.session_id, g->sesion, KR_SESSION_ID_SIZE);
-            m.granted_permissions = KR_PERM_VIEW;  // el control todavía no existe: nunca se concede
-            encolar(mensaje(KR_FRAME_SESSION_ACCEPT, m, kr_msg_encode_session_accept));
-            g->vista.rol = Rol::Compartiendo;
-            g->vista.permisos = KR_PERM_VIEW;
-            capturar = true;
-        } else {
-            encolar(rechazo(g->sesion, KR_REJECT_DECLINED));
-            g->vista.rol = Rol::Ninguno;
-        }
+        Bloqueo lock(&g->cs);
+        if (g->vista.rol != Rol::Preparando || generation != g->vista.generation) return;
+        kr_msg_session_accept m{};
+        std::memcpy(m.session_id, g->sesion, KR_SESSION_ID_SIZE);
+        m.granted_permissions = g->vista.permisos;
+        encolar(mensaje(KR_FRAME_SESSION_ACCEPT, m, kr_msg_encode_session_accept));
+        g->vista.rol = Rol::Compartiendo;
+        InterlockedExchange(&g->capturando, 1);
         avisar();
     }
-    if (capturar) iniciar_captura();
+    iniciar_captura();
+}
+
+bool send_input(kr_msg_input event, uint32_t generation) {
+    if (!g) return false;
+    Bloqueo lock(&g->cs);
+    if (g->vista.rol != Rol::Viendo || g->vista.generation != generation ||
+        !(g->vista.permisos & KR_PERM_CONTROL)) return false;
+    if (g->cola.size() >= 512) {
+        terminar_sesion();  // una red detenida no debe acumular acciones para ejecutarlas más tarde
+        return false;
+    }
+    std::memcpy(event.session_id, g->sesion, sizeof event.session_id);
+    auto frame = mensaje(KR_FRAME_INPUT, event, kr_msg_encode_input);
+    if (frame.empty()) return false;
+    encolar(std::move(frame));
+    return true;
+}
+
+void send_clipboard(const std::string& text, uint32_t generation) {
+    if (!g || text.size() > KR_MAX_CLIPBOARD_TEXT) return;
+    Bloqueo lock(&g->cs);
+    if (!clipboard_allowed(g->vista) || g->vista.generation != generation) return;
+    kr_msg_clipboard m{};
+    std::memcpy(m.session_id, g->sesion, sizeof m.session_id);
+    m.text = reinterpret_cast<const uint8_t*>(text.data());
+    m.size = text.size();
+    std::vector<uint8_t> bytes(text.size() + 32);
+    size_t n = 0;
+    if (kr_msg_encode_clipboard(&m, bytes.data(), bytes.size(), &n) != KR_OK) return;
+    if (!g->cola.empty() && g->cola.back().datos[3] == KR_FRAME_CLIPBOARD) g->cola.pop_back();
+    if (g->cola.size() >= 512) { terminar_sesion(); return; }
+    encolar(armar_trama(KR_FRAME_CLIPBOARD, bytes.data(), n));
+}
+
+bool take_clipboard(std::string& text, uint32_t generation) {
+    if (!g) return false;
+    Bloqueo lock(&g->cs);
+    if (!clipboard_allowed(g->vista) || g->vista.generation != generation || !g->clipboardPending) return false;
+    text.swap(g->clipboard);
+    g->clipboard.clear();
+    g->clipboardPending = false;
+    return true;
 }
 
 void terminar_sesion() {
@@ -628,11 +794,14 @@ void terminar_sesion() {
         Bloqueo b(&g->cs);
         switch (g->vista.rol) {
             case Rol::Ninguno: return;
+            case Rol::Pidiendo:
+                if (!g->requestPending) encolar(cierre(g->sesion, KR_CLOSE_USER));
+                break;
+            case Rol::Preparando:
             case Rol::Preguntado: encolar(rechazo(g->sesion, KR_REJECT_DECLINED)); break;
             default: encolar(cierre(g->sesion, KR_CLOSE_USER)); break;
         }
-        g->vista.rol = Rol::Ninguno;
-        InterlockedExchange(&g->capturando, 0);
+        reset_session();
         avisar();
     }
 }

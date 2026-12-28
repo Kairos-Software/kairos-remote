@@ -17,14 +17,21 @@ inline std::vector<uint8_t> armar_trama(uint8_t tipo, const uint8_t* carga, size
 
 class LectorTramas {
 public:
+    // Aplicar límites específicos antes de esperar o reservar la carga anunciada.
+    static bool invalid(const uint8_t* bytes, size_t n) {
+        kr_frame_header h{};
+        const kr_status st = kr_frame_decode_header(bytes, n, &h);
+        if (st == KR_NEED_MORE) return false;
+        return st != KR_OK || (h.type == KR_FRAME_INPUT && h.payload_length > KR_MAX_INPUT_PAYLOAD) ||
+               (h.type == KR_FRAME_CLIPBOARD && h.payload_length > KR_MAX_CLIPBOARD_PAYLOAD);
+    }
+
     // Agrega bytes recibidos. false si el flujo dejó de ser válido: hay que cortar la conexión.
     bool agregar(const uint8_t* datos, size_t n) {
         if (error_) return false;
         buf_.insert(buf_.end(), datos, datos + n);
         if (buf_.size() - inicio_ > 0) {
-            kr_frame_header h;
-            const kr_status st = kr_frame_decode_header(buf_.data() + inicio_, buf_.size() - inicio_, &h);
-            if (st != KR_OK && st != KR_NEED_MORE) error_ = true;
+            error_ = invalid(buf_.data() + inicio_, buf_.size() - inicio_);
         }
         return !error_;
     }
@@ -52,9 +59,7 @@ public:
                 inicio_ = 0;
             }
             // Lo que sigue también se valida ya, aunque la cabecera esté incompleta.
-            kr_frame_header sig;
-            const kr_status st = kr_frame_decode_header(buf_.data() + inicio_, buf_.size() - inicio_, &sig);
-            if (st != KR_OK && st != KR_NEED_MORE) error_ = true;
+            error_ = invalid(buf_.data() + inicio_, buf_.size() - inicio_);
         }
         return true;
     }

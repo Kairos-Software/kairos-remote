@@ -19,7 +19,7 @@ try {
  Assert-Step
  javac --release 8 -d classes ar/com/grupokairos/remote/R.java
  Assert-Step
- java -cp "$k/lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect "$PSScriptRoot/Main.kt" -classpath "$k/lib/kotlin-stdlib.jar;$a;classes" -d code.jar
+ java -cp "$k/lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect (Get-ChildItem "$PSScriptRoot/*.kt").FullName -classpath "$k/lib/kotlin-stdlib.jar;$a;classes" -d code.jar
  Assert-Step
  jar uf code.jar -C classes .
  Assert-Step

@@ -69,6 +69,17 @@ extern "C" kr_status kr_capturer_frame(kr_capturer* c, kr_image* image) {
                 SRCCOPY | CAPTUREBLT)) {
         return KR_ERR_SYSTEM;
     }
+    // El origen del monitor principal es (0,0). El punto activo no siempre está en la esquina.
+    CURSORINFO cursor{};
+    cursor.cbSize = sizeof cursor;
+    ICONINFO icon{};
+    if (GetCursorInfo(&cursor) && (cursor.flags & CURSOR_SHOWING) && GetIconInfo(cursor.hCursor, &icon)) {
+        DrawIconEx(c->memory, cursor.ptScreenPos.x - static_cast<int>(icon.xHotspot),
+                   cursor.ptScreenPos.y - static_cast<int>(icon.yHotspot), cursor.hCursor,
+                   0, 0, 0, nullptr, DI_NORMAL);
+        if (icon.hbmColor) DeleteObject(icon.hbmColor);
+        if (icon.hbmMask) DeleteObject(icon.hbmMask);
+    }
     GdiFlush();
     image->pixels = static_cast<const uint8_t*>(c->bits);
     image->width = c->width;

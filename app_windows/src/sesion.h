@@ -16,12 +16,14 @@ enum class Rol {
     Pidiendo,      // técnico: esperando que el otro equipo acepte
     Viendo,        // técnico: sesión aceptada, recibe la pantalla
     Preguntado,    // equipo asistido: hay una solicitud esperando respuesta
+    Preparando,    // autorización recibida, falta mostrar la barra local
     Compartiendo   // equipo asistido: está enviando su pantalla
 };
 
 struct EstadoSesion {
     EstadoRelay relay = EstadoRelay::Esperando;
     Rol rol = Rol::Ninguno;
+    uint32_t generation = 0;
     uint32_t otro = 0;        // técnico: ID del equipo pedido
     std::wstring quien;       // equipo asistido: "111 222 333 · NOMBRE", verificado por el relay
     uint32_t permisos = 0;    // pedidos (Preguntado) o concedidos (Viendo, Compartiendo)
@@ -35,14 +37,22 @@ struct ConfigSesiones {
     std::wstring carpeta;     // datos del equipo (identidad)
 };
 
-// mensaje: PostMessage(ventana, mensaje, 0, 0) al cambiar el estado; wParam 1 = fotograma nuevo.
+// mensaje: PostMessage(ventana, mensaje, 0, 0) al cambiar el estado; wParam 1 = fotograma, 2 = portapapeles.
 bool iniciar_sesiones(const ConfigSesiones& config, HWND ventana, UINT mensaje);
 void detener_sesiones(DWORD espera_ms);
 EstadoSesion leer_sesion();
 
 // Acciones de la interfaz.
-bool pedir_sesion(uint32_t codigo);          // false si no hay conexión con el relay o ya hay sesión
-void responder_solicitud(bool aceptar);
+constexpr uint32_t kSessionPermissions = KR_PERM_VIEW | KR_PERM_CONTROL | KR_PERM_CLIPBOARD;
+bool pedir_sesion(uint32_t codigo, const char* password, size_t size);
+void responder_solicitud(uint32_t permissions, uint32_t generation);
+void start_sharing(uint32_t generation);
+bool send_input(kr_msg_input event, uint32_t generation);
+void send_clipboard(const std::string& text, uint32_t generation);
+bool take_clipboard(std::string& text, uint32_t generation);
+inline bool clipboard_allowed(const EstadoSesion& state) {
+    return (state.rol == Rol::Viendo || state.rol == Rol::Compartiendo) && (state.permisos & KR_PERM_CLIPBOARD);
+}
 void terminar_sesion();
 
 // Último fotograma recibido (técnico), BGRA de arriba abajo, sin relleno entre filas. Llama a

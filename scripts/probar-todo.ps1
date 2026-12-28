@@ -39,7 +39,10 @@ try {
     Ejecutar 'Panel: PostgreSQL de desarrollo' { & $pyPanel scripts\pg_local.py iniciar }
     Ejecutar 'Panel: manage.py check' { & $pyPanel manage.py check }
     Ejecutar 'Panel: migraciones al dia' { & $pyPanel manage.py makemigrations --check --dry-run }
-    Ejecutar 'Panel: pruebas (manage.py test)' { & $pyPanel manage.py test proyecto dispositivos api usuarios relay }
+    Ejecutar 'Panel: pruebas (manage.py test)' { & $pyPanel manage.py test --noinput proyecto dispositivos api usuarios relay }
+    # App Android: APK (aapt2 + Kotlin + d8) y cliente del relay en la JVM contra el relay real (entrada 037).
+    Ejecutar 'Android: compilar APK (app_movil\compilar.ps1)' { & (Join-Path $raiz 'app_movil\compilar.ps1') | Out-Host }
+    Ejecutar 'Android: protocolo y cliente del relay (app_movil\pruebas\probar.ps1)' { & (Join-Path $raiz 'app_movil\pruebas\probar.ps1') | Out-Host }
   } finally { Pop-Location }
 
   # Motor C++: libvpx precompilada por arquitectura, luego CMake + ctest + verificacion de Windows.

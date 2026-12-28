@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <string>
 
 static int failures = 0;
 #define CHECK(cond)                                                       \
@@ -141,7 +142,9 @@ void test_accept_reject_close() {
     r.reason = 99;
     CHECK(kr_msg_encode_session_reject(&r, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
     const uint8_t reject_6[] = {0x0A, 16, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0x10, 6};
-    CHECK(kr_msg_decode_session_reject(reject_6, sizeof reject_6, &r2) == KR_ERR_ARGUMENT);  // motivo desconocido
+    CHECK(kr_msg_decode_session_reject(reject_6, sizeof reject_6, &r2) == KR_OK && r2.reason == KR_REJECT_WRONG_PASSWORD);
+    CHECK(kr_msg_encode_session_reject(&r2, buf, sizeof buf, &n) == KR_OK && n == sizeof reject_6);
+    CHECK(std::memcmp(buf, reject_6, sizeof reject_6) == 0);
 
     kr_msg_close c{};
     fill(c.session_id, KR_SESSION_ID_SIZE, 3);
@@ -150,6 +153,125 @@ void test_accept_reject_close() {
     kr_msg_close c2{};
     CHECK(kr_msg_decode_close(buf, n, &c2) == KR_OK && c2.reason == 2);
     CHECK(std::memcmp(c2.session_id, c.session_id, KR_SESSION_ID_SIZE) == 0);
+}
+
+std::string hex_bytes(const uint8_t* p, size_t n) {
+    std::string value;
+    const char digits[] = "0123456789abcdef";
+    for (size_t i = 0; i < n; ++i) {
+        value += digits[p[i] >> 4];
+        value += digits[p[i] & 15];
+    }
+    return value;
+}
+
+void test_access() {
+    kr_msg_session_request m{}, back{};
+    for (int i = 0; i < 16; ++i) m.session_id[i] = static_cast<uint8_t>(i + 1);
+    m.target_code = 960833734;
+    m.permissions = 7;
+    const std::string expected = "c2b0980d4e38dfe89f87cf6f7ea539e3e323e5ddca0c7a31b90ae2ff70621811";
+    const char password[] = "Clave-Prueba-2026";
+    CHECK(kr_access_proof(password, sizeof password - 1, m.target_code, m.access_proof) == KR_OK);
+    CHECK(hex_bytes(m.access_proof, 32) == expected);
+    m.access_proof_size = 32;
+    uint8_t buf[256]{};
+    size_t n = 0;
+    CHECK(kr_msg_encode_session_request(&m, buf, sizeof buf, &n) == KR_OK);
+    CHECK(hex_bytes(buf, n) == "0a100102030405060708090a0b0c0d0e0f1010c6d194ca0318072a20" + expected);
+    CHECK(kr_msg_decode_session_request(buf, n, &back) == KR_OK && back.access_proof_size == 32);
+    CHECK(hex_bytes(back.access_proof, 32) == expected);
+    buf[27] = 31;
+    CHECK(kr_msg_decode_session_request(buf, 59, &back) == KR_ERR_ARGUMENT);
+    m.access_proof_size = 33;
+    CHECK(kr_msg_encode_session_request(&m, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    const char other[] = "ñandú 123";
+    CHECK(kr_access_proof(other, sizeof other - 1, 123456789, buf) == KR_OK);
+    CHECK(hex_bytes(buf, 32) == "6a2038f2a0294e35e3cd12e27857d6305247396cc3b085f59da8bfcb43f4e341");
+    CHECK(kr_access_proof("", 0, m.target_code, buf) == KR_ERR_ARGUMENT);
+    CHECK(kr_access_proof(nullptr, 1, m.target_code, buf) == KR_ERR_ARGUMENT);
+    CHECK(kr_access_proof("x", 1, 0, buf) == KR_ERR_ARGUMENT);
+    CHECK(kr_access_proof("\xff", 1, m.target_code, buf) == KR_ERR_ARGUMENT);
+    CHECK(kr_access_proof("x", 1, m.target_code, nullptr) == KR_ERR_ARGUMENT);
+    CHECK(kr_access_proof(std::string(129, 'x').data(), 129, m.target_code, buf) == KR_ERR_ARGUMENT);
+}
+
+void test_control() {
+    kr_msg_input m{}, out{};
+    uint8_t buf[256]{};
+    size_t n = 0;
+    auto invalid = [&] { CHECK(kr_msg_encode_input(&m, buf, sizeof buf, &n) == KR_ERR_ARGUMENT); };
+    m.kind = 1;
+    invalid();
+    m.session_id[0] = 1;
+    m.x = 65536;
+    invalid();
+    m.x = 65535;
+    m.y = 65536;
+    invalid();
+    m.y = 123;
+    for (unsigned kind = 1; kind <= 7; ++kind) {
+        m.kind = kind;
+        m.button = 3;
+        m.key = 254;
+        m.wheel = -1200;
+        std::memcpy(m.text, "á", sizeof "á");
+        CHECK(kr_msg_encode_input(&m, buf, sizeof buf, &n) == KR_OK);
+        CHECK(kr_msg_decode_input(buf, n, &out) == KR_OK);
+        CHECK(out.kind == kind && out.x == 65535 && out.y == 123 && out.button == 3 &&
+              out.wheel == -1200 && out.key == 254 && std::strcmp(out.text, "á") == 0);
+        buf[19] = 8;
+        CHECK(kr_msg_decode_input(buf, n, &out) == KR_ERR_ARGUMENT);
+    }
+    m.kind = 0; invalid();
+    m.kind = 8; invalid();
+    m.kind = 2; m.button = 0; invalid();
+    m.kind = 3; m.button = 4; invalid();
+    m.kind = 4; m.wheel = 0; invalid();
+    m.wheel = 1201; invalid();
+    m.wheel = -1201; invalid();
+    m.kind = 5; m.key = 255; invalid();
+    m.kind = 6; m.key = 0; invalid();
+    m = {};
+    m.session_id[0] = 1;
+    m.kind = 7; invalid();
+    std::memset(m.text, 'x', sizeof m.text); invalid();
+    m.text[64] = 0;
+    CHECK(kr_msg_encode_input(&m, buf, sizeof buf, &n) == KR_OK);
+    CHECK(kr_msg_decode_input(buf, n, &out) == KR_OK);
+    buf[n - 1] = 0xff;
+    CHECK(kr_msg_decode_input(buf, n, &out) == KR_ERR_ARGUMENT);
+    buf[n - 2] = 0;
+    CHECK(kr_msg_decode_input(buf, n, &out) == KR_ERR_ARGUMENT);
+    m.text[0] = '\xff'; invalid();
+    CHECK(kr_msg_decode_input(buf, 4097, &out) == KR_ERR_TOO_LARGE);
+
+    kr_msg_clipboard clip{}, got{};
+    CHECK(kr_msg_encode_clipboard(&clip, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    clip.session_id[15] = 1;
+    CHECK(kr_msg_encode_clipboard(&clip, buf, sizeof buf, &n) == KR_OK);
+    CHECK(kr_msg_decode_clipboard(buf, n, &got) == KR_OK && got.size == 0);
+    buf[n] = 0x10;  // El texto debe ser un campo con longitud, nunca un escalar.
+    buf[n + 1] = 65;
+    CHECK(kr_msg_decode_clipboard(buf, n + 2, &got) == KR_ERR_ARGUMENT);
+    clip.size = 1;
+    CHECK(kr_msg_encode_clipboard(&clip, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    std::vector<uint8_t> text(KR_MAX_CLIPBOARD_TEXT + 1, 'a'), wire(KR_MAX_CLIPBOARD_PAYLOAD);
+    clip.text = text.data();
+    clip.size = text.size();
+    CHECK(kr_msg_encode_clipboard(&clip, wire.data(), wire.size(), &n) == KR_ERR_ARGUMENT);
+    --clip.size;
+    CHECK(kr_msg_encode_clipboard(&clip, wire.data(), wire.size(), &n) == KR_OK);
+    CHECK(kr_msg_decode_clipboard(wire.data(), n, &got) == KR_OK && got.size == clip.size &&
+          got.text == wire.data() + n - clip.size);
+    wire[n - 1] = 0xe0;
+    CHECK(kr_msg_decode_clipboard(wire.data(), n, &got) == KR_ERR_ARGUMENT);
+    CHECK(kr_msg_decode_clipboard(wire.data(), wire.size() + 1, &got) == KR_ERR_TOO_LARGE);
+    for (const char* bad : {"\xc0\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xe0\x80\x80", "\xf0\x80\x80\x80"}) {
+        clip.text = reinterpret_cast<const uint8_t*>(bad);
+        clip.size = std::strlen(bad);
+        CHECK(kr_msg_encode_clipboard(&clip, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    }
 }
 
 void test_video() {
@@ -213,6 +335,10 @@ void test_random_input() {
         kr_msg_session_reject r{};
         kr_msg_video v{};
         kr_msg_close c{};
+        kr_msg_input event{};
+        kr_msg_clipboard clip{};
+        accepted += kr_msg_decode_input(junk.data(), junk.size(), &event) == KR_OK;
+        accepted += kr_msg_decode_clipboard(junk.data(), junk.size(), &clip) == KR_OK;
         accepted += kr_msg_decode_hello(junk.data(), junk.size(), &h) == KR_OK;
         accepted += kr_msg_decode_session_request(junk.data(), junk.size(), &q) == KR_OK;
         accepted += kr_msg_decode_session_accept(junk.data(), junk.size(), &a) == KR_OK;
@@ -224,7 +350,7 @@ void test_random_input() {
         accepted += kr_msg_decode_close(junk.data(), junk.size(), &c) == KR_OK;
         if (h.client_version[0] != '\0') CHECK(std::memchr(h.client_version, 0, sizeof h.client_version) != nullptr);
     }
-    std::printf("entradas aleatorias: 12000 decodificaciones, %d aceptadas tras validar, sin fallos\n", accepted);
+    std::printf("entradas aleatorias: 16000 decodificaciones, %d aceptadas tras validar, sin fallos\n", accepted);
 }
 
 void test_arguments() {
@@ -245,6 +371,8 @@ int main() {
     test_welcome();
     test_session_request();
     test_accept_reject_close();
+    test_access();
+    test_control();
     test_video();
     test_frame_with_message();
     test_random_input();

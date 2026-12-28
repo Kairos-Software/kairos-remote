@@ -14,6 +14,7 @@
 #include "inventario.h"
 #include "raices_panel.h"
 #include "sesion.h"
+#include "control.h"
 #include "trabajador.h"
 
 #include <windows.h>
@@ -179,10 +180,12 @@ void texto(Graphics& g, const std::wstring& t, const wchar_t* familia, INT estil
     g.DrawString(t.c_str(), -1, &f, caja, &fmt, &b);
 }
 
+#include "access_ui.inc"
 #include "preferences.inc"
 
 #include "home.inc"
 
+#include "clipboard.inc"
 #include "sesion_ui.inc"
 
 void dibujar(HDC hdc, int ancho, int alto) {
@@ -226,8 +229,14 @@ void dibujar(HDC hdc, int ancho, int alto) {
         }
     }
 
+    if (destinationPassword && (settingsOpen || page)) ShowWindow(destinationPassword, SW_HIDE);
     if (!settingsOpen) {
         paintHome(g, W, H, v, p);
+        if (destinationPassword && !page) {
+            SetWindowPos(destinationPassword, nullptr, static_cast<int>(passwordBox.X), static_cast<int>(passwordBox.Y),
+                         static_cast<int>(passwordBox.Width), static_cast<int>(passwordBox.Height),
+                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
         return;
     }
 
@@ -292,6 +301,19 @@ void togglePreferences(HWND hwnd) {
 
 LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+        case WM_CTLCOLOREDIT:
+            if (reinterpret_cast<HWND>(lp) == destinationPassword) {
+                HDC dc = reinterpret_cast<HDC>(wp);
+                SetTextColor(dc, RGB(230, 244, 255));
+                SetBkColor(dc, RGB(4, 12, 26));
+                SetDCBrushColor(dc, RGB(4, 12, 26));
+                return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+            }
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        case WM_CLIPBOARDUPDATE:
+            clip.retries = 0;
+            syncClipboard(hwnd);
+            return 0;
         case WM_APP_ESTADO:
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
@@ -349,11 +371,13 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_TIMER:
+            if (wp == 2) { syncClipboard(hwnd); return 0; }
             KillTimer(hwnd, 1);
             copiado = false;
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         case WM_LBUTTONUP:
+            SetFocus(hwnd);
             if (settingsOpen) {
                 const REAL x = static_cast<REAL>(LOWORD(lp)), y = static_cast<REAL>(HIWORD(lp));
                 if(backBox.Contains(x,y)) togglePreferences(hwnd);
@@ -416,10 +440,13 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if(wp==VK_RETURN || wp==VK_SPACE)changePreference(focused);
                 InvalidateRect(hwnd,nullptr,FALSE);
             }
-            else if(wp==VK_ESCAPE){ page=0; target.clear(); feedback.clear(); editing=false; InvalidateRect(hwnd,nullptr,FALSE); }
+            else if(wp==VK_TAB && !page) SetFocus(destinationPassword);
+            else if(wp==VK_ESCAPE){ SetWindowTextW(destinationPassword, L""); page=0; target.clear(); feedback.clear(); editing=false; InvalidateRect(hwnd,nullptr,FALSE); }
             else if (wp == 'C' && (GetKeyState(VK_CONTROL) & 0x8000) != 0) copiar_codigo(hwnd);
             return 0;
         case WM_DESTROY:
+            watchClipboard(hwnd, EstadoSesion{});
+            terminar_sesion();
             PostQuitMessage(0);
             return 0;
         default:
@@ -553,12 +580,18 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
     RegisterClassExW(&wc);
     registrarVentanasSesion(instancia);
 
-    HWND hwnd = CreateWindowExW(0, kClase, L"Kairos Remote", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+    HWND hwnd = CreateWindowExW(0, kClase, L"Kairos Remote", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                                 1100, 720, nullptr, nullptr, instancia, nullptr);
     if (hwnd == nullptr) {
         error_y_salir(L"No se pudo crear la ventana.");
         return 3;
     }
+    destinationPassword = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL,
+                                          0, 0, 0, 0, hwnd, nullptr, instancia, nullptr);
+    if (!destinationPassword) { error_y_salir(L"No se pudo crear el campo de contraseña."); return 3; }
+    SendMessageW(destinationPassword, EM_SETPASSWORDCHAR, L'*', 0);
+    SendMessageW(destinationPassword, EM_SETLIMITTEXT, 129, 0);
+    SendMessageW(destinationPassword, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), FALSE);
     ShowWindow(hwnd, SW_SHOWMAXIMIZED);  // requisito: ocupa toda la pantalla
     UpdateWindow(hwnd);
 
@@ -568,6 +601,14 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+        if (m.hwnd == destinationPassword && m.message == WM_KEYDOWN &&
+            (m.wParam == VK_RETURN || m.wParam == VK_TAB || m.wParam == VK_ESCAPE || m.wParam == VK_F2)) {
+            SetFocus(hwnd);
+            if (m.wParam == VK_RETURN) validateTarget();
+            if (m.wParam == VK_ESCAPE || m.wParam == VK_F2) SendMessageW(hwnd, WM_KEYDOWN, m.wParam, m.lParam);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            continue;
+        }
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }

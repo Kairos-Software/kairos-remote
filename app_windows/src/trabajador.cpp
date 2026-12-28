@@ -171,6 +171,7 @@ unsigned __stdcall hilo_principal(void*) {
             espera_red = 5;
             siguiente = intervalo;
             if (r.reply.code != id.codigo) {
+                if (!remove_access(g->config.carpeta)) registrar("no se pudo borrar la prueba del ID anterior");
                 id.codigo = r.reply.code;
                 if (!guardar_identidad(g->config.carpeta, id)) registrar("aviso: no se pudo guardar el ID recibido");
             }

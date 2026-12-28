@@ -171,7 +171,7 @@ class RelayTests(TestCase):
 
         tipo, carga = await caja.recibir()
         self.assertEqual(tipo, Tipo.SESSION_REQUEST)
-        _, destino, permisos, nombre = p.leer_solicitud(carga)
+        _, destino, permisos, nombre, _ = p.leer_solicitud(carga)
         # El nombre que mandó el técnico no llega: el relay pone su ID verificado.
         self.assertEqual((destino, permisos, nombre), (123456789, 3, '111 222 333 · SOPORTE-01'))
         self.assertEqual((await self.sesion_bd(sesion)).estado, 'solicitada')

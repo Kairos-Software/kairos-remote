@@ -3,6 +3,7 @@
 // ingreso segmentado del ID remoto y una franja con el estado real del panel y del equipo.
 // Todo se dibuja con GDI+ (Windows Vista en adelante) y se adapta a cualquier tamaño y DPI.
 #include "destination.h"
+RectF passwordBox;
 RectF menu[4], requestBox, entryBox, recentBox;
 std::wstring target, feedback;
 int page = 0;
@@ -547,22 +548,25 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
         etiqueta(RectF(tx, dar.Y + ip + ic * .55f, dar.Width - (tx - dar.X) - ip, ic * .48f),
                  L"Ingresá el ID del equipo que vas a asistir.", 13.5f * u, 0x93abc8);
         const REAL izq = dar.X + ip, anchoIn = dar.Width - ip * 2;
-        const REAL hBoton = std::max(38.f, std::min(48.f * u, cardH * .16f));
-        const REAL hCampo = std::max(40.f, std::min(64.f * u, cardH * .22f));
-        const REAL yB = dar.Y + cardH - ip - hBoton - 22.f * u;
-        const REAL arriba = dar.Y + ip + ic + 14.f * u, abajo = yB - 12.f * u;
-        const REAL hRot = 26.f * u, hNota = cardH > 300 ? 34.f * u : 0.f;
-        const REAL bloque = hRot + hCampo + hNota;
-        const REAL yR = std::max(arriba, arriba + (abajo - arriba - bloque) / 2);
-        etiqueta(RectF(izq, yR, anchoIn, 18.f * u), espaciado(L"ID DEL EQUIPO REMOTO"), 11.f * u, 0x8199b8, true);
+        const bool compact = cardH < 265.f * u || cardH < 230.f;
+        const REAL hBoton = std::min(48.f * u, cardH * .16f);
+        const REAL yB = dar.Y + cardH - (compact ? 4.f : ip) - hBoton - 22.f * u;
+        const REAL arriba = dar.Y + ip + ic + (compact ? 2.f : 10.f * u);
+        const REAL gapIn = compact ? 3.f : 8.f * u;
+        const REAL hRot = compact ? 0.f : 20.f * u;
+        const REAL hPass = std::min(34.f * u, std::max(19.f, (yB - arriba - hRot) * .35f));
+        const REAL hCampo = std::max(15.f, std::min(60.f * u, yB - arriba - hRot - hPass - gapIn * 2));
+        const REAL yR = arriba + std::max(0.f, (yB - arriba - hRot - hCampo - hPass - gapIn * 2) / 2);
+        if (!compact) etiqueta(RectF(izq, yR, anchoIn, hRot), espaciado(L"ID DEL EQUIPO REMOTO"), 11.f * u, 0x8199b8, true);
         const REAL yC = yR + hRot;
         entryBox = RectF(izq, yC, anchoIn, hCampo);
-        if (hNota > 0) {
-            const REAL t = 15.f * u;
-            dibujarIcono(g, IcoCandado, izq, yC + hCampo + (hNota - t) / 2 + 2, t, kVerde);
-            etiqueta(RectF(izq + t + 8.f * u, yC + hCampo + 2, anchoIn - t - 8.f * u, hNota),
-                     L"El equipo asistido siempre debe aceptar la solicitud.", 12.5f * u, 0x93abc8);
-        }
+        const REAL passLabel = anchoIn * .46f;
+        passwordBox = RectF(izq + passLabel, yC + hCampo + gapIn, anchoIn - passLabel, hPass);
+        etiqueta(RectF(izq, passwordBox.Y, passLabel - 4, hPass), L"Contraseña (opcional)", 13.f * u, kTenue);
+        GraphicsPath border;
+        redondeado(border, passwordBox.X - 2, passwordBox.Y - 1, passwordBox.Width + 4, hPass + 2, 3.f);
+        Pen outline(rgb(0x426287), 1.f);
+        g.DrawPath(&outline, &border);
         // Tres bloques de tres cifras.
         const REAL sep = 10.f * u, bw = (anchoIn - sep * 2) / 3;
         const REAL tamDig = ajustar(g, L"000", L"Segoe UI", FontStyleBold, std::min(hCampo * .52f, 30.f * u), bw - 12);
@@ -595,7 +599,7 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
         const std::wstring aviso = !feedback.empty() ? feedback
                                    : target.empty() && !editing ? L"Hacé clic en las casillas y escribí las 9 cifras."
                                                                 : L"Enter para conectar · Esc para borrar";
-        etiqueta(RectF(izq, dar.Y + cardH - ip - 14.f * u, anchoIn, 22.f * u), aviso, 12.5f * u,
+        etiqueta(RectF(izq, yB + hBoton + 1.f, anchoIn, 22.f * u), aviso, 12.5f * u,
                  feedback.empty() ? 0x8199b8 : 0xffd27a, false, StringAlignmentCenter);
     }
 
@@ -657,7 +661,14 @@ void validateTarget() {
     else if (s.relay != EstadoRelay::Conectado) feedback = L"Sin conexión con el servicio de sesiones. Se reintenta solo.";
     else {
         const uint32_t codigo = static_cast<uint32_t>(std::wcstoul(target.c_str(), nullptr, 10));
-        feedback = pedir_sesion(codigo) ? L"Esperando que " + formatear_codigo(codigo) + L" acepte la solicitud…"
+        Password password;
+        if (!password.read(destinationPassword)) {
+            feedback = L"Contraseña inválida o de más de 128 bytes.";
+            return;
+        }
+        SetWindowTextW(destinationPassword, L"");
+        SendMessageW(destinationPassword, EM_EMPTYUNDOBUFFER, 0, 0);
+        feedback = pedir_sesion(codigo, password.bytes, password.size) ? L"Esperando que " + formatear_codigo(codigo) + L" acepte la solicitud…"
                                         : L"No se pudo enviar la solicitud. Probá de nuevo.";
     }
 }

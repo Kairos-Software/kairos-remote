@@ -20,6 +20,7 @@ Group groups[] = {
         {L"size",L"Tamaño del ID",{L"Normal",L"Grande",L"Compacto"},0},
         SWITCH("simple","Fondo sin brillo")}},
     {L"Seguridad", {
+        {L"configureAccess",L"Acceso sin confirmación",{L"Configurar"},0},
         {L"access",L"Permiso sugerido",{L"Solo ver",L"Ver y controlar"},0},
         SWITCH("confirm","Confirmación extra"), SWITCH("block","Rechazar solicitudes")}},
     {L"Privacidad", {
@@ -49,12 +50,21 @@ std::wstring preferences;
 void loadPreferences() {
     preferences = g_config.carpeta + L"\\preferencias.ini";
     for (auto& group : groups) for (auto& field : group.fields) {
-        if (!field.key) continue;
+        if (!field.key || &field == &groups[2].fields[0]) continue;
         const UINT n = GetPrivateProfileIntW(L"Kairos", field.key, 0, preferences.c_str());
         field.value = n < 4 && field.values[n] ? static_cast<int>(n) : 0;
     }
 }
 void changePreference(int i) {
+    if (selected == 2 && i == 0) {
+        if (leer_sesion().rol != Rol::Ninguno) {
+            MessageBoxW(g_principal, L"Finalizá la sesión antes de cambiar el acceso.", L"Seguridad", MB_OK);
+            return;
+        }
+        saveFailed = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(100), g_principal,
+                                     accessDialog, leer_vista().codigo) == -1;
+        return;
+    }
     Option& field = groups[selected].fields[i];
     if (!field.key) return;
     int next = (field.value + 1) % 4;
@@ -113,7 +123,7 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL s) {
         RectF r(x+pad,y+line*static_cast<REAL>(i+1),width-2*pad,line-4);
         fieldBox[i]=r;
         box(r,0x112941,focused==i);
-        const bool live=selected==1 || (selected==0 && i==0) || (selected==3 && i<2);
+        const bool live=(selected==2 && i==0) || selected==1 || (selected==0 && i==0) || (selected==3 && i<2);
         const REAL offset=narrow?6.f:16.f;
         const REAL cap=r.Width*.60f-offset;
         const REAL first=r.Height>43?r.Height*.62f:r.Height;
@@ -142,6 +152,7 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL s) {
     const wchar_t* hint = selected==1 ? L"Clic para cambiar · Guardado local automático" :
         L"Clic para cambiar · Se guarda para futuras versiones";
     if(selected==0)hint=L"Clic para cambiar · Guardado automático en esta PC";
+    if(selected==2)hint=L"Configurá la contraseña de acceso para este ID";
     if(selected==3)hint=L"Solo los controles del ID están activos";
     if(selected==9)hint=L"Configuración guardada en este dispositivo";
     label(saveFailed?L"No se pudo guardar el ajuste":hint,RectF(x+pad,y+5*line,width-2*pad,line),

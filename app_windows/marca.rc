@@ -1,3 +1,21 @@
 1 ICON "../diseno_kairos_remote/marca/Icono.ico"
 2 RCDATA "../diseno_kairos_remote/marca/Logo.png"
 3 RCDATA "../diseno_kairos_remote/marca/Icono.png"
+
+#pragma code_page(65001)
+#include <windows.h>
+100 DIALOGEX 0, 0, 264, 162
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Kairos Remote · Seguridad"
+FONT 9, "Segoe UI"
+BEGIN
+    CONTROL "Acceso sin confirmación", 101, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 11, 9, 240, 13
+    LTEXT "Quien conozca la contraseña podrá ver y controlar este equipo y compartir el portapapeles.", -1, 11, 27, 242, 25
+    LTEXT "Contraseña de acceso", -1, 11, 55, 105, 13
+    EDITTEXT 102, 118, 53, 135, 15, ES_PASSWORD | ES_AUTOHSCROLL
+    LTEXT "Confirmar contraseña", -1, 11, 77, 105, 13
+    EDITTEXT 103, 118, 75, 135, 15, ES_PASSWORD | ES_AUTOHSCROLL
+    LTEXT "Mínimo 8 caracteres. Máximo 128 bytes en UTF-8.", 104, 11, 98, 242, 28
+    DEFPUSHBUTTON "Guardar", IDOK, 120, 133, 63, 18
+    PUSHBUTTON "Cancelar", IDCANCEL, 190, 133, 63, 18
+END

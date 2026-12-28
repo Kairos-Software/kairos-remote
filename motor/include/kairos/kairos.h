@@ -61,7 +61,9 @@ typedef enum kr_frame_type {
     KR_FRAME_CLOSE = 6,
     KR_FRAME_WELCOME = 7,    /* el servicio aceptó el HELLO */
     KR_FRAME_PING = 8,       /* señal de vida, sin carga, en ambos sentidos */
-    KR_FRAME_TYPE_MAX = KR_FRAME_PING
+    KR_FRAME_INPUT = 9,
+    KR_FRAME_CLIPBOARD = 10,
+    KR_FRAME_TYPE_MAX = KR_FRAME_CLIPBOARD
 } kr_frame_type;
 
 typedef struct kr_frame_header {
@@ -121,7 +123,8 @@ enum {
     KR_REJECT_TIMEOUT = 2,
     KR_REJECT_BUSY = 3,
     KR_REJECT_BLOCKED = 4,
-    KR_REJECT_OFFLINE = 5
+    KR_REJECT_OFFLINE = 5,
+    KR_REJECT_WRONG_PASSWORD = 6
 };
 
 enum {
@@ -141,7 +144,39 @@ typedef struct kr_msg_session_request {
     uint32_t target_code;             /* 100000000..999999999 */
     uint32_t permissions;             /* KR_PERM_* combinados */
     char technician_name[65];         /* terminada en cero */
+    uint8_t access_proof[32];
+    uint32_t access_proof_size;       /* 0 o 32 */
 } kr_msg_session_request;
+
+KR_API kr_status kr_access_proof(const char* password_utf8, size_t size, uint32_t target_code, uint8_t out[32]);
+
+#define KR_MAX_INPUT_PAYLOAD 4096u
+#define KR_MAX_CLIPBOARD_PAYLOAD 262200u
+#define KR_MAX_CLIPBOARD_TEXT 262144u
+
+enum {
+    KR_INPUT_MOUSE_MOVE = 1, KR_INPUT_MOUSE_DOWN = 2, KR_INPUT_MOUSE_UP = 3,
+    KR_INPUT_WHEEL = 4, KR_INPUT_KEY_DOWN = 5, KR_INPUT_KEY_UP = 6, KR_INPUT_TEXT = 7
+};
+
+typedef struct kr_msg_input {
+    uint8_t session_id[KR_SESSION_ID_SIZE];
+    uint32_t kind, x, y, button;
+    int32_t wheel;
+    uint32_t key;
+    char text[65];                    /* UTF-8 terminado en cero */
+} kr_msg_input;
+
+typedef struct kr_msg_clipboard {
+    uint8_t session_id[KR_SESSION_ID_SIZE];
+    const uint8_t* text;              /* apunta al búfer original, puede ser NULL si size == 0 */
+    size_t size;
+} kr_msg_clipboard;
+
+KR_API kr_status kr_msg_encode_input(const kr_msg_input* m, uint8_t* out, size_t out_size, size_t* written);
+KR_API kr_status kr_msg_decode_input(const uint8_t* data, size_t size, kr_msg_input* m);
+KR_API kr_status kr_msg_encode_clipboard(const kr_msg_clipboard* m, uint8_t* out, size_t out_size, size_t* written);
+KR_API kr_status kr_msg_decode_clipboard(const uint8_t* data, size_t size, kr_msg_clipboard* m);
 
 typedef struct kr_msg_session_accept {
     uint8_t session_id[KR_SESSION_ID_SIZE];

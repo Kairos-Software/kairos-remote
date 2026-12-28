@@ -174,6 +174,17 @@ void test_identidad() {
     CHECK(std::memcmp(nueva.token, otra.token, sizeof nueva.token) != 0);
     CHECK(guardar_identidad(c, nueva));
     CHECK(cargar_identidad(c, &id) == Carga::Ok);
+
+    uint8_t proof[32] = {1, 2, 3}, loaded[32]{};
+    CHECK(!save_access(c, 0, proof));
+    CHECK(!load_access(c, 123456789, loaded));
+    const bool saved = save_access(c, 123456789, proof);
+    if (!saved) std::printf("DPAPI de acceso: error de Windows %lu\n", GetLastError());
+    CHECK(saved);
+    CHECK(load_access(c, 123456789, loaded) && !std::memcmp(proof, loaded, 32));
+    CHECK(!load_access(c, 123456788, loaded) && loaded[0] == 0);
+    CHECK(remove_access(c) && !load_access(c, 123456789, loaded));
+    CHECK(remove_access(c));
     CHECK(std::memcmp(id.token, nueva.token, sizeof id.token) == 0 && id.codigo == 0);
 
     nueva.codigo = 778177712u;

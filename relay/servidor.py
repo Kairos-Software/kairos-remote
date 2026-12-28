@@ -9,9 +9,12 @@ Cada app mantiene una conexión TLS 1.3 abierta con este servicio:
    Si no responde en espera_respuesta segundos, la solicitud vence.
 4. Solo con la sesión aceptada y el permiso de ver, el servicio reenvía los VIDEO del equipo
    asistido al técnico. Cualquiera de los dos termina con CLOSE; un corte de red también.
+5. Con el permiso de control, reenvía los INPUT del técnico al equipo asistido; con el de
+   portapapeles, los CLIPBOARD en los dos sentidos (entrada 037).
 
 Un equipo participa de una sola sesión por vez. Conocer un ID no da acceso: siempre decide
-el equipo asistido. El historial queda en la tabla Sesion (basedatos.py).
+el equipo asistido, preguntando o comparando la prueba de la contraseña de acceso, que este
+servicio reenvía sin registrarla. El historial queda en la tabla Sesion (basedatos.py).
 """
 import asyncio
 import collections
@@ -28,7 +31,9 @@ from .protocolo import Cierre, ErrorProtocolo, Rechazo, Tipo
 
 log = logging.getLogger('kairos.relay')
 
-MAX_CONTROL = 4096                  # carga máxima de una trama que no es VIDEO
+MAX_CONTROL = 4096                  # carga máxima de una trama que no es VIDEO ni CLIPBOARD
+MAX_PORTAPAPELES = p.MAX_PORTAPAPELES + 64
+MAX_INPUT_POR_SEGUNDO = 400
 LIMITE_COLA = 16 * 1024 * 1024      # pendiente de envío a partir del cual se corta la conexión
 LIMITE_COLA_VIDEO = 3 * 1024 * 1024  # a partir de aquí se descartan fotogramas hasta el próximo clave
 
@@ -46,6 +51,8 @@ class Conexion:
         self.sesion = None      # SesionViva en la que participa
         self.solicitudes = collections.deque()
         self.cerrada = False
+        self.inputs = 0           # INPUT recibidos en el segundo en curso
+        self.segundo_input = 0.0
 
     def pendiente(self) -> int:
         return self.writer.transport.get_write_buffer_size()
@@ -132,10 +139,11 @@ class Relay:
     async def _leer(self, c: Conexion, espera: float):
         cabecera = await asyncio.wait_for(c.reader.readexactly(p.CABECERA), espera)
         tipo, longitud = p.leer_cabecera(cabecera)
-        if tipo != Tipo.VIDEO and longitud > MAX_CONTROL:
+        maximo = MAX_PORTAPAPELES if tipo == Tipo.CLIPBOARD else MAX_CONTROL
+        if tipo != Tipo.VIDEO and longitud > maximo:
             raise ErrorProtocolo('trama de control demasiado grande')
-        if tipo == Tipo.VIDEO and c.equipo is None:
-            raise ErrorProtocolo('video antes de presentarse')
+        if tipo in (Tipo.VIDEO, Tipo.CLIPBOARD) and c.equipo is None:
+            raise ErrorProtocolo('trama grande antes de presentarse')
         carga = await asyncio.wait_for(c.reader.readexactly(longitud), espera) if longitud else b''
         return tipo, carga
 
@@ -201,6 +209,10 @@ class Relay:
                 c.enviar(Tipo.PING)
             elif tipo == Tipo.VIDEO:
                 self._video(c, carga)
+            elif tipo == Tipo.INPUT:
+                self._input(c, carga)
+            elif tipo == Tipo.CLIPBOARD:
+                self._portapapeles(c, carga)
             elif tipo in manejadores:
                 await manejadores[tipo](c, carga)
             else:
@@ -247,7 +259,7 @@ class Relay:
         await self._bd(basedatos.terminar_sesion, sv.id, estado, fin_por)
 
     async def _solicitud(self, c: Conexion, carga: bytes):
-        sesion, destino, permisos, _ = p.leer_solicitud(carga)
+        sesion, destino, permisos, _, prueba = p.leer_solicitud(carga)
         rechazar = lambda motivo: c.enviar(Tipo.SESSION_REJECT, p.rechazo(sesion, motivo))  # noqa: E731
         if not self._ventana(c.solicitudes, self.solicitudes_por_minuto):
             rechazar(Rechazo.SIN_MOTIVO)
@@ -284,9 +296,10 @@ class Relay:
         if sv.terminada:  # alguno se desconectó mientras se guardaba
             return
         nombre = f'{formatear(c.equipo.codigo)} · {c.equipo.nombre}'
-        receptor.enviar(Tipo.SESSION_REQUEST, p.solicitud(sesion, destino, permisos, nombre))
+        receptor.enviar(Tipo.SESSION_REQUEST, p.solicitud(sesion, destino, permisos, nombre, prueba))
         sv.temporizador = asyncio.get_running_loop().call_later(self.espera_respuesta, self._programar_vencimiento, sv)
-        log.info('sesion %s: %s pide asistir a %s', sesion.hex()[:8], formatear(c.equipo.codigo), formatear(destino))
+        log.info('sesion %s: %s pide asistir a %s%s', sesion.hex()[:8], formatear(c.equipo.codigo), formatear(destino),
+                 ' (con contraseña)' if prueba else '')
 
     def _programar_vencimiento(self, sv: SesionViva):
         tarea = asyncio.ensure_future(self._vencer(sv))
@@ -329,7 +342,7 @@ class Relay:
         sv = self._sesion_de(c, sesion)
         if sv is None or c is not sv.receptor or sv.activa:
             return
-        if motivo not in (Rechazo.RECHAZADA, Rechazo.BLOQUEADO):
+        if motivo not in (Rechazo.RECHAZADA, Rechazo.BLOQUEADO, Rechazo.CLAVE_INCORRECTA):
             motivo = Rechazo.RECHAZADA
         await self._terminar(sv, 'rechazada', 'receptor', tecnico=(Tipo.SESSION_REJECT, p.rechazo(sesion, motivo)))
 
@@ -361,6 +374,27 @@ class Relay:
             return
         sv.descartando = False
         tecnico.enviar(Tipo.VIDEO, carga)
+
+    def _input(self, c: Conexion, carga: bytes):
+        ahora = time.monotonic()
+        if ahora - c.segundo_input >= 1:
+            c.segundo_input = ahora
+            c.inputs = 0
+        c.inputs += 1
+        if c.inputs > MAX_INPUT_POR_SEGUNDO:
+            raise ErrorProtocolo('demasiados eventos de mouse y teclado')
+        sesion, _ = p.leer_input(carga)
+        sv = self._sesion_de(c, sesion)
+        if sv is None or not sv.activa or c is not sv.tecnico or not sv.concedidos & p.PERM_CONTROL:
+            return
+        sv.receptor.enviar(Tipo.INPUT, carga)
+
+    def _portapapeles(self, c: Conexion, carga: bytes):
+        sesion, _ = p.leer_portapapeles(carga)
+        sv = self._sesion_de(c, sesion)
+        if sv is None or not sv.activa or not sv.concedidos & p.PERM_PORTAPAPELES:
+            return
+        sv.otro(c).enviar(Tipo.CLIPBOARD, carga)
 
 
     def aplicar(self, config):

@@ -63,14 +63,16 @@ En la PC, con probar-todo en TODO OK:
 ```powershell
 & $py scripts\empaquetar_produccion.py        # deja los ZIP en %LOCALAPPDATA%\KairosRemote\publicar
 scp -i $HOME\.ssh\kairos_remote_vps "$env:LOCALAPPDATA\KairosRemote\publicar\KairosRemote-windows-*" root@85.209.92.238:/root/subida-paquetes/
+# APK (app_movil\compilar.ps1 lo deja con su .sha256; el .version se escribe a mano, por ejemplo 0.2.0)
+scp -i $HOME\.ssh\kairos_remote_vps "$env:LOCALAPPDATA\KairosRemote\panel\paquetes\KairosRemote-prueba-android.*" root@85.209.92.238:/root/subida-paquetes/
 ```
 
 En la VPS:
 
 ```bash
 cd /root/subida-paquetes
-for z in KairosRemote-windows-*.zip; do echo "$(tr -d '\r\n' < "${z%.zip}.sha256")  $z" | sha256sum -c -; done
-install -m 640 -o root -g kairosremote KairosRemote-windows-* /proyectos-ks/kairos-remote/paquetes/
+for z in KairosRemote-windows-*.zip KairosRemote-prueba-android.apk; do echo "$(tr -d '\r\n' < "${z%.*}.sha256")  $z" | sha256sum -c -; done
+install -m 640 -o root -g kairosremote KairosRemote-windows-* KairosRemote-prueba-android.* /proyectos-ks/kairos-remote/paquetes/
 ```
 
 No hace falta reiniciar: el panel lee los archivos en cada visita. Las descargas públicas (sin ingresar) se activan en el panel, en Configuración → «Permitir descargas públicas». **Están activadas desde la entrada 036**: cualquiera baja la app desde `https://kairosremote.grupokairosarg.com/descargas/`.

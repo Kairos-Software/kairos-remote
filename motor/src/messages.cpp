@@ -3,6 +3,7 @@
 #include "kairos/kairos.h"
 
 #include "kairos.pb.h"
+#include "utf8.h"
 
 #include <pb_decode.h>
 #include <pb_encode.h>
@@ -57,22 +58,28 @@ kr_status decode(const pb_msgdesc_t* fields, void* msg, const uint8_t* data, siz
         if ((m) == nullptr || (data) == nullptr || (size) == 0) return KR_ERR_ARGUMENT; \
     } while (0)
 
-// Datos de video sin copia: al codificar se escriben desde el puntero del llamador; al
+// Video y portapapeles sin copia: al codificar se escriben desde el puntero del llamador; al
 // decodificar se apunta dentro del búfer de entrada (flujo de memoria de nanopb).
-struct VideoData {
+struct Payload {
     const uint8_t* data = nullptr;
     size_t size = 0;
     bool seen = false;
+    const uint8_t* source = nullptr;
+    size_t length = 0;
 };
 
-bool write_video_data(pb_ostream_t* stream, const pb_field_t* field, void* const* arg) {
-    const auto* v = static_cast<const VideoData*>(*arg);
+bool write_payload(pb_ostream_t* stream, const pb_field_t* field, void* const* arg) {
+    const auto* v = static_cast<const Payload*>(*arg);
     return pb_encode_tag_for_field(stream, field) && pb_encode_string(stream, v->data, v->size);
 }
 
-bool read_video_data(pb_istream_t* stream, const pb_field_t*, void** arg) {
-    auto* v = static_cast<VideoData*>(*arg);
+bool read_payload(pb_istream_t* stream, const pb_field_t*, void** arg) {
+    auto* v = static_cast<Payload*>(*arg);
     if (v->seen) return false;  // campo repetido: se rechaza
+    // Un campo escalar mal tipado llega en un subflujo temporal de nanopb.
+    // Solo se puede devolver una vista del búfer original.
+    const uintptr_t offset = reinterpret_cast<uintptr_t>(stream->state) - reinterpret_cast<uintptr_t>(v->source);
+    if (offset > v->length || stream->bytes_left > v->length - offset) return false;
     v->seen = true;
     v->data = static_cast<const uint8_t*>(stream->state);  // posición actual del búfer
     v->size = stream->bytes_left;
@@ -140,11 +147,14 @@ extern "C" kr_status kr_msg_encode_session_request(const kr_msg_session_request*
     KR_CHECK_ENCODE_ARGS(m, out, written);
     if (all_zero(m->session_id, KR_SESSION_ID_SIZE) || !valid_code(m->target_code) ||
         m->permissions == 0 || !valid_permissions(m->permissions) ||
+        (m->access_proof_size != 0 && m->access_proof_size != 32) ||
         !terminated(m->technician_name, sizeof m->technician_name)) {
         return KR_ERR_ARGUMENT;
     }
     kairos_v1_SessionRequest pb = kairos_v1_SessionRequest_init_zero;
     std::memcpy(pb.session_id, m->session_id, KR_SESSION_ID_SIZE);
+    pb.access_proof.size = static_cast<pb_size_t>(m->access_proof_size);
+    std::memcpy(pb.access_proof.bytes, m->access_proof, m->access_proof_size);
     pb.target_code = m->target_code;
     pb.permissions = m->permissions;
     std::memcpy(pb.technician_name, m->technician_name, sizeof pb.technician_name);
@@ -157,10 +167,12 @@ extern "C" kr_status kr_msg_decode_session_request(const uint8_t* data, size_t s
     const kr_status st = decode(kairos_v1_SessionRequest_fields, &pb, data, size);
     if (st != KR_OK) return st;
     if (all_zero(pb.session_id, KR_SESSION_ID_SIZE) || !valid_code(pb.target_code) || pb.permissions == 0 ||
-        !valid_permissions(pb.permissions)) {
+        !valid_permissions(pb.permissions) || (pb.access_proof.size != 0 && pb.access_proof.size != 32)) {
         return KR_ERR_ARGUMENT;
     }
     std::memcpy(m->session_id, pb.session_id, KR_SESSION_ID_SIZE);
+    m->access_proof_size = pb.access_proof.size;
+    std::memcpy(m->access_proof, pb.access_proof.bytes, sizeof m->access_proof);
     m->target_code = pb.target_code;
     m->permissions = pb.permissions;
     std::memcpy(m->technician_name, pb.technician_name, sizeof m->technician_name);
@@ -232,7 +244,7 @@ extern "C" kr_status kr_msg_encode_video(const kr_msg_video* m, uint8_t* out, si
         m->size > KR_MAX_PAYLOAD - 64 || m->width == 0 || m->height == 0 || m->width > 8192 || m->height > 8192) {
         return KR_ERR_ARGUMENT;
     }
-    VideoData v;
+    Payload v;
     v.data = m->data;
     v.size = m->size;
     kairos_v1_VideoFrame pb = kairos_v1_VideoFrame_init_zero;
@@ -241,16 +253,18 @@ extern "C" kr_status kr_msg_encode_video(const kr_msg_video* m, uint8_t* out, si
     pb.width = m->width;
     pb.height = m->height;
     pb.keyframe = m->keyframe != 0;
-    pb.data.funcs.encode = write_video_data;
+    pb.data.funcs.encode = write_payload;
     pb.data.arg = &v;
     return encode(kairos_v1_VideoFrame_fields, &pb, out, out_size, written);
 }
 
 extern "C" kr_status kr_msg_decode_video(const uint8_t* data, size_t size, kr_msg_video* m) {
     KR_CHECK_DECODE_ARGS(data, size, m);
-    VideoData v;
+    Payload v;
     kairos_v1_VideoFrame pb = kairos_v1_VideoFrame_init_zero;
-    pb.data.funcs.decode = read_video_data;
+    v.source = data;
+    v.length = size;
+    pb.data.funcs.decode = read_payload;
     pb.data.arg = &v;
     const kr_status st = decode(kairos_v1_VideoFrame_fields, &pb, data, size);
     if (st != KR_OK) return st;
@@ -292,5 +306,108 @@ extern "C" kr_status kr_msg_decode_close(const uint8_t* data, size_t size, kr_ms
     }
     std::memcpy(m->session_id, pb.session_id, KR_SESSION_ID_SIZE);
     m->reason = reason;
+    return KR_OK;
+}
+
+namespace {
+bool valid_input(const kr_msg_input& m) {
+    if (all_zero(m.session_id, KR_SESSION_ID_SIZE) || m.x > 65535 || m.y > 65535 ||
+        !terminated(m.text, sizeof m.text) ||
+        !valid_utf8(reinterpret_cast<const uint8_t*>(m.text), std::strlen(m.text))) return false;
+    switch (m.kind) {
+        case KR_INPUT_MOUSE_MOVE: return true;
+        case KR_INPUT_MOUSE_DOWN:
+        case KR_INPUT_MOUSE_UP: return m.button >= 1 && m.button <= 3;
+        case KR_INPUT_WHEEL: return m.wheel >= -1200 && m.wheel <= 1200 && m.wheel != 0;
+        case KR_INPUT_KEY_DOWN:
+        case KR_INPUT_KEY_UP: return m.key >= 1 && m.key <= 254;
+        case KR_INPUT_TEXT: return m.text[0] != 0;
+        default: return false;
+    }
+}
+
+// nanopb entrega un char[] sin longitud. No permitir que un NUL oculte bytes del campo.
+bool input_strings_ok(const uint8_t* data, size_t size) {
+    pb_istream_t s = pb_istream_from_buffer(data, size);
+    while (s.bytes_left) {
+        pb_wire_type_t type;
+        uint32_t tag;
+        bool eof;
+        if (!pb_decode_tag(&s, &type, &tag, &eof)) return false;
+        if (tag == kairos_v1_InputEvent_text_tag) {
+            pb_istream_t field;
+            if (type != PB_WT_STRING || !pb_make_string_substream(&s, &field) ||
+                field.bytes_left > 64 || std::memchr(field.state, 0, field.bytes_left) ||
+                !pb_close_string_substream(&s, &field)) return false;
+        } else if (!pb_skip_field(&s, type)) return false;
+    }
+    return true;
+}
+}  // namespace
+
+extern "C" kr_status kr_msg_encode_input(const kr_msg_input* m, uint8_t* out, size_t out_size, size_t* written) {
+    KR_CHECK_ENCODE_ARGS(m, out, written);
+    if (!valid_input(*m)) return KR_ERR_ARGUMENT;
+    kairos_v1_InputEvent pb = kairos_v1_InputEvent_init_zero;
+    std::memcpy(pb.session_id, m->session_id, KR_SESSION_ID_SIZE);
+    pb.kind = static_cast<kairos_v1_InputEvent_Kind>(m->kind);
+    pb.x = m->x;
+    pb.y = m->y;
+    pb.button = m->button;
+    pb.wheel = m->wheel;
+    pb.key = m->key;
+    std::memcpy(pb.text, m->text, sizeof pb.text);
+    return encode(kairos_v1_InputEvent_fields, &pb, out, out_size, written);
+}
+
+extern "C" kr_status kr_msg_decode_input(const uint8_t* data, size_t size, kr_msg_input* m) {
+    KR_CHECK_DECODE_ARGS(data, size, m);
+    if (size > KR_MAX_INPUT_PAYLOAD) return KR_ERR_TOO_LARGE;
+    kairos_v1_InputEvent pb = kairos_v1_InputEvent_init_zero;
+    if (!input_strings_ok(data, size) || decode(kairos_v1_InputEvent_fields, &pb, data, size) != KR_OK)
+        return KR_ERR_ARGUMENT;
+    kr_msg_input event{};
+    std::memcpy(event.session_id, pb.session_id, KR_SESSION_ID_SIZE);
+    event.kind = static_cast<uint32_t>(pb.kind);
+    event.x = pb.x;
+    event.y = pb.y;
+    event.button = pb.button;
+    event.wheel = pb.wheel;
+    event.key = pb.key;
+    std::memcpy(event.text, pb.text, sizeof event.text);
+    if (!valid_input(event)) return KR_ERR_ARGUMENT;
+    *m = event;
+    return KR_OK;
+}
+
+extern "C" kr_status kr_msg_encode_clipboard(const kr_msg_clipboard* m, uint8_t* out, size_t out_size, size_t* written) {
+    KR_CHECK_ENCODE_ARGS(m, out, written);
+    if (all_zero(m->session_id, KR_SESSION_ID_SIZE) || m->size > KR_MAX_CLIPBOARD_TEXT ||
+        !valid_utf8(m->text, m->size)) return KR_ERR_ARGUMENT;
+    kairos_v1_Clipboard pb = kairos_v1_Clipboard_init_zero;
+    std::memcpy(pb.session_id, m->session_id, KR_SESSION_ID_SIZE);
+    Payload payload{m->text, m->size, false};
+    if (m->size) {
+        pb.text.funcs.encode = write_payload;
+        pb.text.arg = &payload;
+    }
+    return encode(kairos_v1_Clipboard_fields, &pb, out, out_size, written);
+}
+
+extern "C" kr_status kr_msg_decode_clipboard(const uint8_t* data, size_t size, kr_msg_clipboard* m) {
+    KR_CHECK_DECODE_ARGS(data, size, m);
+    if (size > KR_MAX_CLIPBOARD_PAYLOAD) return KR_ERR_TOO_LARGE;
+    kairos_v1_Clipboard pb = kairos_v1_Clipboard_init_zero;
+    Payload payload;
+    payload.source = data;
+    payload.length = size;
+    pb.text.funcs.decode = read_payload;
+    pb.text.arg = &payload;
+    if (decode(kairos_v1_Clipboard_fields, &pb, data, size) != KR_OK ||
+        all_zero(pb.session_id, KR_SESSION_ID_SIZE) || payload.size > KR_MAX_CLIPBOARD_TEXT ||
+        !valid_utf8(payload.data, payload.size)) return KR_ERR_ARGUMENT;
+    std::memcpy(m->session_id, pb.session_id, KR_SESSION_ID_SIZE);
+    m->text = payload.data;
+    m->size = payload.size;
     return KR_OK;
 }

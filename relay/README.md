@@ -19,6 +19,13 @@ App de Django que hace de **intermediario** entre los dos equipos de una sesión
 3. **El equipo asistido decide:** ve el aviso y responde `SESSION_ACCEPT` (con los permisos que concede) o `SESSION_REJECT`. Si no responde en 60 s, la solicitud vence. **Conocer un ID no da acceso.**
 4. **Video:** solo con la sesión aceptada y el permiso de ver, el relay reenvía los `VIDEO` del asistido al técnico, sin recodificar. El técnico no puede mandar video, y nadie puede aceptar, cerrar ni mandar video en una sesión ajena.
 5. **Fin:** `CLOSE` desde cualquiera de los dos lados, o un corte de red. El otro extremo recibe el aviso.
+6. **Control y portapapeles (entrada 037):**
+   - Con el permiso de control concedido, el relay reenvía los `INPUT` (mouse y teclado) del técnico al equipo asistido.
+   - Con el de portapapeles, reenvía los `CLIPBOARD` en los dos sentidos.
+   - Sin el permiso, o antes de aceptar, los descarta. El equipo asistido no puede mandar `INPUT`.
+7. **Acceso con contraseña (entrada 037):**
+   - El relay reenvía al equipo asistido la prueba de la contraseña (`access_proof`) sin mirarla ni registrarla.
+   - El equipo asistido la compara y acepta solo, o responde «contraseña incorrecta» (motivo 6), que el relay pasa al técnico.
 
 Un equipo participa de una sola sesión por vez. Todo queda en la tabla `Sesion`: técnico, equipo asistido (o el ID pedido), permisos pedidos y concedidos, estado, horarios, quién terminó y las IP.
 
@@ -29,7 +36,8 @@ Un equipo participa de una sola sesión por vez. Todo queda en la tabla `Sesion`
 | Presentación | 10 s para enviar `HELLO`; cualquier otra cosa corta la conexión |
 | Fallos de presentación por IP | 20 por minuto; después esa IP no se atiende durante un minuto |
 | Solicitudes por equipo | 10 por minuto |
-| Tramas de control | 4 KiB; video hasta 4 MiB |
+| Tramas de control | 4 KiB; portapapeles hasta 256 KiB de texto; video hasta 4 MiB |
+| Mouse y teclado | 400 tramas `INPUT` por segundo por conexión; más corta la conexión |
 | Técnico lento | Con más de 3 MiB pendientes se descartan cuadros hasta el próximo cuadro clave; con 16 MiB se corta |
 | Conexiones simultáneas | 5000 |
 
@@ -44,7 +52,7 @@ Un equipo participa de una sola sesión por vez. Todo queda en la tabla `Sesion`
 | `management/commands/relay.py` | `manage.py relay` |
 | `vistas.py`, `templates/relay/` | Pantalla **Sesiones** del panel (`/sesiones/`, permiso «Ver el historial de sesiones») |
 | `migrations/` | 0001 crea `Sesion`; 0002 da el permiso de ver sesiones a los roles iniciales |
-| `tests/` | Protocolo, servidor de punta a punta con clientes simulados por la red, pantalla y comando |
+| `tests/` | Protocolo, servidor de punta a punta con clientes simulados por la red, pantalla y comando. `test_control.py`: control, portapapeles y contraseña. `test_cliente_android.py`: el cliente Kotlin de la app Android contra el relay real (lo corre `app_movil/pruebas/probar.ps1`) |
 
 ## Gestor de IDs y configuración (entrada 032)
 

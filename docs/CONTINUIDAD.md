@@ -4,33 +4,62 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 036 · Claude · 2026-12-28
+**Actualizado:** entrada 037 · Claude (con ChatGPT/Codex) · 2026-12-28
 
-**Etapa: sesiones remotas «solo ver» Windows → Windows funcionando a través de la VPS (entrada 034).** En la VPS corren el panel actualizado y el relay (`kairosremote-relay`, TLS 1.3, puerto **8443**). Se probó una sesión completa entre dos instancias en esta PC, pasando por la VPS, con el historial y el inventario guardados en la base de producción. Falta probar entre dos PC distintas.
+**Etapa: sesiones remotas con control, portapapeles y acceso con contraseña (entrada 037).**
+- **Windows ↔ Windows:**
+  - se ve y se controla con mouse y teclado;
+  - se comparte el portapapeles de texto;
+  - se puede entrar **sin confirmación** con la contraseña de acceso que se configura en cada equipo (Ajustes, F2 → Seguridad).
+- **Android 10 o posterior:** ve y controla PC (toques como mouse, teclado del teléfono, portapapeles y contraseña).
+- **Android controlado:** todavía no existe.
+- **Relay en la VPS** (`kairosremote-relay`, TLS 1.3, puerto **8443**): reenvía el control y el portapapeles solo con el permiso concedido.
 
-**Publicación (entradas 034 y 035):** el panel y el relay están publicados, y **Descargas ofrece la app de Windows 0.1.0** (ZIP de 32 y 64 bits para producción) y el APK de prueba, **sin necesidad de ingresar** (descargas públicas activadas en la entrada 036). La guía real, con rutas, servicios, firewall y cómo volver atrás, está en [despliegue/README.md](../despliegue/README.md). Para actualizar: push a `main` y después el paso 2 de esa guía.
+**Publicación:**
+- el panel y el relay están en la VPS (guía real en [despliegue/README.md](../despliegue/README.md));
+- Descargas es pública (entrada 036);
+- para actualizar: push a `main` y después el paso 2 de esa guía, que reinicia el panel **y el relay**.
 
-**Estructura (entrada 028, igual que kairos-tv):** el mapa está en [README.md](../README.md) y cada carpeta tiene su `README.md`. Django está en la raíz (`manage.py`, `proyecto/`, `dispositivos/`, `api/`, `usuarios/`, `relay/`, `templates/`, `static/`). El resto vive en `motor/`, `app_windows/`, `app_movil/`, `scripts/`, `despliegue/`, `docs/`, `diseno_kairos_remote/` y `archivo/`. Las variables de entorno se documentan en `.env.example`.
+**Trabajo con dos IA (pedido del propietario, entrada 037):**
+- **Cómo se coordina:** Claude coordina y lanza a ChatGPT/Codex con `codex exec` en segundo plano, con archivos disjuntos.
+- **Lo que hizo cada una en la entrada 037:**
+  - **Codex:** `motor/` y `app_windows/`;
+  - **Claude:** el protocolo, `relay/`, `app_movil/`, la documentación, la revisión del código de Codex, las pruebas completas y el despliegue.
+- **Regla:** Codex no hace commits; Claude revisa su diff y corre `probar-todo.ps1` fuera del sandbox de Codex, donde DPAPI no funciona.
 
-**Funciona y está probado** (`scripts\probar-todo.ps1`, TODO OK en 22 verificaciones, 102 pruebas Django):
-- **Sesiones remotas (entrada 031):**
-  - **Relay** (`relay/`): conexión permanente con HELLO, WELCOME y PING. Pedido por ID con el nombre del técnico verificado por el relay, aceptación o rechazo, vencimiento a los 60 s, video solo tras aceptar, cierre desde cualquier lado y corte de red. Incluye límites contra abusos.
-  - **App de Windows** (`app_windows/src/sesion.cpp`, `sesion_ui.inc`): «Conectar» o «Cancelar solicitud», aviso flotante Aceptar o Rechazar, barra roja «Compartiendo tu pantalla» con Finalizar y visor maximizado con «Solo ver» y Finalizar. Captura GDI y VP8 a 10 cuadros por segundo. Se reconecta sola.
-  - **Panel:** pantalla **Sesiones** con el historial (quién, a qué equipo, permisos, estado, quién terminó y duración).
-- **Gestor de IDs (entrada 032, solo Administradores):**
-  - Qué IDs están registrados, conectados al relay, en sesión (y con quién) o de baja.
-  - Marca y modelo, sistema, procesador, memoria, discos (marca, conexión, capacidad, particiones, libre y usado) y usuarios de cada equipo.
-  - Configuración del relay: aceptar sesiones nuevas, tiempo para aceptar y solicitudes por minuto. El relay la relee cada 30 s y manda su señal de vida.
-  - La app de Windows informa todo eso, sin permisos de administrador y en Vista. Android informa lo que el sistema permite: sin usuarios ni marca del almacenamiento.
-- **Diseño «Nébula»** en la app de Windows y en el panel (diseno_kairos_remote/GUIA-INTERFAZ.md, sección 027).
-- **App de Windows:** alta automática y señal cada 30 s, ID conservado con DPAPI, inicio «Nébula», Recientes, Favoritos y Ajustes (F2).
-- **Panel web**, todo con pantallas propias: Equipos, ficha, Sesiones, Clientes, Versiones, Descargas, Configuración, Usuarios, Roles y permisos, y Mi cuenta. `/admin/` da 404.
-- **Motor C++:** TLS 1.3, captura, VP8, mensajes (con WELCOME y PING) y cliente del panel, en los 4 presets.
-- **Android 0.1.0** de laboratorio compilado (sin probar en teléfono; todavía sin sesiones).
+**Funciona y está probado** (`scripts\probar-todo.ps1`, TODO OK en 24 verificaciones, 7 pruebas Django, más las pruebas Kotlin de Android):
+- **Protocolo (entrada 037):**
+  - tramas INPUT (9) y CLIPBOARD (10), y `SessionRequest.access_proof`: PBKDF2-HMAC-SHA256 con la sal `kairos-remote/acceso/v1/<ID>` y 100000 iteraciones;
+  - motivo de rechazo 6, «contraseña incorrecta»;
+  - los mismos bytes en Python, C++ y Kotlin, con vectores en motor/PROTOCOLO.md.
+- **Relay:**
+  - HELLO, WELCOME, PING, pedido por ID con el nombre verificado, aceptación o rechazo, vencimiento, video solo tras aceptar, cierre y corte de red;
+  - control solo con CONTROL, portapapeles solo con CLIPBOARD y la prueba de la contraseña reenviada sin registrarla;
+  - límites: 400 INPUT por segundo y 256 KiB de portapapeles.
+- **App de Windows 0.2.0:**
+  - aviso «Aceptar / Solo ver / Rechazar»;
+  - SendInput, con las teclas apretadas soltadas al terminar;
+  - cursor dibujado en la captura;
+  - 20 cuadros por segundo a 4000 kbps;
+  - portapapeles CF_UNICODETEXT;
+  - contraseña de acceso guardada con DPAPI, como prueba derivada y nunca en texto, con bloqueo de 10 minutos tras 5 fallos;
+  - campo «Contraseña» opcional al conectar.
+- **App Android 0.2.0:** cliente del relay, visor con MediaCodec, gestos, teclado, portapapeles y contraseña. El protocolo y el cliente se prueban en la JVM contra el relay real (`app_movil/pruebas/probar.ps1`).
+- **Lo anterior sigue igual:**
+  - Gestor de IDs (entrada 032), diseño «Nébula», panel completo y motor en los 4 presets;
+  - alta automática, Recientes, Favoritos y Ajustes.
 
-**No existe todavía:** control de teclado y mouse, portapapeles y archivos, cifrado de punta a punta (hoy el TLS termina en el relay), conexión directa entre equipos, sesiones en Android, servicio de Windows e instalador, publicación firmada, auditoría y despliegue en la VPS.
+**No existe todavía:**
+- **Sesiones:** Android como equipo controlado; sesiones en Android 7 a 9 (falta Conscrypt para TLS 1.3); multimonitor (solo el principal).
+- **Datos y seguridad:** transferencia de archivos; cifrado de punta a punta (hoy el TLS termina en el relay); conexión directa.
+- **Distribución:** servicio de Windows (para controlar ventanas elevadas y UAC) e instalador; firma digital.
 
-**Sin probar:** sesión entre dos PC distintas, relay en la VPS (puerto 7443), Vista y 7 reales, Android en teléfono (inventario incluido), carga del relay con varias sesiones.
+**Sin probar:**
+- control, portapapeles y contraseña **entre dos PC reales** y desde un teléfono;
+- los FPS y la demora reales;
+- Vista y 7 reales;
+- Android 10 o posterior en un teléfono (visor, gestos y teclado);
+- carga del relay con varias sesiones.
 
 **VPS:**
 - Acceso SSH como root con la clave `kairos-remote-claude` (`C:\Users\grupokairos\.ssh\kairos_remote_vps`).
@@ -41,14 +70,20 @@
 - La app usa Winsock más el TLS 1.3 del motor (entrada 022).
 - Diseño «Nébula» común (entrada 027).
 - El panel no publica el administrador de Django (entrada 027).
-- Relay en Python dentro del repositorio, en el puerto 7443 del mismo servidor del panel (entrada 031).
-- En esta etapa solo se concede el permiso de ver.
+- Relay en Python dentro del repositorio, puerto 8443 del mismo servidor del panel (entradas 031 y 034).
+- Control, portapapeles y acceso sin confirmación con contraseña por equipo (entrada 037). Viene desactivado: cada equipo lo activa en Ajustes.
 
-**Próximo paso:** elegir con el propietario:
-1. Probar entre dos PC distintas (y redes distintas) con la app vista-x86 contra producción.
-3. Control de teclado y mouse con permiso aparte (SendInput), con su indicador.
-4. Agregar ISRG Root YE y YR a las raíces de la app, antes de que Let's Encrypt deje de cruzar con X2.
-5. Probar en máquinas virtuales con Vista SP2 y 7 SP1, y el APK en un teléfono.
+**Próximo paso:** probar con el propietario entre dos PC distintas y desde un teléfono Android 10 o posterior:
+- ver y controlar;
+- portapapeles;
+- contraseña correcta, incorrecta y bloqueo.
+
+Después, elegir entre:
+1. Android como equipo controlado: MediaProjection, servicio de accesibilidad y VP8 con MediaCodec.
+2. Conscrypt para sesiones en Android 7 a 9.
+3. Transferencia de archivos.
+4. Agregar ISRG Root YE y YR a las raíces de la app.
+5. Servicio de Windows para controlar ventanas elevadas.
 
 **Entorno del panel en la PC de desarrollo (entrada 030):** `entorno\Scripts\python.exe` (Python 3.13, ignorado por git), con `.env` y `.env.desarrollo` sin secretos apuntando al PostgreSQL embebido `127.0.0.1:55440`. Tras reiniciar: `scripts\pg_local.py iniciar`, `manage.py runserver 127.0.0.1:8770` y, para sesiones, `manage.py relay`.
 
@@ -1034,4 +1069,115 @@ Límites, riesgos o pendientes:
   - Si se le pusiera un valor, la app publicada dejaría de poder registrarse, porque no envía `X-Kairos-Alta`.
   - Para limitar quién da de alta equipos, la clave tendría que viajar dentro del instalador.
 - Siguen sin firma digital los `.exe`, por eso aparece el aviso de SmartScreen.
+Próximo paso: el indicado en Estado actual.
+
+## 037 · Claude (con ChatGPT/Codex) · Ver y controlar desde Android, control con mouse y teclado, portapapeles y acceso con contraseña
+Pedido del usuario:
+1. «Ver desde el celular».
+2. Durante ese trabajo, pidió además:
+   - controlar con mouse y teclado, más el portapapeles;
+   - poder entrar con una contraseña sin la confirmación del usuario;
+   - que todo sea fluido en Windows y en Android;
+   - actualizar `main` y la VPS (con los comandos `git pull`, `pip install`, `migrate`, `collectstatic` y reinicio de gunicorn);
+   - trabajar en conjunto con Codex de ChatGPT, instalado en esta PC, coordinado desde Claude.
+
+Decisiones del propietario:
+- **Control y portapapeles:** además de ver, el técnico controla con mouse y teclado y comparte el portapapeles.
+- **Acceso sin confirmación con contraseña:** antes, PLAN-INTEGRACION pedía no habilitarlo por defecto.
+  - **Queda así:** cada equipo lo activa en Ajustes con su propia contraseña, y viene desactivado.
+  - **Controles:** se guarda la prueba derivada (nunca la contraseña), con bloqueo tras 5 fallos y la barra roja de sesión siempre visible.
+- **Trabajo con dos IA:** ChatGPT/Codex trabaja junto con Claude, que coordina.
+
+Cambios y archivos:
+- **Protocolo** (motor/PROTOCOLO.md, motor/proto/kairos.proto y kairos.options, escrito por Claude antes de repartir):
+  - INPUT (9): movimiento, botones, rueda, teclas VK y texto UTF-8; coordenadas 0..65535;
+  - CLIPBOARD (10): texto de hasta 262144 bytes;
+  - `SessionRequest.access_proof` y el motivo 6;
+  - vectores de prueba.
+- **Relay** (Claude): `relay/protocolo.py` (lectura y escritura con validación) y `relay/servidor.py`.
+  - Reenvía INPUT solo del técnico con CONTROL, y CLIPBOARD en los dos sentidos con CLIPBOARD.
+  - Pasa la prueba al receptor sin registrarla y deja pasar el motivo 6.
+  - Límites: 400 INPUT por segundo y 256 KiB de portapapeles.
+  - Pruebas: `relay/tests/test_control.py` (nuevo) y `test_cliente_android.py` (nuevo).
+- **Android 0.2.0** (Claude, `app_movil/`):
+  - `Protocolo.kt` y `Relay.kt`, sin dependencias de Android;
+  - `Sesiones.kt`, con TLS 1.3 y el nombre del servidor verificado;
+  - `Visor.kt`: MediaCodec VP8, gestos de control, teclado y portapapeles;
+  - `Main.kt`: Conectar o Cancelar, contraseña y estado del servicio de sesiones;
+  - el manifiesto con el visor;
+  - `compilar.ps1`, que compila todos los `.kt`;
+  - `pruebas/`: `PruebasProtocolo.kt`, `ClientePrueba.kt` y `probar.ps1`.
+- **Motor 0.2.0** (Codex, revisado por Claude):
+  - `kairos.h`, con la API de INPUT, CLIPBOARD y `access_proof`;
+  - `messages.cpp`;
+  - `access.cpp` (nuevo), con `kr_access_proof` sobre PBKDF2 de Mbed TLS PSA;
+  - `utf8.h` (nuevo);
+  - `capture_gdi.cpp`, que dibuja el cursor;
+  - pruebas en `test_messages.cpp` y `test_control.cpp` (nuevo).
+- **App de Windows 0.2.0** (Codex, revisado por Claude):
+  - `sesion.cpp/.h`: permisos, acceso automático con comparación en tiempo constante y bloqueo, INPUT con prioridad sobre el video, 20 cuadros por segundo a 4000 kbps y TCP_NODELAY;
+  - `control.h` (nuevo): SendInput y teclas pendientes;
+  - `sesion_ui.inc`: Aceptar, Solo ver o Rechazar, barra «Controlando este equipo» y visor que envía mouse y teclado;
+  - `clipboard.inc` (nuevo);
+  - `access_ui.inc` (nuevo): contraseña en F2 → Seguridad;
+  - campo «Contraseña» en el inicio;
+  - `identidad.cpp`, con `acceso.bin` protegido con DPAPI y atado al ID;
+  - el README, con los límites de UIPI y UAC.
+- **scripts/probar-todo.ps1:** suma «Android: compilar APK» y «Android: protocolo y cliente del relay», y usa `manage.py test --noinput`.
+- **Documentación:** relay/README.md, app_movil/README.md, app_windows/README.md (Codex) y docs/PLAN-INTEGRACION.md (filas 04, 05, 06 y 07).
+- **Cómo se trabajó con Codex:**
+  - **El encargo:** se lanzó en segundo plano con `codex exec -s workspace-write`, razonamiento alto y sin aprobaciones, con un encargo escrito que fija la especificación, el reparto de archivos y la prohibición de commits y de tocar producción.
+  - **Su informe:** compiló los 4 presets. En su sandbox falló la suite `app` por DPAPI (error de Windows 2) y no pudo correr probar-todo, porque el sandbox no tiene acceso a `%LOCALAPPDATA%`.
+  - **La revisión:** Claude revisó el diff (contraseña, control y portapapeles) y corrió todo afuera.
+
+Pruebas ejecutadas y resultado real:
+- Antes de modificar, probar-todo: TODO OK (22 verificaciones).
+- Al terminar, probar-todo:
+```
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Android: compilar APK (app_movil\compilar.ps1)
+OK     Android: protocolo y cliente del relay (app_movil\pruebas\probar.ps1)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+- Django: 7 pruebas correctas. Kotlin: 19 pruebas del protocolo en la JVM, con bytes idénticos a relay/protocolo.py, más 7 pruebas del cliente Android contra el relay real:
+  - ver la PC;
+  - rechazo y equipo no conectado;
+  - cierre desde la PC;
+  - el celular rechaza que lo asistan;
+  - token desconocido;
+  - control con contraseña, con clic, tecla, texto y portapapeles de ida y vuelta;
+  - contraseña incorrecta.
+- Motor: los vectores PBKDF2 y los bytes del SESSION_REQUEST con prueba coinciden en C++, Python y Kotlin.
+
+Límites, riesgos o pendientes:
+- **Sin probar en equipos reales:**
+  - nada de esto se probó todavía entre dos PC reales ni en un teléfono;
+  - falta verificar a ojo el cursor, los clics, los arrastres, el teclado, el portapapeles y el acceso automático;
+  - los 20 cuadros por segundo son lo configurado: falta medir.
+- **Android:** sesiones solo desde Android 10 (TLS 1.3 de la plataforma). Android controlado: no existe, y MediaProjection pide permiso en cada sesión.
+- **Windows:** sin ejecutarse como administrador no controla ventanas elevadas ni la pantalla de UAC (UIPI), y Ctrl+Alt+Supr no se puede enviar.
+- **La prueba de la contraseña** puede repetirse por quien opere el relay mientras el TLS termine ahí. Está documentado en PROTOCOLO.md.
+- **Compatibilidad:** la app 0.1.0 sigue funcionando con este relay, porque solo concede ver y nunca recibe INPUT ni CLIPBOARD.
+
 Próximo paso: el indicado en Estado actual.
