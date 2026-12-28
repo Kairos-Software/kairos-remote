@@ -1170,6 +1170,20 @@ TODO OK
   - contraseña incorrecta.
 - Motor: los vectores PBKDF2 y los bytes del SESSION_REQUEST con prueba coinciden en C++, Python y Kotlin.
 
+Despliegue (pedido explícito del propietario: «actualiza el repositorio en main y actualiza la VPS»):
+- **Respaldo previo:** `/root/respaldos-kairosremote/`, sello 20261228-231325, con la base (15 tablas con datos), los `.env` y el commit anterior a31a138.
+- **Actualización:** commit 850c827 con push a `main`. En la VPS: `git pull --ff-only`, `pip install -r requirements.txt`, `migrate` (sin migraciones nuevas), `collectstatic` y `check --deploy` (solo W005 y W021, que son intencionales).
+  - Se reiniciaron `gunicorn-kairosremote` **y `kairosremote-relay`**. El comando que pasó el propietario reinicia solo gunicorn, pero el relay también debe reiniciarse, porque cambió el protocolo.
+  - Quedaron los dos servicios `active`, `/salud/` responde ok y el relay escucha en 8443 con TLS 1.3. Un equipo se reconectó solo.
+- **Descargas:** quedaron publicados en `/proyectos-ks/kairos-remote/paquetes/` (640, grupo `kairosremote`), cada uno con `sha256sum -c` OK:
+  - `KairosRemote-windows-x86.zip` 0.2.0 (`eea03e7f…`);
+  - `KairosRemote-windows-x64.zip` 0.2.0 (`a6970493…`);
+  - `KairosRemote-prueba-android.apk` 0.2.0 (`71c76971…`).
+- **Verificación desde afuera, sin iniciar sesión:**
+  - `/descargas/` muestra «Versión 0.2.0» en los tres paquetes;
+  - las tres descargas dan HTTP 200 con esos SHA-256;
+  - `openssl s_client` al 8443 devuelve `TLSv1.3` y `Verify return code: 0`.
+
 Límites, riesgos o pendientes:
 - **Sin probar en equipos reales:**
   - nada de esto se probó todavía entre dos PC reales ni en un teléfono;
