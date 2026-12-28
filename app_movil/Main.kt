@@ -11,7 +11,9 @@ import java.security.KeyStore
 import javax.crypto.*
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
+import org.json.JSONArray
 import org.json.JSONObject
+import android.app.ActivityManager
 
 class Main: Activity() {
     private val prefs by lazy { getSharedPreferences("local",0) }
@@ -122,6 +124,31 @@ class Main: Activity() {
             init(key);doFinal("Kairos Remote v1".toByteArray()).joinToString(""){"%02x".format(it)}
         }
     }
+    // Hardware para el Gestor de IDs (entrada 032). Android no deja a una app común leer los
+    // usuarios del teléfono ni la marca del chip de almacenamiento: no se envían.
+    private fun hardware(json:JSONObject){
+        runCatching {
+            json.put("fabricante",Build.MANUFACTURER.take(64)).put("modelo",Build.MODEL.take(128))
+            val chip=if(Build.VERSION.SDK_INT>=31)"${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE
+            json.put("procesador","${chip.trim()} (${Runtime.getRuntime().availableProcessors()} CPU)".take(128))
+            val memoria=ActivityManager.MemoryInfo()
+            getSystemService(ActivityManager::class.java).getMemoryInfo(memoria)
+            json.put("memoria","${memoria.totalMem/1048576} MiB")
+            val discos=JSONArray()
+            fun disco(nombre:String,ruta:String,path:String){
+                val st=StatFs(path)
+                val total=st.totalBytes
+                val libre=minOf(st.availableBytes,total)
+                discos.put(JSONObject().put("modelo",nombre).put("capacidad",total).put("particiones",
+                    JSONArray().put(JSONObject().put("unidad",ruta).put("etiqueta",nombre).put("total",total).put("libre",libre))))
+            }
+            disco("Almacenamiento interno","/data",Environment.getDataDirectory().path)
+            getExternalFilesDirs(null).filterNotNull().drop(1).take(3).forEachIndexed { i,dir ->
+                if(Environment.isExternalStorageRemovable(dir))disco("Tarjeta SD","sd${i+1}",dir.path)
+            }
+            json.put("discos",discos)
+        }
+    }
     private fun refresh(){
         if(busy||!active)return
         busy=true
@@ -138,6 +165,7 @@ class Main: Activity() {
                     }
                     val body=JSONObject().put("nombre_equipo",Build.MODEL).put("sistema","android")
                         .put("version_sistema",Build.VERSION.RELEASE).put("version_kairos","0.1.0")
+                    hardware(body)
                     connection.outputStream.use{it.write(body.toString().toByteArray())}
                     require(connection.responseCode in 200..201)
                     val json=JSONObject(connection.inputStream.bufferedReader().use{it.readText()})

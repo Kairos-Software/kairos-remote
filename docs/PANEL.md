@@ -15,6 +15,8 @@ Django 5.2 LTS + PostgreSQL. En producción vivirá en **https://kairosremote.gr
   - **Ingreso** con usuario y contraseña.
   - **Equipos:** tablero con indicadores (registrados, en línea, sin conexión y por asignar), gráficos de disponibilidad, versiones y clientes, búsqueda por alias, nombre, cliente o ID, filtros y lista que se actualiza sola cada 30 s.
   - **Ficha del equipo:** datos técnicos (incluidos CPU y RAM), alias y cliente, baja y reactivación con confirmación, y botón para copiar el ID.
+  - **Gestor de IDs** (entrada 032, solo Administradores, permiso «Gestor de IDs»): todos los IDs con su estado en el relay (conectado, en sesión y con quién, sin conexión o de baja), marca y modelo, sistema, procesador, memoria, discos y usuarios. Filtros por estado y sistema, búsqueda por ID, equipo, usuario, marca o procesador, y la **configuración del relay**: aceptar sesiones nuevas, tiempo para aceptar y solicitudes por minuto. Muestra si el relay está en funcionamiento (señal cada 30 s).
+  - **Ficha del equipo:** también discos con particiones y espacio libre, y los usuarios (estos solo para Administradores).
   - **Sesiones** (entrada 031): historial que registra el relay, con indicadores del día, búsqueda por ID y filtro por estado. Ver [relay/README.md](../relay/README.md).
   - **Clientes:** alta, edición y eliminación (solo si no tienen equipos).
   - **Versiones:** equipos por versión y carga de borradores privados (ZIP de Windows o APK). Reconstruir los ZIP locales con `python scripts/empaquetar_prueba.py` desde la raíz; apuntan a localhost y son solo de laboratorio.
@@ -56,10 +58,11 @@ La app de Windows ([../app_windows/README.md](../app_windows/README.md)) ya lo i
 |---|---|---|
 | Autenticación | `Authorization: Bearer <64 hex>`: 32 bytes aleatorios que la app genera una vez y guarda protegidos (DPAPI / Keystore). El servidor solo guarda su SHA-256 | Igual |
 | Clave del instalador | `X-Kairos-Alta`, solo si se configura `KAIROS_CLAVE_ALTA` | No se usa |
-| Cuerpo (JSON, máx. 16 KiB, todo opcional) | `nombre_equipo` (≤128), `sistema` (`windows`, `android`), `version_sistema` (≤128), `arquitectura` (`x86`, `x64`, `arm`, `arm64`, `x86_64`), `version_kairos` (≤32) | Igual |
+| Cuerpo (JSON, máx. 16 KiB, todo opcional) | `nombre_equipo` (≤128), `sistema` (`windows`, `android`), `version_sistema` (≤128), `arquitectura` (`x86`, `x64`, `arm`, `arm64`, `x86_64`), `version_kairos` (≤32), `procesador` (≤128), `memoria` (≤32). Desde la entrada 032 también `fabricante` (≤64), `modelo` (≤128), `usuario_actual` (≤64), `usuarios` (hasta 32 textos de ≤64) y `discos` (ver abajo) | Igual |
 | Respuesta correcta | `201` nuevo o `200` existente, con `{"codigo": 123456789, "nuevo": bool, "intervalo": 30}` | `200` con `{"codigo": ..., "intervalo": 30}` |
 | Errores | `400` JSON o campo inválido, `401` token, `403` clave de alta o equipo dado de baja, `413` cuerpo grande, `429` límite por IP, `503` sin servicio | `400`, `401`, `403` desconocido o dado de baja, `429`, `503` |
 
+- **`discos`** (entrada 032): hasta 16 objetos `{"modelo" ≤128, "bus" ≤16, "capacidad": bytes, "particiones": [...]}`, con hasta 32 particiones `{"unidad" ≤16, "etiqueta" ≤64, "sistema_archivos" ≤16, "total": bytes, "libre": bytes}`. Los bytes son enteros de 0 a 2⁶³−1 y `libre` no puede superar `total`. Cualquier clave desconocida, tipo distinto o texto con caracteres de control devuelve `400 campo_invalido:discos`. Los usuarios repetidos se guardan una sola vez.
 - **Límites por IP**, compartidos entre procesos mediante PostgreSQL: 60 altas por hora y 600 señales por minuto. Se configuran con variables de entorno.
 - **Proxies:** solo se confía en `X-Real-IP` si `REMOTE_ADDR` está en `KAIROS_PROXIES_CONFIABLES`.
 - **El ID no es una credencial.** Ninguna operación acepta un ID como autorización, y estar registrado no da acceso a nada.

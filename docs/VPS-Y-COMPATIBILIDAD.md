@@ -2,7 +2,7 @@
 
 **Decisión 013** · Desarrollo e ID propios de Kairos Remote. Las referencias solo orientan funciones. No importar identificadores, código ni servicios del ejemplo. Ver CLAUDE.md.
 
-Servidor propio operativo según el usuario. Sin acceso ni verificación. No asumir que los servicios de KAIROS SOPORTE están disponibles para este proyecto.
+Servidor propio operativo según el usuario. Sin acceso ni verificación. Captura del panel de Hostinger del 2026-12-28 (entrada 032): Ubuntu 24.04 LTS, KVM 1, IP pública 85.209.92.238, acceso SSH como root, 38 reglas de firewall, copias diarias y 4 instantáneas. No asumir que los servicios de KAIROS SOPORTE están disponibles para este proyecto.
 
 ## Ficha según captura del propietario
 - Hostinger (identificado por hstgr.cloud), KVM 1, São Paulo, Brasil. Ubuntu 24.04 LTS, en funcionamiento.
@@ -24,6 +24,7 @@ Además del panel publicado (sección anterior):
 - **Puerto 7443/TCP abierto** en el firewall del panel de Hostinger y en `ufw`. Las apps se conectan a `kairosremote.grupokairosarg.com:7443`.
 - **Lectura del certificado de Let's Encrypt** del mismo dominio para el usuario del servicio. Los archivos de `/etc/letsencrypt/live` son solo de root: se copian con un *deploy hook* de certbot a una carpeta del servicio, y el relay se reinicia en cada renovación.
 - No hacen falta Docker ni servidores STUN o TURN: en esta etapa todo pasa por el relay.
+- **DNS:** verificado el 2026-12-28 (entrada 032) desde la PC de desarrollo: `kairosremote.grupokairosarg.com` resuelve a 85.209.92.238, la IP de la VPS.
 
 Pasos (sin ejecutar) en [despliegue/README.md](../despliegue/README.md). Pendiente de medir: CPU, memoria y tráfico real por sesión.
 

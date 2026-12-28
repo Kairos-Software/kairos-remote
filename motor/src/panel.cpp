@@ -77,6 +77,73 @@ bool add_field(std::string& body, const char* name, const char* value, size_t ma
     return true;
 }
 
+void add_number(std::string& body, const char* name, uint64_t value) {
+    char n[32];
+    std::snprintf(n, sizeof n, "%llu", static_cast<unsigned long long>(value));
+    body.append(body.size() > 1 && body.back() != '{' ? ",\"" : "\"").append(name).append("\":").append(n);
+}
+
+// Agrega "nombre":"texto" dentro de un objeto anidado (el separador depende de lo anterior).
+bool add_nested(std::string& body, const char* name, const char* value, size_t max_chars) {
+    if (value == nullptr || value[0] == '\0') return true;
+    body.append(body.back() != '{' ? ",\"" : "\"").append(name).append("\":\"");
+    if (!append_json_text(body, value, max_chars)) return false;
+    body.push_back('"');
+    return true;
+}
+
+bool add_hardware(std::string& body, const kr_hardware* hw) {
+    if (hw == nullptr) return true;
+    if (hw->disk_count > KR_PANEL_MAX_DISKS || hw->user_count > KR_PANEL_MAX_USERS ||
+        (hw->disk_count > 0 && hw->disks == nullptr) || (hw->user_count > 0 && hw->users == nullptr)) {
+        return false;
+    }
+    if (!add_field(body, "procesador", hw->cpu, 128) || !add_field(body, "memoria", hw->ram, 32) ||
+        !add_field(body, "fabricante", hw->manufacturer, 64) || !add_field(body, "modelo", hw->model, 128) ||
+        !add_field(body, "usuario_actual", hw->current_user, 64)) {
+        return false;
+    }
+    if (hw->user_count > 0) {
+        body.append(body.size() > 1 ? ",\"usuarios\":[" : "\"usuarios\":[");
+        for (uint32_t i = 0; i < hw->user_count; ++i) {
+            const char* u = hw->users[i];
+            if (u == nullptr || u[0] == '\0') return false;
+            body.append(i > 0 ? ",\"" : "\"");
+            if (!append_json_text(body, u, 64)) return false;
+            body.push_back('"');
+        }
+        body.push_back(']');
+    }
+    if (hw->disk_count > 0) {
+        body.append(body.size() > 1 ? ",\"discos\":[" : "\"discos\":[");
+        for (uint32_t i = 0; i < hw->disk_count; ++i) {
+            const kr_disk& d = hw->disks[i];
+            if (d.partition_count > KR_PANEL_MAX_PARTITIONS || (d.partition_count > 0 && d.partitions == nullptr)) {
+                return false;
+            }
+            body.append(i > 0 ? ",{" : "{");
+            if (!add_nested(body, "modelo", d.model, 128) || !add_nested(body, "bus", d.bus, 16)) return false;
+            add_number(body, "capacidad", d.size_bytes);
+            body.append(",\"particiones\":[");
+            for (uint32_t j = 0; j < d.partition_count; ++j) {
+                const kr_partition& p = d.partitions[j];
+                if (p.free_bytes > p.total_bytes) return false;
+                body.append(j > 0 ? ",{" : "{");
+                if (!add_nested(body, "unidad", p.mount, 16) || !add_nested(body, "etiqueta", p.label, 64) ||
+                    !add_nested(body, "sistema_archivos", p.filesystem, 16)) {
+                    return false;
+                }
+                add_number(body, "total", p.total_bytes);
+                add_number(body, "libre", p.free_bytes);
+                body.push_back('}');
+            }
+            body.append("]}");
+        }
+        body.push_back(']');
+    }
+    return true;
+}
+
 bool valid_host(const char* host) {
     const size_t n = std::strlen(host);
     if (n == 0 || n > 255) return false;
@@ -312,6 +379,17 @@ extern "C" kr_status kr_panel_build_inventory_request(kr_panel_op op, const char
                                         const uint8_t device_token[KR_DEVICE_TOKEN_SIZE],
                                         const char* enroll_key, const kr_inventory* inventory, const char* cpu, const char* ram, char* out,
                                         size_t out_size, size_t* written) {
+    kr_hardware hw = {};
+    hw.cpu = cpu;
+    hw.ram = ram;
+    return kr_panel_build_hardware_request(op, host, device_token, enroll_key, inventory, &hw, out, out_size, written);
+}
+
+extern "C" kr_status kr_panel_build_hardware_request(kr_panel_op op, const char* host,
+                                                     const uint8_t device_token[KR_DEVICE_TOKEN_SIZE],
+                                                     const char* enroll_key, const kr_inventory* inventory,
+                                                     const kr_hardware* hardware, char* out, size_t out_size,
+                                                     size_t* written) {
     if (written != nullptr) *written = 0;
     if ((op != KR_PANEL_ENROLL && op != KR_PANEL_HEARTBEAT) || host == nullptr || device_token == nullptr ||
         out == nullptr || written == nullptr || !valid_host(host)) {
@@ -336,11 +414,11 @@ extern "C" kr_status kr_panel_build_inventory_request(kr_panel_op op, const char
             !add_field(body, "sistema", inventory->os_name, 16) ||
             !add_field(body, "version_sistema", inventory->os_version, 128) ||
             !add_field(body, "arquitectura", inventory->arch, 16) ||
-            !add_field(body, "version_kairos", inventory->kairos_version, 32) ||
-            !add_field(body,"procesador",cpu,128) || !add_field(body,"memoria",ram,32)) {
+            !add_field(body, "version_kairos", inventory->kairos_version, 32)) {
             return KR_ERR_ARGUMENT;
         }
     }
+    if (!add_hardware(body, hardware)) return KR_ERR_ARGUMENT;
     body.push_back('}');
 
     static const char kHex[] = "0123456789abcdef";

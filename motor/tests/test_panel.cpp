@@ -280,6 +280,64 @@ int main() {
     CHECK(std::string(request,count).find("8192 MiB")!=std::string::npos);
     CHECK(kr_panel_build_inventory_request(KR_PANEL_ENROLL,"h",kToken,nullptr,&hardware,"bad\n","",
           request,sizeof request,&count)==KR_ERR_ARGUMENT);
+    {
+        // Hardware detallado (entrada 032): JSON anidado, límites y validaciones.
+        const kr_partition parts[] = {{"C:", "Sistema \"principal\"", "NTFS", 256000000000ull, 100000000000ull},
+                                      {"D:", "", "FAT32", 1000, 0}};
+        const kr_disk disks[] = {{"Samsung SSD 870 EVO", "SATA", 256060514304ull, parts, 2}, {"", "", 0, nullptr, 0}};
+        const char* users[] = {"Caja", "Administrador"};
+        kr_hardware hw = {"Dell Inc.", "OptiPlex 3080", "Intel Core i5", "8192 MiB", disks, 2, users, 2, "Caja"};
+        kr_inventory inv = {"CAJA-01", "windows", "Windows 10", "x64", "0.1.0"};
+        CHECK(kr_panel_build_hardware_request(KR_PANEL_HEARTBEAT, "h", kToken, nullptr, &inv, &hw, request,
+                                              sizeof request, &count) == KR_OK);
+        const std::string r(request, count);
+        const std::string cuerpo = r.substr(r.find("\r\n\r\n") + 4);
+        CHECK(cuerpo.find("\"fabricante\":\"Dell Inc.\"") != std::string::npos);
+        CHECK(cuerpo.find("\"usuarios\":[\"Caja\",\"Administrador\"]") != std::string::npos);
+        CHECK(cuerpo.find("\"usuario_actual\":\"Caja\"") != std::string::npos);
+        CHECK(cuerpo.find("\"discos\":[{\"modelo\":\"Samsung SSD 870 EVO\",\"bus\":\"SATA\",\"capacidad\":256060514304,"
+                          "\"particiones\":[{\"unidad\":\"C:\",\"etiqueta\":\"Sistema \\\"principal\\\"\",\"sistema_archivos\":\"NTFS\","
+                          "\"total\":256000000000,\"libre\":100000000000},{\"unidad\":\"D:\",\"sistema_archivos\":\"FAT32\","
+                          "\"total\":1000,\"libre\":0}]},{\"capacidad\":0,\"particiones\":[]}]") != std::string::npos);
+        CHECK(cuerpo.front() == '{' && cuerpo.back() == '}');
+        // Sin inventario: el JSON sigue siendo válido (sin coma inicial).
+        kr_hardware solo = {};
+        solo.users = users;
+        solo.user_count = 1;
+        CHECK(kr_panel_build_hardware_request(KR_PANEL_HEARTBEAT, "h", kToken, nullptr, nullptr, &solo, request,
+                                              sizeof request, &count) == KR_OK);
+        CHECK(std::string(request, count).find("\r\n\r\n{\"usuarios\":[\"Caja\"]}") != std::string::npos);
+        // Inválidos.
+        kr_hardware malo = hw;
+        malo.disk_count = KR_PANEL_MAX_DISKS + 1;
+        CHECK(kr_panel_build_hardware_request(KR_PANEL_ENROLL, "h", kToken, nullptr, &inv, &malo, request, sizeof request,
+                                              &count) == KR_ERR_ARGUMENT);
+        malo = hw;
+        malo.user_count = 3;
+        malo.users = nullptr;
+        CHECK(kr_panel_build_hardware_request(KR_PANEL_ENROLL, "h", kToken, nullptr, &inv, &malo, request, sizeof request,
+                                              &count) == KR_ERR_ARGUMENT);
+        const char* usuario_vacio[] = {""};
+        malo = hw;
+        malo.users = usuario_vacio;
+        malo.user_count = 1;
+        CHECK(kr_panel_build_hardware_request(KR_PANEL_ENROLL, "h", kToken, nullptr, &inv, &malo, request, sizeof request,
+                                              &count) == KR_ERR_ARGUMENT);
+        const kr_partition imposible[] = {{"C:", "", "NTFS", 10, 11}};  // más libre que total
+        const kr_disk disco_malo[] = {{"X", "", 10, imposible, 1}};
+        malo = hw;
+        malo.disks = disco_malo;
+        malo.disk_count = 1;
+        CHECK(kr_panel_build_hardware_request(KR_PANEL_ENROLL, "h", kToken, nullptr, &inv, &malo, request, sizeof request,
+                                              &count) == KR_ERR_ARGUMENT);
+        const kr_partition control[] = {{"C:", "eti\x01", "NTFS", 10, 1}};
+        const kr_disk disco_control[] = {{"X", "", 10, control, 1}};
+        malo.disks = disco_control;
+        CHECK(kr_panel_build_hardware_request(KR_PANEL_ENROLL, "h", kToken, nullptr, &inv, &malo, request, sizeof request,
+                                              &count) == KR_ERR_ARGUMENT);
+        CHECK(kr_panel_build_hardware_request(KR_PANEL_ENROLL, "h", kToken, nullptr, &inv, &hw, request, 200, &count) ==
+              KR_ERR_BUFFER);
+    }
     test_build_heartbeat_and_empty();
     test_build_truncates_by_code_points();
     test_build_rejects_invalid();

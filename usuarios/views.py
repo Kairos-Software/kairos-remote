@@ -24,6 +24,7 @@ PERMISOS = [
     ]),
     ('Sesiones', [
         ('relay.view_sesion', 'Ver el historial de sesiones'),
+        ('relay.gestionar_ids', 'Gestor de IDs: equipos, hardware, usuarios y configuración del relay'),
     ]),
     ('Clientes', [
         ('dispositivos.view_cliente', 'Ver clientes'),

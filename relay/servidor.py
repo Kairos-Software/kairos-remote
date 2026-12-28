@@ -20,6 +20,7 @@ import ssl
 import time
 
 from asgiref.sync import sync_to_async
+from django.utils import timezone
 
 from . import basedatos
 from . import protocolo as p
@@ -95,6 +96,7 @@ class Relay:
         self.fallos = {}       # IP -> marcas de tiempo de presentaciones fallidas
         self.total = 0
         self.tareas = set()
+        self.acepta_sesiones = True
 
     # ---- utilidades ---------------------------------------------------------------
 
@@ -180,6 +182,7 @@ class Relay:
         c.equipo = equipo
         self.conectados[equipo.codigo] = c
         c.enviar(Tipo.WELCOME, p.welcome(equipo.codigo, self.ping))
+        await self._bd(basedatos.marcar_conexion, equipo.id, c.ip)
         log.info('%s conectado desde %s', formatear(equipo.codigo), c.ip)
         return True
 
@@ -207,6 +210,7 @@ class Relay:
         if c.equipo is not None and self.conectados.get(c.equipo.codigo) is c:
             del self.conectados[c.equipo.codigo]
             log.info('%s desconectado', formatear(c.equipo.codigo))
+            await self._bd(basedatos.marcar_conexion, c.equipo.id, None)
         sv = c.sesion
         if sv is None or sv.terminada:
             return
@@ -253,6 +257,9 @@ class Relay:
             return
         if destino == c.equipo.codigo:
             rechazar(Rechazo.SIN_MOTIVO)
+            return
+        if not self.acepta_sesiones:  # apagado desde el Gestor de IDs
+            rechazar(Rechazo.BLOQUEADO)
             return
         receptor = self.conectados.get(destino)
         if receptor is None or receptor.sesion is not None:
@@ -356,6 +363,23 @@ class Relay:
         tecnico.enviar(Tipo.VIDEO, carga)
 
 
+    def aplicar(self, config):
+        """Configuración del panel (ServerConfig): rige para las solicitudes nuevas."""
+        self.espera_respuesta = config.espera_respuesta
+        self.solicitudes_por_minuto = config.solicitudes_minuto
+        self.acepta_sesiones = config.acepta_sesiones
+
+
+async def senal_periodica(relay: Relay, cada=30):
+    inicio = timezone.now()
+    while True:
+        try:
+            relay.aplicar(await sync_to_async(basedatos.senal_relay, thread_sensitive=True)(inicio))
+        except Exception:  # la base puede estar caída un momento: el relay sigue atendiendo
+            log.exception('no se pudo leer la configuracion del relay')
+        await asyncio.sleep(cada)
+
+
 def contexto_tls(certificado: str, clave: str) -> ssl.SSLContext:
     """Solo TLS 1.3, como exige la app."""
     contexto = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -374,5 +398,9 @@ async def servir(relay: Relay, host: str, puerto: int, contexto=None, listo=None
     log.info('relay escuchando en %s (%s)', direcciones, 'TLS 1.3' if contexto else 'sin cifrar, solo pruebas')
     if listo is not None:
         listo(servidor)
-    async with servidor:
-        await servidor.serve_forever()
+    senal = asyncio.ensure_future(senal_periodica(relay))
+    try:
+        async with servidor:
+            await servidor.serve_forever()
+    finally:
+        senal.cancel()

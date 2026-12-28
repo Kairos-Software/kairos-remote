@@ -101,6 +101,7 @@ def ficha(request, pk):
     return render(request, 'dispositivos/ficha.html', {
         'equipo': equipo, 'formulario': formulario, 'puede_editar': puede_editar,
         'puede_dar_baja': request.user.has_perm('dispositivos.dar_baja_equipo'), 'seccion': 'equipos',
+        've_usuarios': request.user.has_perm('relay.gestionar_ids'),
     })
 
 

@@ -6,6 +6,9 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
 
 1. **Primer arranque:** genera un token secreto de 32 bytes con el generador criptográfico del motor y lo guarda cifrado con DPAPI **antes** de llamar al panel. Así cada reintento usa el mismo token y el equipo conserva su ID.
 2. **En cada arranque:** pide el alta (`POST /api/v1/enroll`) con el inventario (nombre del equipo, versión de Windows, arquitectura real del sistema y versión de la app) y guarda el ID recibido.
+   - **Inventario detallado (entrada 032):** marca y modelo del equipo (BIOS), procesador, memoria, usuario que ejecuta la app y cuentas locales habilitadas (`NetUserEnum`), y discos físicos con marca, modelo, conexión y capacidad, con sus unidades fijas (etiqueta, sistema de archivos, total y libre).
+   - Todo funciona en Vista y sin permisos de administrador: los discos se abren sin acceso de lectura. Se vuelve a leer cada 10 minutos.
+   - Si un disco no responde (Windows devuelve error 433), aparece sin capacidad y sus unidades quedan como «sin disco identificado».
 3. **Señal de presencia:** envía `POST /api/v1/heartbeat` cada 30 s, o el intervalo que indique el panel.
 4. **Si no hay conexión:** conserva y muestra el último ID, informa «Sin conexión» y reintenta con espera creciente (5, 10, 20, 40 y luego cada 60 s). Cuando el panel vuelve, se recupera sola.
 5. **Ventana (diseño «Nébula», el mismo del panel web, entrada 027):** arranca maximizada y se adapta a cualquier tamaño y DPI.

@@ -174,3 +174,52 @@ class SaludTests(TestCase):
     def test_salud(self):
         r = self.client.get(reverse('salud'))
         self.assertEqual((r.status_code, r.json()), (200, {'estado': 'ok'}))
+
+
+HARDWARE = {
+    'fabricante': 'Dell Inc.', 'modelo': 'OptiPlex 3080', 'usuario_actual': 'Caja',
+    'usuarios': ['Caja', 'Administrador', 'Caja'],
+    'discos': [{'modelo': 'Samsung SSD 870 EVO', 'bus': 'SATA', 'capacidad': 256060514304,
+                'particiones': [{'unidad': 'C:', 'etiqueta': 'Sistema', 'sistema_archivos': 'NTFS',
+                                 'total': 255000000000, 'libre': 100000000000}]}],
+}
+
+
+class HardwareTests(Base):
+    """Entrada 032: marca, modelo, discos con particiones y usuarios, validados estrictamente."""
+
+    def test_se_guarda_normalizado(self):
+        token = secrets.token_hex(32)
+        self.assertEqual(self.enroll(token, {**INVENTARIO, **HARDWARE}).status_code, 201)
+        e = Equipo.objects.get()
+        self.assertEqual((e.fabricante, e.modelo, e.usuario_actual), ('Dell Inc.', 'OptiPlex 3080', 'Caja'))
+        self.assertEqual(e.usuarios, ['Caja', 'Administrador'])  # sin repetidos
+        self.assertEqual(e.discos[0]['particiones'][0]['libre'], 100000000000)
+        self.assertEqual(e.resumen_discos, {'cantidad': 1, 'total': 255000000000, 'libre': 100000000000,
+                                            'usado': 155000000000, 'porcentaje': 61})
+        # La señal actualiza el espacio libre.
+        nuevo = json.loads(json.dumps(HARDWARE))
+        nuevo['discos'][0]['particiones'][0]['libre'] = 90000000000
+        self.assertEqual(self.heartbeat(token, nuevo).status_code, 200)
+        e.refresh_from_db()
+        self.assertEqual(e.discos[0]['particiones'][0]['libre'], 90000000000)
+
+    def test_entradas_invalidas(self):
+        p = HARDWARE['discos'][0]['particiones'][0]
+        d = HARDWARE['discos'][0]
+        malos = [
+            {'usuarios': 'Caja'}, {'usuarios': ['']}, {'usuarios': ['a\x01']}, {'usuarios': ['u'] * 33},
+            {'usuarios': ['x' * 65]}, {'discos': {}}, {'discos': [d] * 17}, {'discos': ['disco']},
+            {'discos': [{**d, 'capacidad': True}]}, {'discos': [{**d, 'capacidad': -1}]},
+            {'discos': [{**d, 'capacidad': 2 ** 63}]}, {'discos': [{**d, 'raro': 1}]},
+            {'discos': [{**d, 'particiones': [p] * 33}]}, {'discos': [{**d, 'particiones': [{**p, 'libre': p['total'] + 1}]}]},
+            {'discos': [{**d, 'particiones': [{**p, 'unidad': 'C:\n'}]}]}, {'discos': [{**d, 'modelo': 5}]},
+            {'discos': [{**d, 'particiones': [{**p, 'total': '10'}]}]}, {'fabricante': 'x' * 65},
+            {'usuario_actual': ['Caja']},
+        ]
+        for i, malo in enumerate(malos):
+            with self.subTest(i=i):
+                r = self.enroll(secrets.token_hex(32), {**INVENTARIO, **malo})
+                self.assertEqual(r.status_code, 400)
+                self.assertTrue(r.json()['error'].startswith('campo_invalido:'))
+        self.assertEqual(Equipo.objects.count(), 0)

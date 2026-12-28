@@ -8,6 +8,7 @@ identidad y borrar filas, aunque se intente desde fuera de Django.
 import uuid
 
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -55,6 +56,18 @@ class Equipo(models.Model):
     version_kairos = models.CharField('versión de Kairos', max_length=32, blank=True)
     procesador = models.CharField(max_length=128, blank=True)
     memoria = models.CharField(max_length=32, blank=True)
+    # Hardware detallado (entrada 032): lo informa la app; lo ve el Gestor de IDs.
+    fabricante = models.CharField('fabricante', max_length=64, blank=True)
+    modelo = models.CharField('modelo', max_length=128, blank=True)
+    usuario_actual = models.CharField('usuario que ejecuta la app', max_length=64, blank=True)
+    # Lista de nombres de las cuentas del sistema (Windows). Android no la informa.
+    usuarios = models.JSONField('usuarios del sistema', default=list, blank=True)
+    # [{"modelo", "bus", "capacidad", "particiones": [{"unidad", "etiqueta", "sistema_archivos",
+    #   "total", "libre"}]}], validado en api/views.py.
+    discos = models.JSONField('discos', default=list, blank=True)
+    # Lo escribe el relay: desde cuándo el equipo está conectado al servicio de sesiones.
+    relay_conectado = models.DateTimeField('conectado al relay desde', null=True, blank=True)
+    relay_ip = models.GenericIPAddressField('IP en el relay', null=True, blank=True)
     ultima_senal = models.DateTimeField('última señal', null=True, blank=True)
     ultima_ip = models.GenericIPAddressField('última IP', null=True, blank=True)
 
@@ -84,6 +97,18 @@ class Equipo(models.Model):
         return f'{c[0:3]} {c[3:6]} {c[6:9]}'
 
     @property
+    def resumen_discos(self):
+        """Totales de las particiones informadas: capacidad, libre, usado y porcentaje usado."""
+        total = libre = 0
+        for d in self.discos or []:
+            for p in d.get('particiones', []):
+                total += p.get('total', 0)
+                libre += p.get('libre', 0)
+        usado = total - libre
+        return {'cantidad': len(self.discos or []), 'total': total, 'libre': libre, 'usado': usado,
+                'porcentaje': round(usado * 100 / total) if total else 0}
+
+    @property
     def en_linea(self):
         if self.baja or not self.ultima_senal:
             return False
@@ -105,6 +130,19 @@ class ServerConfig(models.Model):
         choices=[(15, 'Cada 15 segundos'), (20, 'Cada 20 segundos'), (30, 'Cada 30 segundos')])
     downloads_enabled = models.BooleanField('Permitir descargas públicas', default=False)
     support = models.CharField('Contacto de soporte', max_length=120, blank=True)
+
+    # Relay de sesiones (entrada 032): el relay relee esta configuración cada 30 s.
+    relay_espera_respuesta = models.PositiveSmallIntegerField(
+        'Tiempo para aceptar una solicitud (segundos)', default=60,
+        validators=[MinValueValidator(10), MaxValueValidator(300)])
+    relay_solicitudes_minuto = models.PositiveSmallIntegerField(
+        'Solicitudes por minuto de cada equipo', default=10,
+        validators=[MinValueValidator(1), MaxValueValidator(60)])
+    relay_acepta_sesiones = models.BooleanField('Aceptar sesiones nuevas', default=True,
+        help_text='Apagado, el relay rechaza las solicitudes nuevas. Las sesiones en curso siguen.')
+    # Los escribe el relay: cuándo arrancó y su última señal.
+    relay_inicio = models.DateTimeField(null=True, blank=True, editable=False)
+    relay_senal = models.DateTimeField(null=True, blank=True, editable=False)
 
     @classmethod
     def interval(cls):

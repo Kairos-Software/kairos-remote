@@ -360,3 +360,32 @@ class RelayTests(TestCase):
         tipo, carga = await tecnico.recibir()
         self.assertEqual(p.leer_rechazo(carga), (sesion, Rechazo.NO_CONECTADO))
         await self.terminar()
+
+
+    # ---- Gestor de IDs (entrada 032) ---------------------------------------------------
+
+    async def test_conexion_queda_registrada_y_se_borra(self):
+        await self.iniciar()
+        caja, _ = await self.presentar(TOKEN_CAJA)
+        await asyncio.sleep(0.05)
+        e = await Equipo.objects.aget(codigo=123456789)
+        self.assertIsNotNone(e.relay_conectado)
+        self.assertEqual(e.relay_ip, '127.0.0.1')
+        caja.cerrar()
+        await asyncio.sleep(0.2)
+        e = await Equipo.objects.aget(codigo=123456789)
+        self.assertIsNone(e.relay_conectado)
+        await self.terminar()
+
+    async def test_sesiones_nuevas_apagadas_desde_el_panel(self):
+        from relay.basedatos import ConfigRelay
+        await self.iniciar()
+        self.relay.aplicar(ConfigRelay(espera_respuesta=30, solicitudes_minuto=5, acepta_sesiones=False))
+        self.assertEqual((self.relay.espera_respuesta, self.relay.solicitudes_por_minuto), (30, 5))
+        tecnico, _ = await self.presentar(TOKEN_TECNICO)
+        caja, _ = await self.presentar(TOKEN_CAJA)
+        sesion = await self.pedir(tecnico, 123456789)
+        tipo, carga = await tecnico.recibir()
+        self.assertEqual(p.leer_rechazo(carga), (sesion, Rechazo.BLOQUEADO))
+        self.assertTrue(await caja.nada())
+        await self.terminar()

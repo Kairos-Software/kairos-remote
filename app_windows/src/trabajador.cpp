@@ -14,6 +14,7 @@
 
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -77,12 +78,42 @@ const char* nombre_resultado(const Intercambio& r) {
 }
 
 Intercambio llamar(kr_panel_op op, const Identidad& id, const kr_inventory& inv, const Inventario& info) {
-    char peticion[KR_PANEL_MAX_REQUEST];
+    static char peticion[KR_PANEL_MAX_REQUEST];  // 16 KiB: fuera de la pila; solo la usa este hilo
     size_t n = 0;
     Intercambio r;
     const char* clave = g->config.clave_alta.empty() ? nullptr : g->config.clave_alta.c_str();
-    r.detalle = kr_panel_build_inventory_request(op, g->config.url.host_header.c_str(), id.token, clave, &inv, info.cpu.c_str(), info.ram.c_str(), peticion,
-                                       sizeof peticion, &n);
+    // Hardware detallado: punteros a los textos de info, válidos durante esta llamada.
+    std::vector<std::vector<kr_partition>> partes(info.discos.size());
+    std::vector<kr_disk> discos;
+    for (size_t i = 0; i < info.discos.size(); ++i) {
+        const Disco& d = info.discos[i];
+        for (const Particion& p : d.particiones) {
+            partes[i].push_back({p.unidad.c_str(), p.etiqueta.c_str(), p.sistema_archivos.c_str(), p.total, p.libre});
+        }
+        discos.push_back({d.modelo.c_str(), d.bus.c_str(), d.capacidad, partes[i].empty() ? nullptr : partes[i].data(),
+                          static_cast<uint32_t>(partes[i].size())});
+    }
+    std::vector<const char*> usuarios;
+    for (const std::string& u : info.usuarios) {
+        if (!u.empty()) usuarios.push_back(u.c_str());
+    }
+    kr_hardware hw = {};
+    hw.manufacturer = info.fabricante.c_str();
+    hw.model = info.modelo.c_str();
+    hw.cpu = info.cpu.c_str();
+    hw.ram = info.ram.c_str();
+    hw.disks = discos.empty() ? nullptr : discos.data();
+    hw.disk_count = static_cast<uint32_t>(discos.size());
+    hw.users = usuarios.empty() ? nullptr : usuarios.data();
+    hw.user_count = static_cast<uint32_t>(usuarios.size());
+    hw.current_user = info.usuario_actual.c_str();
+    r.detalle = kr_panel_build_hardware_request(op, g->config.url.host_header.c_str(), id.token, clave, &inv, &hw,
+                                                peticion, sizeof peticion, &n);
+    if (r.detalle == KR_ERR_BUFFER || r.detalle == KR_ERR_ARGUMENT) {
+        // Inventario demasiado grande o con un texto raro: se manda lo básico, nunca se deja de dar señal.
+        r.detalle = kr_panel_build_inventory_request(op, g->config.url.host_header.c_str(), id.token, clave, &inv,
+                                                     info.cpu.c_str(), info.ram.c_str(), peticion, sizeof peticion, &n);
+    }
     if (r.detalle != KR_OK) {
         r.resultado = Resultado::Formato;
         return r;
@@ -93,11 +124,12 @@ Intercambio llamar(kr_panel_op op, const Identidad& id, const kr_inventory& inv,
 }
 
 unsigned __stdcall hilo_principal(void*) {
-    // Inventario: se lee una vez por arranque.
-    const Inventario inventario = leer_inventario();
+    // Inventario: al arrancar y cada 10 minutos (cambia el espacio libre de los discos).
+    Inventario inventario = leer_inventario();
+    DWORD inventario_leido = GetTickCount();
     const std::string version = kr_version();
-    const kr_inventory inv = {inventario.nombre_equipo.c_str(), "windows", inventario.version_sistema.c_str(),
-                              inventario.arquitectura.c_str(), version.c_str()};
+    kr_inventory inv = {inventario.nombre_equipo.c_str(), "windows", inventario.version_sistema.c_str(),
+                        inventario.arquitectura.c_str(), version.c_str()};
 
     // Identidad.
     Identidad id;
@@ -124,6 +156,12 @@ unsigned __stdcall hilo_principal(void*) {
     bool caido = false;  // para anotar cuando vuelve la conexión
     char texto[256];
     while (WaitForSingleObject(g->parar, 0) == WAIT_TIMEOUT) {
+        if (GetTickCount() - inventario_leido > 10 * 60 * 1000) {
+            inventario = leer_inventario();
+            inventario_leido = GetTickCount();
+            inv = {inventario.nombre_equipo.c_str(), "windows", inventario.version_sistema.c_str(),
+                   inventario.arquitectura.c_str(), version.c_str()};
+        }
         const kr_panel_op op = registrado ? KR_PANEL_HEARTBEAT : KR_PANEL_ENROLL;
         const Intercambio r = llamar(op, id, inv, inventario);
         DWORD siguiente = espera_red;

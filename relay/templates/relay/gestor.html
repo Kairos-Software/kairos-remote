@@ -1,0 +1,125 @@
+{% extends 'base.html' %}
+{% load kairos %}
+{% block titulo %}Gestor de IDs{% endblock %}
+{% block contenido %}
+<div class="encabezado">
+  <div>
+    <div class="ceja">Administración</div>
+    <h1>Gestor de IDs</h1>
+    <p>Todos los IDs de conexión registrados: cuáles están conectados al relay o en sesión ahora, y el equipo, el hardware y los usuarios que informa cada uno.</p>
+  </div>
+</div>
+
+<section class="grilla cuatro">
+  <a class="tarjeta kpi cian" href="{% url 'gestor_ids' %}">
+    <div class="fila"><span class="rotulo">IDs registrados</span><span class="icono-caja"><svg class="ico"><use href="#i-huella"/></svg></span></div>
+    <span class="valor">{{ contadores.registrados }}</span>
+    <div class="pie">Equipos activos, uno por ID</div>
+  </a>
+  <a class="tarjeta kpi verde" href="?estado=conectado">
+    <div class="fila"><span class="rotulo">Conectados al relay</span><span class="icono-caja"><svg class="ico"><use href="#i-senal"/></svg></span></div>
+    <span class="valor">{{ contadores.conectados }}</span>
+    <div class="pie">Pueden recibir o dar asistencia ahora</div>
+  </a>
+  <a class="tarjeta kpi ambar" href="?estado=en_sesion">
+    <div class="fila"><span class="rotulo">En sesión</span><span class="icono-caja"><svg class="ico"><use href="#i-rayo"/></svg></span></div>
+    <span class="valor">{{ contadores.en_sesion }}</span>
+    <div class="pie">Pidiendo, asistiendo o asistidos</div>
+  </a>
+  <a class="tarjeta kpi rojo" href="?estado=baja">
+    <div class="fila"><span class="rotulo">Dados de baja</span><span class="icono-caja"><svg class="ico"><use href="#i-cruz"/></svg></span></div>
+    <span class="valor">{{ contadores.baja }}</span>
+    <div class="pie">Su ID nunca se reutiliza</div>
+  </a>
+</section>
+
+<div class="grilla lado">
+  <section class="tarjeta">
+    <div class="tarjeta-titulo"><span class="icono-caja{% if relay_en_linea %} verde{% else %} ambar{% endif %}"><svg class="ico"><use href="#i-servidor"/></svg></span>
+      <div><h2>Relay de sesiones</h2><p>El intermediario entre los dos equipos de cada sesión.</p></div></div>
+    <div class="datos-tec">
+      <div class="dato"><svg class="ico"><use href="#i-senal"/></svg><div><span>Estado</span><b>{% if relay_en_linea %}<span class="estado en-linea">En funcionamiento</span>{% elif config.relay_senal %}<span class="estado aviso">Sin señal desde hace {{ config.relay_senal|timesince }}</span>{% else %}<span class="estado">Nunca se conectó</span>{% endif %}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-reloj"/></svg><div><span>Funcionando desde</span><b>{% if relay_en_linea and config.relay_inicio %}{{ config.relay_inicio|date:"d/m/Y H:i" }}{% else %}—{% endif %}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-red"/></svg><div><span>Puerto</span><b class="mono">{{ puerto }}/TCP · TLS 1.3</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-equipo"/></svg><div><span>Equipos conectados</span><b>{{ contadores.conectados }}</b></div></div>
+    </div>
+  </section>
+
+  <form class="tarjeta pila" method="post">{% csrf_token %}
+    <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja"><svg class="ico"><use href="#i-ajustes"/></svg></span>
+      <div><h2>Configuración</h2><p>El relay la vuelve a leer cada 30 segundos.</p></div></div>
+    {% for e in formulario.non_field_errors %}<div class="error-form">{{ e }}</div>{% endfor %}
+    {% for f in formulario %}{% include 'campo.html' %}{% endfor %}
+    <div class="acciones"><button class="boton" type="submit"><svg class="ico s"><use href="#i-check"/></svg>Guardar configuración</button></div>
+  </form>
+</div>
+
+<form method="get" class="tarjeta filtros" role="search">
+  <div class="campo busqueda"><label for="id_q">Buscar</label><svg class="ico s"><use href="#i-buscar"/></svg><input type="search" name="q" id="id_q" value="{{ q }}" maxlength="60" placeholder="ID, equipo, usuario, marca o procesador"></div>
+  <div class="campo"><label for="id_estado">Estado</label>
+    <select name="estado" id="id_estado">
+      <option value="">Todos</option>
+      <option value="conectado"{% if estado == 'conectado' %} selected{% endif %}>Conectados al relay</option>
+      <option value="en_sesion"{% if estado == 'en_sesion' %} selected{% endif %}>En sesión</option>
+      <option value="desconectado"{% if estado == 'desconectado' %} selected{% endif %}>Sin conexión al relay</option>
+      <option value="baja"{% if estado == 'baja' %} selected{% endif %}>Dados de baja</option>
+    </select>
+  </div>
+  <div class="campo"><label for="id_sistema">Sistema</label>
+    <select name="sistema" id="id_sistema">
+      <option value="">Windows y Android</option>
+      <option value="windows"{% if sistema == 'windows' %} selected{% endif %}>Windows</option>
+      <option value="android"{% if sistema == 'android' %} selected{% endif %}>Android</option>
+    </select>
+  </div>
+  <div class="acciones">
+    <button class="boton" type="submit"><svg class="ico s"><use href="#i-buscar"/></svg>Buscar</button>
+    <a class="boton secundario" href="{% url 'gestor_ids' %}">Limpiar</a>
+  </div>
+</form>
+
+<section class="tarjeta">
+  <div class="tarjeta-titulo">
+    <span class="icono-caja"><svg class="ico"><use href="#i-huella"/></svg></span>
+    <div><h2>IDs de conexión</h2><p>{{ pagina.paginator.count }} equipo{{ pagina.paginator.count|pluralize }}{% if q or estado or sistema %} con los filtros elegidos{% endif %}. Los datos los informa la app al abrirse y cada 10 minutos.</p></div>
+  </div>
+  <table class="lista">
+    <thead><tr><th>ID y equipo</th><th>Sistema</th><th>Hardware</th><th>Discos</th><th>Usuarios</th><th>Estado</th><th></th></tr></thead>
+    <tbody>
+    {% for e in pagina %}
+      {% with d=e.resumen_discos %}
+      <tr>
+        <td><div class="principal-celda">
+          <span class="dispositivo-ico{% if e.relay_conectado %} en-linea{% endif %}"><svg class="ico"><use href="#{% if e.sistema == 'android' %}i-movil{% else %}i-equipo{% endif %}"/></svg></span>
+          <div><b class="mono">{{ e.codigo_formateado }}</b><small>{{ e.alias|default:e.nombre_equipo|default:"Sin nombre" }}{% if e.fabricante or e.modelo %} · {{ e.fabricante }} {{ e.modelo }}{% endif %}</small></div>
+        </div></td>
+        <td data-rotulo="Sistema" class="suave">{{ e.version_sistema|default:e.get_sistema_display|default:"—" }}{% if e.arquitectura %}<br><small class="tenue">{{ e.get_arquitectura_display }}</small>{% endif %}</td>
+        <td data-rotulo="Hardware" class="suave">{{ e.procesador|default:"—"|truncatechars:42 }}<br><small class="tenue">RAM {{ e.memoria|default:"sin informar" }}</small></td>
+        <td data-rotulo="Discos" class="suave">{% if d.total %}{{ d.cantidad }} disco{{ d.cantidad|pluralize }} · {{ d.total|tamano }}<div class="progreso" style="margin:6px 0 3px;max-width:160px"><i style="width:{{ d.porcentaje }}%"></i></div><small class="tenue">{{ d.libre|tamano }} libres ({{ d.porcentaje }}% usado)</small>{% else %}—{% endif %}</td>
+        <td data-rotulo="Usuarios" class="suave">{% if e.usuario_actual %}<b>{{ e.usuario_actual }}</b>{% else %}—{% endif %}{% if e.usuarios %}<br><small class="tenue">{{ e.usuarios|length }} en el equipo</small>{% elif e.sistema == 'android' %}<br><small class="tenue">No disponible en Android</small>{% endif %}</td>
+        <td data-rotulo="Estado">
+          {% if e.baja %}<span class="estado baja">Dado de baja</span>
+          {% elif e.sesion_actual %}<span class="estado info">{% if e.sesion_actual.2 == 'activa' %}En sesión{% else %}Pidiendo sesión{% endif %}</span><br><small class="tenue">{{ e.sesion_actual.0 }} {{ e.sesion_actual.1 }}</small>
+          {% elif e.relay_conectado %}<span class="estado en-linea">Conectado</span><br><small class="tenue">hace {{ e.relay_conectado|timesince }}</small>
+          {% else %}<span class="estado">Sin conexión</span>{% if e.ultima_senal %}<br><small class="tenue">señal hace {{ e.ultima_senal|timesince }}</small>{% endif %}{% endif %}
+        </td>
+        <td class="derecha"><a class="boton secundario chico" href="{% url 'ficha' e.pk %}">Detalle<svg class="ico s"><use href="#i-flecha-der"/></svg></a></td>
+      </tr>
+      {% endwith %}
+    {% empty %}
+      <tr><td colspan="7"><div class="vacio">
+        <div class="icono-caja"><svg class="ico"><use href="#i-buscar"/></svg></div>
+        <h3>Sin resultados</h3><p>{% if q or estado or sistema %}Ningún ID coincide con la búsqueda.{% else %}Todavía no se registró ningún equipo.{% endif %}</p>
+      </div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if pagina.paginator.num_pages > 1 %}
+  <div class="paginas" style="margin-top:16px">
+    {% if pagina.has_previous %}<a class="boton secundario chico" href="?{{ parametros }}&pagina={{ pagina.previous_page_number }}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Anterior</a>{% endif %}
+    <span class="tenue">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+    {% if pagina.has_next %}<a class="boton secundario chico" href="?{{ parametros }}&pagina={{ pagina.next_page_number }}">Siguiente<svg class="ico s"><use href="#i-flecha-der"/></svg></a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

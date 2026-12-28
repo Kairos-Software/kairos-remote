@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load kairos %}
 {% block titulo %}Equipo {{ equipo.codigo_formateado }}{% endblock %}
 {% block contenido %}
 <a class="volver" href="{% url 'equipos' %}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Volver a Equipos</a>
@@ -32,6 +33,8 @@
       <div class="dato"><svg class="ico"><use href="#i-chip"/></svg><div><span>Arquitectura</span><b>{{ equipo.get_arquitectura_display|default:"—" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-cpu"/></svg><div><span>Procesador</span><b>{{ equipo.procesador|default:"Sin informar" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-memoria"/></svg><div><span>Memoria RAM</span><b>{{ equipo.memoria|default:"Sin informar" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-chip"/></svg><div><span>Marca y modelo</span><b>{% if equipo.fabricante or equipo.modelo %}{{ equipo.fabricante }} {{ equipo.modelo }}{% else %}Sin informar{% endif %}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-senal"/></svg><div><span>Relay de sesiones</span><b>{% if equipo.relay_conectado %}Conectado desde {{ equipo.relay_conectado|date:"d/m H:i" }}{% else %}Sin conexión{% endif %}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-versiones"/></svg><div><span>Versión de Kairos</span><b>{{ equipo.version_kairos|default:"—" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-red"/></svg><div><span>Última IP</span><b class="mono">{{ equipo.ultima_ip|default:"—" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-reloj"/></svg><div><span>Última señal</span><b>{{ equipo.ultima_senal|date:"d/m/Y H:i:s"|default:"—" }}</b></div></div>
@@ -69,5 +72,41 @@
     </section>
     {% endif %}
   </div>
+</div>
+
+<div class="grilla lado">
+  <section class="tarjeta">
+    <div class="tarjeta-titulo"><span class="icono-caja"><svg class="ico"><use href="#i-servidor"/></svg></span>
+      <div><h2>Discos y particiones</h2><p>Marca, capacidad y espacio de cada unidad, según la app.</p></div></div>
+    {% for d in equipo.discos %}
+      <div class="pila" style="gap:10px;margin-bottom:18px">
+        <div><b>{{ d.modelo|default:"Unidades sin disco identificado" }}</b> <span class="tenue">{% if d.bus %}· {{ d.bus }} {% endif %}{% if d.capacidad %}· {{ d.capacidad|tamano }}{% elif d.modelo %}· Windows no informa su capacidad{% endif %}</span></div>
+        <div class="barras">
+        {% for p in d.particiones %}
+          <div class="barra-fila"><div class="cab"><span>{{ p.unidad }}{% if p.etiqueta %} «{{ p.etiqueta }}»{% endif %}{% if p.sistema_archivos %} · {{ p.sistema_archivos }}{% endif %}</span><b>{{ p.libre|tamano }} libres de {{ p.total|tamano }}</b></div>
+          <div class="pista-barra"><i style="width:{{ p|porcentaje_usado }}%"></i></div></div>
+        {% empty %}<span class="tenue">Sin particiones con letra.</span>
+        {% endfor %}
+        </div>
+      </div>
+    {% empty %}
+      <p class="tenue">La app todavía no informó los discos (versiones anteriores a la entrada 032).</p>
+    {% endfor %}
+  </section>
+  <section class="tarjeta">
+    <div class="tarjeta-titulo"><span class="icono-caja ambar"><svg class="ico"><use href="#i-usuarios"/></svg></span>
+      <div><h2>Usuarios del equipo</h2><p>Cuentas del sistema y quién ejecuta la app.</p></div></div>
+    {% if ve_usuarios %}
+      <div class="datos-tec" style="grid-template-columns:1fr">
+        <div class="dato"><svg class="ico"><use href="#i-usuario"/></svg><div><span>Ejecuta la app</span><b>{{ equipo.usuario_actual|default:"Sin informar" }}</b></div></div>
+      </div>
+      <div class="meta" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
+        {% for u in equipo.usuarios %}<span class="chip{% if u == equipo.usuario_actual %} acento{% endif %}"><svg class="ico s"><use href="#i-usuario"/></svg>{{ u }}</span>
+        {% empty %}<span class="tenue">{% if equipo.sistema == 'android' %}Android no permite que una app lea los usuarios del teléfono.{% else %}Sin informar.{% endif %}</span>{% endfor %}
+      </div>
+    {% else %}
+      <p class="tenue">Solo los Administradores ven los usuarios de los equipos (Gestor de IDs).</p>
+    {% endif %}
+  </section>
 </div>
 {% endblock %}

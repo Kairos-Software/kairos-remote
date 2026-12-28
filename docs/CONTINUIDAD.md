@@ -4,7 +4,7 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 031 · Claude · 2026-12-28
+**Actualizado:** entrada 032 · Claude · 2026-12-28
 
 **Etapa: primera sesión remota «solo ver» Windows → Windows, funcionando en esta PC (entrada 031).** El relay propio en Python (`relay/`, `manage.py relay`) hace de intermediario entre los dos equipos, como el servidor de TeamViewer o AnyDesk. Se probó con dos instancias de la app en la misma PC, con relay local sin cifrar y con TLS 1.3. Falta probar entre dos PC distintas y contra la VPS.
 
@@ -12,11 +12,16 @@
 
 **Estructura (entrada 028, igual que kairos-tv):** el mapa está en [README.md](../README.md) y cada carpeta tiene su `README.md`. Django está en la raíz (`manage.py`, `proyecto/`, `dispositivos/`, `api/`, `usuarios/`, `relay/`, `templates/`, `static/`). El resto vive en `motor/`, `app_windows/`, `app_movil/`, `scripts/`, `despliegue/`, `docs/`, `diseno_kairos_remote/` y `archivo/`. Las variables de entorno se documentan en `.env.example`.
 
-**Funciona y está probado** (`scripts\probar-todo.ps1`, TODO OK en 22 verificaciones, 90 pruebas Django):
+**Funciona y está probado** (`scripts\probar-todo.ps1`, TODO OK en 22 verificaciones, 100 pruebas Django):
 - **Sesiones remotas (entrada 031):**
   - **Relay** (`relay/`): conexión permanente con HELLO, WELCOME y PING. Pedido por ID con el nombre del técnico verificado por el relay, aceptación o rechazo, vencimiento a los 60 s, video solo tras aceptar, cierre desde cualquier lado y corte de red. Incluye límites contra abusos.
   - **App de Windows** (`app_windows/src/sesion.cpp`, `sesion_ui.inc`): «Conectar» o «Cancelar solicitud», aviso flotante Aceptar o Rechazar, barra roja «Compartiendo tu pantalla» con Finalizar y visor maximizado con «Solo ver» y Finalizar. Captura GDI y VP8 a 10 cuadros por segundo. Se reconecta sola.
   - **Panel:** pantalla **Sesiones** con el historial (quién, a qué equipo, permisos, estado, quién terminó y duración).
+- **Gestor de IDs (entrada 032, solo Administradores):**
+  - Qué IDs están registrados, conectados al relay, en sesión (y con quién) o de baja.
+  - Marca y modelo, sistema, procesador, memoria, discos (marca, conexión, capacidad, particiones, libre y usado) y usuarios de cada equipo.
+  - Configuración del relay: aceptar sesiones nuevas, tiempo para aceptar y solicitudes por minuto. El relay la relee cada 30 s y manda su señal de vida.
+  - La app de Windows informa todo eso, sin permisos de administrador y en Vista. Android informa lo que el sistema permite: sin usuarios ni marca del almacenamiento.
 - **Diseño «Nébula»** en la app de Windows y en el panel (diseno_kairos_remote/GUIA-INTERFAZ.md, sección 027).
 - **App de Windows:** alta automática y señal cada 30 s, ID conservado con DPAPI, inicio «Nébula», Recientes, Favoritos y Ajustes (F2).
 - **Panel web**, todo con pantallas propias: Equipos, ficha, Sesiones, Clientes, Versiones, Descargas, Configuración, Usuarios, Roles y permisos, y Mi cuenta. `/admin/` da 404.
@@ -25,7 +30,9 @@
 
 **No existe todavía:** control de teclado y mouse, portapapeles y archivos, cifrado de punta a punta (hoy el TLS termina en el relay), conexión directa entre equipos, sesiones en Android, servicio de Windows e instalador, publicación firmada, auditoría y despliegue en la VPS.
 
-**Sin probar:** sesión entre dos PC distintas, relay en la VPS (puerto 7443), Vista y 7 reales, Android en teléfono, carga del relay con varias sesiones.
+**Sin probar:** sesión entre dos PC distintas, relay en la VPS (puerto 7443), Vista y 7 reales, Android en teléfono (inventario incluido), carga del relay con varias sesiones.
+
+**VPS (entrada 032):** el DNS de kairosremote.grupokairosarg.com ya apunta a 85.209.92.238. Para revisarla hace falta acceso SSH con una clave propia de esta PC, que el propietario autoriza. El primer paso es **solo lectura** (relevar servicios, puertos, sitios de Nginx, bases y espacio); después se arma un plan que no toque lo que ya funciona y que el propietario aprueba antes de cambiar nada.
 
 **Decisiones vigentes:**
 - Interfaz Win32 C++ (GDI+), panel Django + PostgreSQL y v141_xp para Vista.
@@ -36,6 +43,7 @@
 - En esta etapa solo se concede el permiso de ver.
 
 **Próximo paso:** elegir con el propietario:
+0. Acceso SSH a la VPS con clave (el propietario la autoriza) y relevamiento de solo lectura.
 1. Probar la sesión entre dos PC distintas de la misma red, con el relay corriendo en esta PC.
 2. Publicar el panel y el relay en la VPS (paso 3), solo con pedido explícito: abrir 7443/TCP y seguir despliegue/README.md.
 3. Control de teclado y mouse con permiso aparte (SendInput), con su indicador.
@@ -717,4 +725,71 @@ Límites, riesgos o pendientes:
 - El TLS termina en el relay: el servidor podría ver la imagen. Falta el cifrado de punta a punta.
 - Si un técnico lento no da abasto, el relay descarta cuadros hasta el próximo cuadro clave (como máximo cada 3 s), y la imagen puede quedar congelada hasta entonces.
 - Quedaron datos de desarrollo en la base local: los equipos de prueba 770 502 060, 818 192 930 y 696 678 706 (este último, de un lanzamiento con la carpeta mal escrita) y 3 sesiones.
+Próximo paso: el indicado en Estado actual.
+
+## 032 · Claude · Gestor de IDs con hardware y usuarios, y acceso a la VPS
+Pedido del usuario:
+- Decir qué hace falta para acceder a la VPS y verificar qué instalar o configurar, sin romper nada de lo que ya funciona allí.
+- Agregar al panel, para Administradores, un gestor de los IDs de conexión: cuáles están registrados o en uso, y el equipo, sistema, procesador, memoria, discos (marca, capacidad, particiones, libre y usado) y usuarios de cada uno, en Windows y Android.
+Decisiones del propietario: ninguna nueva. La VPS no se tocó.
+Datos de la VPS (captura del panel de Hostinger): Ubuntu 24.04 LTS, KVM 1, IP 85.209.92.238, SSH como root, 38 reglas de firewall, copias diarias y 4 instantáneas. Verificado desde esta PC: el DNS de kairosremote.grupokairosarg.com resuelve a esa IP.
+Cambios y archivos:
+- **Motor:**
+  - `kr_panel_build_hardware_request` con `kr_hardware`, `kr_disk` y `kr_partition`: JSON anidado, máximo de 16 discos, 32 particiones por disco y 32 usuarios. El libre no puede superar el total.
+  - `KR_PANEL_MAX_REQUEST` pasa a 16 KiB. `kr_panel_build_inventory_request` sigue y usa la nueva.
+  - Pruebas en `test_panel.cpp`.
+- **App de Windows** (`inventario.cpp/.h`, `trabajador.cpp`):
+  - Marca y modelo desde la BIOS, usuario actual (`GetUserName`) y cuentas locales habilitadas (`NetUserEnum`, enlaza `netapi32`).
+  - Discos físicos con `IOCTL_STORAGE_QUERY_PROPERTY` (marca, modelo y conexión) y `IOCTL_DISK_GET_DRIVE_GEOMETRY_EX` (capacidad), abiertos sin acceso de lectura.
+  - Unidades fijas con etiqueta, sistema de archivos y espacio, asignadas a su disco con `IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS`.
+  - El inventario se relee cada 10 minutos. Si el detalle no entra o es inválido, se manda el inventario básico y la señal nunca se corta.
+  - Pruebas en `test_app.cpp`.
+- **Android** (`Main.kt`): marca y modelo, chip y núcleos, memoria total, almacenamiento interno y tarjetas SD. Los usuarios no se envían porque Android no los da a una app común.
+- **Panel:**
+  - Migración `dispositivos/0006_hardware_y_relay`: campos `fabricante`, `modelo`, `usuario_actual`, `usuarios`, `discos`, `relay_conectado` y `relay_ip`, más la configuración y la señal del relay en `ServerConfig`.
+  - API: validación estricta de las listas (claves, tipos, tamaños y control de caracteres).
+  - Relay: anota quién está conectado, manda su señal cada 30 s, aplica la configuración y rechaza con «bloqueado» si las sesiones nuevas están apagadas.
+  - Pantalla **Gestor de IDs** (`/gestor-ids/`) con permiso propio `relay.gestionar_ids`, que solo tiene el rol Administrador (migraciones `relay/0003` y `0004`). Está en el menú «Plataforma».
+  - Ficha del equipo: discos y particiones con barras para todos; los usuarios, solo para Administradores.
+  - Filtro de tamaños `tamano`, que muestra «237,5 GB» como Windows.
+- **Documentación:** PANEL (contrato y pantallas), relay, app_windows, app_movil y VPS-Y-COMPATIBILIDAD.
+Pruebas ejecutadas y resultado real:
+- Antes: TODO OK en la entrada 031, sobre 44e192f.
+- Después:
+```
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+- Django: 100 pruebas correctas. Las nuevas cubren la API (hardware normalizado y 19 entradas inválidas), el relay (conexión registrada y borrada, sesiones apagadas) y el gestor (permisos, contadores, filtros, configuración inválida y válida, señal del relay, ficha y filtro de tamaños).
+- APK de Android compilado y firmado con `app_movil/compilar.ps1`. No se probó en un teléfono.
+- En esta PC, con panel, relay y una instancia vista-x86:
+  - Llegaron «Gigabyte Technology Co., Ltd. Z270X-Ultra Gaming», 6 usuarios (ejecuta `grupokairos`) y los discos Kingston SA400S37960G (SATA, 894 GB) con C: y D:.
+  - El gestor lo mostró «Conectado» y al cerrar la app quedó sin conexión. La ficha mostró discos y usuarios.
+  - Desborde horizontal a 1440 px: ninguno.
+- Hallazgo: el disco físico 0 de esta PC responde «el dispositivo no existe» (error 433) al pedirle el tamaño, y la unidad E: no se puede asignar a un disco. Lo confirmé con un script aparte. La app lo informa así y el panel lo muestra como «Windows no informa su capacidad» y «Unidades sin disco identificado».
+Límites, riesgos o pendientes:
+- Los usuarios de los equipos son datos personales: solo los ven los Administradores. Falta decidir si la app debe avisarlo en Ajustes.
+- El inventario de Android no se probó en un teléfono.
+- **VPS:** no hubo acceso. Para revisarla, propuse una clave SSH propia de esta PC que el propietario agrega en Hostinger («Clave SSH → Administrar»), nunca la contraseña de root en el chat, y una instantánea antes de cualquier cambio. El primer paso es solo lectura.
 Próximo paso: el indicado en Estado actual.

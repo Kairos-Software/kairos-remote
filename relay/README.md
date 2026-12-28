@@ -46,6 +46,12 @@ Un equipo participa de una sola sesión por vez. Todo queda en la tabla `Sesion`
 | `migrations/` | 0001 crea `Sesion`; 0002 da el permiso de ver sesiones a los roles iniciales |
 | `tests/` | Protocolo, servidor de punta a punta con clientes simulados por la red, pantalla y comando |
 
+## Gestor de IDs y configuración (entrada 032)
+
+- Al recibir WELCOME, el relay anota en el equipo `relay_conectado` (desde cuándo) y `relay_ip`; al desconectarse los borra. Al arrancar borra todos, porque no hay ninguna conexión viva.
+- Cada 30 s escribe su señal de vida en `ServerConfig` (`relay_inicio`, `relay_senal`) y relee la configuración que se edita en el **Gestor de IDs** del panel: aceptar sesiones nuevas (apagado, las solicitudes reciben «bloqueado»), tiempo para aceptar (10 a 300 s) y solicitudes por minuto de cada equipo (1 a 60). Rige para las solicitudes nuevas.
+- El panel muestra el relay «En funcionamiento» si su última señal tiene menos de 90 s.
+
 ## Ejecutar
 
 ```powershell

@@ -21,8 +21,9 @@
       {% if perms.dispositivos.view_cliente %}<a href="{% url 'clients' %}" class="{% if seccion == 'clientes' %}activo{% endif %}"><svg class="ico"><use href="#i-clientes"/></svg>Clientes</a>{% endif %}
       {% if perms.relay.view_sesion %}<a href="{% url 'sesiones' %}" class="{% if seccion == 'sesiones' %}activo{% endif %}"><svg class="ico"><use href="#i-reloj"/></svg>Sesiones</a>{% endif %}
       <a href="{% url 'downloads' %}" class="{% if seccion == 'descargas' %}activo{% endif %}"><svg class="ico"><use href="#i-descarga"/></svg>Descargas</a>
-      {% if perms.dispositivos.view_equipo or perms.dispositivos.change_serverconfig %}
+      {% if perms.dispositivos.view_equipo or perms.dispositivos.change_serverconfig or perms.relay.gestionar_ids %}
         <div class="nav-grupo">Plataforma</div>
+        {% if perms.relay.gestionar_ids %}<a href="{% url 'gestor_ids' %}" class="{% if seccion == 'gestor' %}activo{% endif %}"><svg class="ico"><use href="#i-huella"/></svg>Gestor de IDs</a>{% endif %}
         {% if perms.dispositivos.view_equipo %}<a href="{% url 'versions' %}" class="{% if seccion == 'versiones' %}activo{% endif %}"><svg class="ico"><use href="#i-versiones"/></svg>Versiones</a>{% endif %}
         {% if perms.dispositivos.change_serverconfig %}<a href="{% url 'server_config' %}" class="{% if seccion == 'configuracion' %}activo{% endif %}"><svg class="ico"><use href="#i-ajustes"/></svg>Configuración</a>{% endif %}
       {% endif %}

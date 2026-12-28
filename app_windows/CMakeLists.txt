@@ -13,7 +13,7 @@ set_target_properties(kairos_remote PROPERTIES
     OUTPUT_NAME KairosRemote
     # Junto a kairos_core.dll y las pruebas: build/<preset>/Release
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-target_link_libraries(kairos_remote PRIVATE kairos_core ws2_32 advapi32 crypt32 gdiplus ole32 shell32 user32 gdi32)
+target_link_libraries(kairos_remote PRIVATE kairos_core ws2_32 advapi32 crypt32 netapi32 gdiplus ole32 shell32 user32 gdi32)
 
 if(MSVC)
     set_property(TARGET kairos_remote PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -31,7 +31,7 @@ if(KAIROS_BUILD_TESTS)
     add_executable(kairos_app_tests tests/test_app.cpp src/conexion.cpp src/identidad.cpp src/inventario.cpp)
     target_include_directories(kairos_app_tests PRIVATE src)
     set_target_properties(kairos_app_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-    target_link_libraries(kairos_app_tests PRIVATE kairos_core ws2_32 advapi32 crypt32 shell32 user32)
+    target_link_libraries(kairos_app_tests PRIVATE kairos_core ws2_32 advapi32 crypt32 netapi32 shell32 user32)
     if(MSVC)
         set_property(TARGET kairos_app_tests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
         target_compile_options(kairos_app_tests PRIVATE /W4 /WX ${_kairos_estricto} /utf-8)

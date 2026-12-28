@@ -30,7 +30,10 @@ from dispositivos.models import Equipo, ServerConfig
 MAX_CUERPO = 16 * 1024
 TOKEN = re.compile(r'^Bearer ([0-9a-f]{64})$')
 CONTROL = re.compile(r'[\x00-\x1f\x7f]')
-LIMITES_TEXTO = {'nombre_equipo': 128, 'version_sistema': 128, 'version_kairos': 32, 'procesador': 128, 'memoria': 32}
+LIMITES_TEXTO = {'nombre_equipo': 128, 'version_sistema': 128, 'version_kairos': 32, 'procesador': 128, 'memoria': 32,
+                 'fabricante': 64, 'modelo': 128, 'usuario_actual': 64}
+MAX_DISCOS, MAX_PARTICIONES, MAX_USUARIOS = 16, 32, 32
+MAX_BYTES = 2 ** 63 - 1
 SISTEMAS = {c for c, _ in Equipo.SISTEMAS}
 ARQUITECTURAS = {c for c, _ in Equipo.ARQUITECTURAS}
 
@@ -60,6 +63,59 @@ def _token(request):
     return bytes.fromhex(coincidencia.group(1)) if coincidencia else None
 
 
+def _texto(valor, maximo, vacio=True):
+    if not isinstance(valor, str) or len(valor) > maximo or CONTROL.search(valor):
+        return None
+    valor = valor.strip()
+    return valor if valor or vacio else None
+
+
+def _bytes(valor):
+    return valor if isinstance(valor, int) and not isinstance(valor, bool) and 0 <= valor <= MAX_BYTES else None
+
+
+def _usuarios(valor):
+    """Lista de nombres sin repetir, o None si no es válida."""
+    if not isinstance(valor, list) or len(valor) > MAX_USUARIOS:
+        return None
+    nombres = []
+    for u in valor:
+        u = _texto(u, 64, vacio=False)
+        if u is None:
+            return None
+        if u not in nombres:
+            nombres.append(u)
+    return nombres
+
+
+def _discos(valor):
+    """Discos normalizados (solo las claves conocidas), o None si algo no es válido."""
+    if not isinstance(valor, list) or len(valor) > MAX_DISCOS:
+        return None
+    discos = []
+    for d in valor:
+        if not isinstance(d, dict) or set(d) - {'modelo', 'bus', 'capacidad', 'particiones'}:
+            return None
+        modelo, bus = _texto(d.get('modelo', ''), 128), _texto(d.get('bus', ''), 16)
+        capacidad = _bytes(d.get('capacidad', 0))
+        particiones = d.get('particiones', [])
+        if None in (modelo, bus, capacidad) or not isinstance(particiones, list) or len(particiones) > MAX_PARTICIONES:
+            return None
+        normales = []
+        for p in particiones:
+            if not isinstance(p, dict) or set(p) - {'unidad', 'etiqueta', 'sistema_archivos', 'total', 'libre'}:
+                return None
+            unidad, etiqueta = _texto(p.get('unidad', ''), 16), _texto(p.get('etiqueta', ''), 64)
+            sistema = _texto(p.get('sistema_archivos', ''), 16)
+            total, libre = _bytes(p.get('total', 0)), _bytes(p.get('libre', 0))
+            if None in (unidad, etiqueta, sistema, total, libre) or libre > total:
+                return None
+            normales.append({'unidad': unidad, 'etiqueta': etiqueta, 'sistema_archivos': sistema,
+                             'total': total, 'libre': libre})
+        discos.append({'modelo': modelo, 'bus': bus, 'capacidad': capacidad, 'particiones': normales})
+    return discos
+
+
 def _inventario(request):
     """Devuelve (inventario, error). Valida tipos, longitudes y valores permitidos."""
     if len(request.body) > MAX_CUERPO:
@@ -84,6 +140,12 @@ def _inventario(request):
             if datos[campo] not in permitidos:
                 return None, (400, f'campo_invalido:{campo}')
             inventario[campo] = datos[campo]
+    for campo, validar in (('usuarios', _usuarios), ('discos', _discos)):
+        if campo in datos:
+            valor = validar(datos[campo])
+            if valor is None:
+                return None, (400, f'campo_invalido:{campo}')
+            inventario[campo] = valor
     return inventario, None
 
 

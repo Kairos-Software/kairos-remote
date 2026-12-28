@@ -1,10 +1,15 @@
 // Inventario del equipo. RtlGetVersion se carga en tiempo de ejecución: GetVersionEx miente
 // desde Windows 8.1 si el manifiesto no declara el sistema.
+// Discos, particiones y usuarios (entrada 032): IOCTL de almacenamiento y NetUserEnum, todo
+// disponible en Vista y sin permisos de administrador (los discos se abren sin acceso de lectura).
 #include "inventario.h"
 
 #include <windows.h>
+#include <winioctl.h>
+#include <lm.h>
 
 #include <cstdio>
+#include <map>
 
 namespace {
 
@@ -22,7 +27,162 @@ std::string nombre_sistema(const OSVERSIONINFOEXW& v) {
     return "Windows";
 }
 
+std::string leer_registro(HKEY raiz, const wchar_t* ruta, const wchar_t* valor) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(raiz, ruta, 0, KEY_READ, &key) != ERROR_SUCCESS) return std::string();
+    wchar_t texto[160] = {};
+    DWORD bytes = sizeof texto - sizeof(wchar_t), tipo = 0;
+    std::wstring r;
+    if (RegQueryValueExW(key, valor, nullptr, &tipo, reinterpret_cast<BYTE*>(texto), &bytes) == ERROR_SUCCESS &&
+        tipo == REG_SZ) {
+        r = texto;
+    }
+    RegCloseKey(key);
+    while (!r.empty() && r.back() == L' ') r.pop_back();
+    return utf8(r);
+}
+
+// Discos físicos: \\.\PhysicalDrive0..31. Sin acceso de lectura alcanza para el modelo y el tamaño.
+std::map<DWORD, Disco> leer_discos() {
+    std::map<DWORD, Disco> discos;
+    for (DWORD n = 0; n < 32; ++n) {
+        wchar_t ruta[40];
+        swprintf(ruta, 40, L"\\\\.\\PhysicalDrive%lu", n);
+        HANDLE h = CreateFileW(ruta, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        Disco d;
+        d.numero = static_cast<long>(n);
+        STORAGE_PROPERTY_QUERY q = {};
+        q.PropertyId = StorageDeviceProperty;
+        q.QueryType = PropertyStandardQuery;
+        alignas(8) char buf[1024] = {};
+        DWORD leidos = 0;
+        if (DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &q, sizeof q, buf, sizeof buf, &leidos, nullptr) &&
+            leidos >= sizeof(STORAGE_DEVICE_DESCRIPTOR)) {
+            const auto* desc = reinterpret_cast<const STORAGE_DEVICE_DESCRIPTOR*>(buf);
+            std::string marca, producto;
+            if (desc->VendorIdOffset > 0 && desc->VendorIdOffset < leidos)
+                marca = limpiar_ascii(buf + desc->VendorIdOffset, leidos - desc->VendorIdOffset);
+            if (desc->ProductIdOffset > 0 && desc->ProductIdOffset < leidos)
+                producto = limpiar_ascii(buf + desc->ProductIdOffset, leidos - desc->ProductIdOffset);
+            d.modelo = marca.empty() ? producto : producto.empty() ? marca : marca + " " + producto;
+            d.bus = nombre_bus(static_cast<unsigned long>(desc->BusType));
+        }
+        // Lugar de sobra: el controlador agrega datos de particiones después de DISK_GEOMETRY_EX.
+        alignas(8) char geobuf[512] = {};
+        if (DeviceIoControl(h, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, nullptr, 0, geobuf, sizeof geobuf, &leidos, nullptr) &&
+            leidos >= sizeof(DISK_GEOMETRY) + sizeof(LARGE_INTEGER)) {
+            d.capacidad = static_cast<uint64_t>(reinterpret_cast<const DISK_GEOMETRY_EX*>(geobuf)->DiskSize.QuadPart);
+        }
+        CloseHandle(h);
+        discos[n] = d;
+    }
+    return discos;
+}
+
+// Unidades fijas con letra, asignadas al disco físico donde empiezan.
+void leer_particiones(std::map<DWORD, Disco>* discos, std::vector<Disco>* sin_disco) {
+    wchar_t letras[256] = {};
+    const DWORD n = GetLogicalDriveStringsW(255, letras);
+    if (n == 0 || n > 255) return;
+    for (const wchar_t* raiz = letras; *raiz; raiz += wcslen(raiz) + 1) {
+        if (GetDriveTypeW(raiz) != DRIVE_FIXED) continue;
+        Particion p;
+        p.unidad = utf8(std::wstring(raiz, 2));
+        wchar_t etiqueta[MAX_PATH + 1] = {}, sistema[MAX_PATH + 1] = {};
+        if (GetVolumeInformationW(raiz, etiqueta, MAX_PATH, nullptr, nullptr, nullptr, sistema, MAX_PATH)) {
+            p.etiqueta = utf8(etiqueta);
+            p.sistema_archivos = utf8(sistema);
+        }
+        ULARGE_INTEGER libre_usuario = {}, total = {}, libre = {};
+        if (GetDiskFreeSpaceExW(raiz, &libre_usuario, &total, &libre)) {
+            p.total = total.QuadPart;
+            p.libre = libre.QuadPart > total.QuadPart ? total.QuadPart : libre.QuadPart;
+        }
+        wchar_t volumen[8];
+        swprintf(volumen, 8, L"\\\\.\\%lc:", raiz[0]);
+        long disco = -1;
+        HANDLE h = CreateFileW(volumen, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE) {
+            alignas(8) char buf[sizeof(VOLUME_DISK_EXTENTS) + 8 * sizeof(DISK_EXTENT)] = {};
+            DWORD leidos = 0;
+            if (DeviceIoControl(h, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, nullptr, 0, buf, sizeof buf, &leidos, nullptr)) {
+                const auto* ext = reinterpret_cast<const VOLUME_DISK_EXTENTS*>(buf);
+                if (ext->NumberOfDiskExtents > 0) disco = static_cast<long>(ext->Extents[0].DiskNumber);
+            }
+            CloseHandle(h);
+        }
+        auto it = disco >= 0 ? discos->find(static_cast<DWORD>(disco)) : discos->end();
+        if (it != discos->end()) {
+            it->second.particiones.push_back(p);
+        } else {
+            if (sin_disco->empty()) sin_disco->push_back(Disco());
+            sin_disco->front().particiones.push_back(p);
+        }
+    }
+}
+
+std::vector<std::string> leer_usuarios() {
+    std::vector<std::string> r;
+    USER_INFO_1* lista = nullptr;
+    DWORD leidos = 0, total = 0, reanudar = 0;
+    NET_API_STATUS st;
+    do {
+        st = NetUserEnum(nullptr, 1, FILTER_NORMAL_ACCOUNT, reinterpret_cast<LPBYTE*>(&lista), MAX_PREFERRED_LENGTH,
+                         &leidos, &total, &reanudar);
+        if ((st == NERR_Success || st == ERROR_MORE_DATA) && lista != nullptr) {
+            for (DWORD i = 0; i < leidos && r.size() < 32; ++i) {
+                if ((lista[i].usri1_flags & UF_ACCOUNTDISABLE) == 0 && lista[i].usri1_name != nullptr) {
+                    r.push_back(utf8(lista[i].usri1_name));
+                }
+            }
+        }
+        if (lista != nullptr) {
+            NetApiBufferFree(lista);
+            lista = nullptr;
+        }
+    } while (st == ERROR_MORE_DATA && r.size() < 32);
+    return r;
+}
+
 }  // namespace
+
+std::string limpiar_ascii(const char* datos, size_t maximo) {
+    std::string s;
+    for (size_t i = 0; i < maximo && datos[i] != '\0'; ++i) {
+        const unsigned char c = static_cast<unsigned char>(datos[i]);
+        s.push_back(c >= 0x20 && c < 0x7F ? static_cast<char>(c) : ' ');
+    }
+    const size_t a = s.find_first_not_of(' ');
+    if (a == std::string::npos) return std::string();
+    const size_t b = s.find_last_not_of(' ');
+    std::string r;
+    for (size_t i = a; i <= b; ++i) {
+        if (s[i] == ' ' && !r.empty() && r.back() == ' ') continue;  // sin espacios dobles
+        r.push_back(s[i]);
+    }
+    return r.size() > 128 ? r.substr(0, 128) : r;
+}
+
+const char* nombre_bus(unsigned long tipo) {
+    switch (tipo) {
+        case 1: return "SCSI";
+        case 3: return "ATA";
+        case 6: return "FireWire";
+        case 7: return "USB";
+        case 8: return "RAID";
+        case 9: return "iSCSI";
+        case 10: return "SAS";
+        case 11: return "SATA";
+        case 12: return "SD";
+        case 13: return "MMC";
+        case 14: return "Virtual";
+        case 15: return "Virtual";
+        case 16: return "Storage Spaces";
+        case 17: return "NVMe";
+        default: return "";
+    }
+}
 
 std::string utf8(const std::wstring& w) {
     if (w.empty()) return std::string();
@@ -78,5 +238,25 @@ Inventario leer_inventario() {
         RegCloseKey(key);
     }
     inv.cpu += " (" + std::to_string(si.dwNumberOfProcessors) + " CPU)";
+
+    const wchar_t* bios = L"HARDWARE\\DESCRIPTION\\System\\BIOS";  // Windows 7+; en Vista puede faltar
+    inv.fabricante = leer_registro(HKEY_LOCAL_MACHINE, bios, L"SystemManufacturer");
+    inv.modelo = leer_registro(HKEY_LOCAL_MACHINE, bios, L"SystemProductName");
+
+    wchar_t usuario[257] = {};
+    DWORD largo = 257;
+    if (GetUserNameW(usuario, &largo)) inv.usuario_actual = utf8(usuario);
+    inv.usuarios = leer_usuarios();
+
+    std::map<DWORD, Disco> discos = leer_discos();
+    std::vector<Disco> sin_disco;
+    leer_particiones(&discos, &sin_disco);
+    for (auto& par : discos) {
+        if (inv.discos.size() < 15) inv.discos.push_back(par.second);
+    }
+    for (auto& d : sin_disco) inv.discos.push_back(d);
+    for (auto& d : inv.discos) {
+        if (d.particiones.size() > 32) d.particiones.resize(32);
+    }
     return inv;
 }

@@ -263,7 +263,7 @@ typedef struct kr_inventory {
     const char* kairos_version;  /* versión de la app */
 } kr_inventory;
 
-#define KR_PANEL_MAX_REQUEST 4096u
+#define KR_PANEL_MAX_REQUEST 16384u   /* el panel acepta cuerpos de hasta 16 KiB */
 #define KR_PANEL_MAX_RESPONSE 65536u
 #define KR_PANEL_MIN_INTERVAL 10u
 #define KR_PANEL_MAX_INTERVAL 3600u
@@ -279,6 +279,52 @@ KR_API kr_status kr_panel_build_inventory_request(kr_panel_op op, const char* ho
                                         const uint8_t device_token[KR_DEVICE_TOKEN_SIZE],
                                         const char* enroll_key, const kr_inventory* inventory, const char* cpu, const char* ram, char* out,
                                         size_t out_size, size_t* written);
+
+/* ---- Hardware detallado (entrada 032) ----------------------------------------
+ * Lo que ve el administrador en el Gestor de IDs: marca y modelo del equipo, discos con sus
+ * particiones y espacio, y usuarios del sistema. Todo es opcional; los textos se validan y
+ * recortan como los del inventario y las listas tienen un máximo. */
+
+#define KR_PANEL_MAX_DISKS 16u
+#define KR_PANEL_MAX_PARTITIONS 32u   /* por disco */
+#define KR_PANEL_MAX_USERS 32u
+
+typedef struct kr_partition {
+    const char* mount;          /* "C:" o "/data" (16) */
+    const char* label;          /* etiqueta del volumen (64) */
+    const char* filesystem;     /* "NTFS", "FAT32", "ext4"... (16) */
+    uint64_t total_bytes;
+    uint64_t free_bytes;        /* no puede superar total_bytes */
+} kr_partition;
+
+typedef struct kr_disk {
+    const char* model;          /* marca y modelo del disco (128) */
+    const char* bus;            /* "SATA", "NVMe", "USB"... (16) */
+    uint64_t size_bytes;        /* 0 si no se pudo leer */
+    const kr_partition* partitions;
+    uint32_t partition_count;
+} kr_disk;
+
+typedef struct kr_hardware {
+    const char* manufacturer;   /* fabricante del equipo (64) */
+    const char* model;          /* modelo del equipo (128) */
+    const char* cpu;            /* procesador (128) */
+    const char* ram;            /* memoria (32) */
+    const kr_disk* disks;
+    uint32_t disk_count;
+    const char* const* users;   /* usuarios del sistema (64 cada uno) */
+    uint32_t user_count;
+    const char* current_user;   /* usuario que ejecuta la app (64) */
+} kr_hardware;
+
+/* Como kr_panel_build_inventory_request, con el hardware detallado. hardware puede ser NULL.
+ * KR_ERR_ARGUMENT si una lista supera su máximo o un texto es inválido; KR_ERR_BUFFER si la
+ * petición no entra en out o supera KR_PANEL_MAX_REQUEST. */
+KR_API kr_status kr_panel_build_hardware_request(kr_panel_op op, const char* host,
+                                                 const uint8_t device_token[KR_DEVICE_TOKEN_SIZE],
+                                                 const char* enroll_key, const kr_inventory* inventory,
+                                                 const kr_hardware* hardware, char* out, size_t out_size,
+                                                 size_t* written);
 
 typedef struct kr_panel_reply {
     int http_status;     /* 200, 201, 403, ... */

@@ -42,6 +42,7 @@ class Sesion(models.Model):
         verbose_name = 'sesión'
         verbose_name_plural = 'sesiones'
         ordering = ['-solicitada']
+        permissions = [('gestionar_ids', 'Puede usar el Gestor de IDs y configurar el relay')]
         indexes = [models.Index(fields=['-solicitada']), models.Index(fields=['estado'])]
 
     def __str__(self):

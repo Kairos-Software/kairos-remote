@@ -90,6 +90,26 @@ void test_tramas() {
     CHECK(armar_trama(KR_FRAME_VIDEO, carga, KR_MAX_PAYLOAD + 1).empty());
 }
 
+void test_inventario_detallado() {
+    const Inventario inv = leer_inventario();
+    CHECK(!inv.usuario_actual.empty());
+    CHECK(!inv.discos.empty());
+    bool hay_particion = false;
+    for (const Disco& d : inv.discos) {
+        for (const Particion& p : d.particiones) {
+            hay_particion = hay_particion || (!p.unidad.empty() && p.total > 0);
+            CHECK(p.libre <= p.total);
+        }
+    }
+    CHECK(hay_particion);  // la unidad del sistema siempre es fija
+    std::printf("inventario: %u discos, %u usuarios, equipo \"%s %s\"\n", static_cast<unsigned>(inv.discos.size()),
+                static_cast<unsigned>(inv.usuarios.size()), inv.fabricante.c_str(), inv.modelo.c_str());
+    const char crudo[] = "  Samsung\x01  SSD\t 870   ";
+    CHECK(limpiar_ascii(crudo, sizeof crudo) == "Samsung SSD 870");
+    CHECK(limpiar_ascii("        ", 8).empty());
+    CHECK(std::string(nombre_bus(17)) == "NVMe" && std::string(nombre_bus(11)) == "SATA" && nombre_bus(99)[0] == 0);
+}
+
 void test_url() {
     PanelUrl u;
     std::wstring e;
@@ -330,6 +350,7 @@ int main() {
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 1;
     test_url();
     test_relay_url();
+    test_inventario_detallado();
     test_tramas();
     test_identidad();
     test_inventario();

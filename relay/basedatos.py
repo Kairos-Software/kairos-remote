@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from django.db import IntegrityError, close_old_connections, connection, transaction
 from django.utils import timezone
 
-from dispositivos.models import Equipo
+from dispositivos.models import Equipo, ServerConfig
 from dispositivos.servicios import hash_token
 
 from .models import Sesion
@@ -78,5 +78,27 @@ def terminar_sesion(sesion: bytes, estado: str, fin_por: str):
 def cerrar_abiertas():
     """Al arrancar el relay no hay ninguna conexión: lo que quedó abierto se cortó."""
     _renovar()
+    Equipo.objects.filter(relay_conectado__isnull=False).update(relay_conectado=None, relay_ip=None)
     return Sesion.objects.filter(estado__in=('solicitada', 'activa')).update(
         estado='cortada', finalizada=timezone.now(), fin_por='servidor')
+
+
+def marcar_conexion(equipo_id, ip):
+    """ip None = se desconectó. Lo muestra el Gestor de IDs."""
+    _renovar()
+    Equipo.objects.filter(pk=equipo_id).update(relay_conectado=timezone.now() if ip else None, relay_ip=ip)
+
+
+@dataclass(frozen=True)
+class ConfigRelay:
+    espera_respuesta: int = 60
+    solicitudes_minuto: int = 10
+    acepta_sesiones: bool = True
+
+
+def senal_relay(inicio):
+    """Señal de vida del relay (cada 30 s) y su configuración vigente, editable en el panel."""
+    _renovar()
+    config, _ = ServerConfig.objects.get_or_create(pk=1)
+    ServerConfig.objects.filter(pk=1).update(relay_inicio=inicio, relay_senal=timezone.now())
+    return ConfigRelay(config.relay_espera_respuesta, config.relay_solicitudes_minuto, config.relay_acepta_sesiones)
