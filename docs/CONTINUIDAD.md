@@ -4,11 +4,11 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 035 · Claude · 2026-12-28
+**Actualizado:** entrada 036 · Claude · 2026-12-28
 
 **Etapa: sesiones remotas «solo ver» Windows → Windows funcionando a través de la VPS (entrada 034).** En la VPS corren el panel actualizado y el relay (`kairosremote-relay`, TLS 1.3, puerto **8443**). Se probó una sesión completa entre dos instancias en esta PC, pasando por la VPS, con el historial y el inventario guardados en la base de producción. Falta probar entre dos PC distintas.
 
-**Publicación (entradas 034 y 035):** el panel y el relay están publicados, y **Descargas ofrece la app de Windows 0.1.0** (ZIP de 32 y 64 bits para producción) y el APK de prueba. La guía real, con rutas, servicios, firewall y cómo volver atrás, está en [despliegue/README.md](../despliegue/README.md). Para actualizar: push a `main` y después el paso 2 de esa guía.
+**Publicación (entradas 034 y 035):** el panel y el relay están publicados, y **Descargas ofrece la app de Windows 0.1.0** (ZIP de 32 y 64 bits para producción) y el APK de prueba, **sin necesidad de ingresar** (descargas públicas activadas en la entrada 036). La guía real, con rutas, servicios, firewall y cómo volver atrás, está en [despliegue/README.md](../despliegue/README.md). Para actualizar: push a `main` y después el paso 2 de esa guía.
 
 **Estructura (entrada 028, igual que kairos-tv):** el mapa está en [README.md](../README.md) y cada carpeta tiene su `README.md`. Django está en la raíz (`manage.py`, `proyecto/`, `dispositivos/`, `api/`, `usuarios/`, `relay/`, `templates/`, `static/`). El resto vive en `motor/`, `app_windows/`, `app_movil/`, `scripts/`, `despliegue/`, `docs/`, `diseno_kairos_remote/` y `archivo/`. Las variables de entorno se documentan en `.env.example`.
 
@@ -46,7 +46,6 @@
 
 **Próximo paso:** elegir con el propietario:
 1. Probar entre dos PC distintas (y redes distintas) con la app vista-x86 contra producción.
-2. Decidir si Descargas es pública (Configuración → «Permitir descargas públicas»). Hoy solo descargan los usuarios que ingresaron.
 3. Control de teclado y mouse con permiso aparte (SendInput), con su indicador.
 4. Agregar ISRG Root YE y YR a las raíces de la app, antes de que Let's Encrypt deje de cruzar con X2.
 5. Probar en máquinas virtuales con Vista SP2 y 7 SP1, y el APK en un teléfono.
@@ -988,4 +987,51 @@ Límites, riesgos o pendientes:
 - Sin firma Authenticode: Windows SmartScreen va a advertir al abrir el `.exe`. La firma requiere un certificado de firma de código (decisión y costo del propietario).
 - El APK tiene firma de prueba y no se probó en un teléfono.
 - Hay que actualizar los paquetes cada vez que cambie la app (`empaquetar_produccion.py` y los pasos de despliegue/README.md).
+Próximo paso: el indicado en Estado actual.
+
+## 036 · Claude · Descargas públicas activadas
+Pedido del usuario: «Sí, activalas»; activar las descargas públicas de la app.
+Decisiones del propietario: Descargas es pública. Cualquiera baja la app sin usuario del panel.
+Cambios y archivos:
+- **Producción:** `ServerConfig.downloads_enabled` pasó de False a True. Es la opción «Permitir descargas públicas» de Configuración.
+  - Se cambió con el ORM desde `manage.py shell`, como el usuario `kairosremote`, por SSH.
+  - Se puede apagar desde el panel en cualquier momento.
+- **despliegue/README.md:** indica que las descargas públicas están activadas.
+Pruebas ejecutadas y resultado real:
+- Sin iniciar sesión, `https://kairosremote.grupokairosarg.com/descargas/` muestra «Descargar ZIP» (2) y «Descargar APK» (1). Ya no pide ingresar.
+- Descarga anónima de `/descargas/x86/`, `/descargas/x64/` y `/descargas/android/`: HTTP 200, con el nombre de archivo correcto.
+- Los SHA-256 coinciden con los publicados: `173f1cc1…`, `29740d79…` y `7941f6c1…`.
+- probar-todo:
+```
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+- Django: 102 pruebas correctas.
+Límites, riesgos o pendientes:
+- Con la app pública, cualquiera que la instale aparece en Equipos con un ID y puede pedir sesiones. Conocer un ID no da acceso: el equipo asistido siempre acepta.
+- `KAIROS_CLAVE_ALTA` está vacía en `.env.produccion` (verificado por longitud, sin leer el valor): el alta no exige clave.
+  - Si se le pusiera un valor, la app publicada dejaría de poder registrarse, porque no envía `X-Kairos-Alta`.
+  - Para limitar quién da de alta equipos, la clave tendría que viajar dentro del instalador.
+- Siguen sin firma digital los `.exe`, por eso aparece el aviso de SmartScreen.
 Próximo paso: el indicado en Estado actual.

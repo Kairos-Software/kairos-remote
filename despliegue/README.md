@@ -73,7 +73,7 @@ for z in KairosRemote-windows-*.zip; do echo "$(tr -d '\r\n' < "${z%.zip}.sha256
 install -m 640 -o root -g kairosremote KairosRemote-windows-* /proyectos-ks/kairos-remote/paquetes/
 ```
 
-No hace falta reiniciar: el panel lee los archivos en cada visita. Las descargas públicas (sin ingresar) se activan en el panel, en Configuración → «Permitir descargas públicas».
+No hace falta reiniciar: el panel lee los archivos en cada visita. Las descargas públicas (sin ingresar) se activan en el panel, en Configuración → «Permitir descargas públicas». **Están activadas desde la entrada 036**: cualquiera baja la app desde `https://kairosremote.grupokairosarg.com/descargas/`.
 
 ## Relay de sesiones (instalado en la entrada 034)
 
