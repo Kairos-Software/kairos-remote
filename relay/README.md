@@ -5,7 +5,7 @@ App de Django que hace de **intermediario** entre los dos equipos de una sesión
 ```
  Técnico ──TLS 1.3──┐                ┌──TLS 1.3── Equipo asistido
                     ▼                ▼
-              manage.py relay (puerto 7443)
+              manage.py relay (puerto 8443)
                     │
               PostgreSQL: Equipo (quién es quién) y Sesion (historial)
 ```
@@ -55,7 +55,7 @@ Un equipo participa de una sola sesión por vez. Todo queda en la tabla `Sesion`
 ## Ejecutar
 
 ```powershell
-# Desarrollo: sin cifrar, solo en 127.0.0.1 (la app usa tcp://127.0.0.1:7443 si el panel es http://127.0.0.1)
+# Desarrollo: sin cifrar, solo en 127.0.0.1 (la app usa tcp://127.0.0.1:8443 si el panel es http://127.0.0.1)
 .\entorno\Scripts\python.exe manage.py relay
 
 # Con TLS 1.3 (producción, o una prueba local con certificado de prueba)
@@ -65,7 +65,7 @@ Un equipo participa de una sola sesión por vez. Todo queda en la tabla `Sesion`
 | Opción | Variable de entorno | Predeterminado |
 |---|---|---|
 | `--escuchar` | `KAIROS_RELAY_ESCUCHAR` | `127.0.0.1`; `0.0.0.0` en producción |
-| `--puerto` | `KAIROS_RELAY_PUERTO` | `7443` |
+| `--puerto` | `KAIROS_RELAY_PUERTO` | `8443` |
 | `--certificado`, `--clave` | `KAIROS_RELAY_CERTIFICADO`, `KAIROS_RELAY_CLAVE` | Sin certificado solo arranca en 127.0.0.1 y fuera de producción |
 | `--espera-respuesta` | — | 60 s para aceptar |
 

@@ -231,7 +231,7 @@ bool parse_relay_url(const std::wstring& texto, PanelUrl* out, std::wstring* err
     // El puerto es obligatorio: el relay no usa el 443 ni el 80.
     const size_t fin_host = texto.find(L']');
     if (texto.find(L':', fin_host == std::wstring::npos ? 6 : fin_host) == std::wstring::npos) {
-        *error = L"Indicá el puerto del servicio de sesiones, por ejemplo tls://servidor:7443";
+        *error = L"Indicá el puerto del servicio de sesiones, por ejemplo tls://servidor:8443";
         return false;
     }
     std::wstring e;

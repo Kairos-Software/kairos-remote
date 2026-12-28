@@ -17,7 +17,7 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
    - **Dar asistencia:** ID remoto en tres bloques de tres cifras, validación local y botón «Conectar».
    - Franja inferior con el estado real del panel, si la conexión es cifrada y los datos del equipo.
    - Resaltado y cursor de mano al pasar el mouse. Recientes y Favoritos muestran su estado vacío; F2 abre Ajustes.
-6. **Sesiones remotas (`src/sesion.cpp`, entrada 031):** después del alta se conecta al relay (TLS 1.3, puerto 7443 del servidor del panel) y lo mantiene con PING. Si se corta, se reconecta sola.
+6. **Sesiones remotas (`src/sesion.cpp`, entrada 031):** después del alta se conecta al relay (TLS 1.3, puerto 8443 del servidor del panel) y lo mantiene con PING. Si se corta, se reconecta sola.
    - **Dar asistencia:** con el ID y «Conectar» se envía la solicitud; el botón pasa a «Cancelar solicitud». Al aceptarse se abre el **visor** maximizado con la pantalla remota escalada, el chip «Solo ver» y «Finalizar».
    - **Recibir asistencia:** aparece un **aviso flotante** con el ID verificado de quien pide y los botones Rechazar y Aceptar (Esc rechaza; nada se comparte antes de aceptar). Al aceptar, una **barra roja «Compartiendo tu pantalla»** queda siempre visible con «Finalizar».
    - Los resultados («rechazó», «no respondió», «no está conectado», «terminó la sesión») se muestran debajo de «Conectar».
@@ -73,7 +73,7 @@ KairosRemote.exe [--panel URL] [--relay URL] [--ca-prueba ARCHIVO.pem] [--clave-
 | Opción | Uso |
 |---|---|
 | `--panel` | Panel distinto del de producción (`https://kairosremote.grupokairosarg.com`). |
-| `--relay` | Relay distinto del predeterminado (el servidor del panel en el puerto 7443): `tls://host:puerto`, o `tcp://127.0.0.1:puerto` sin cifrar, solo hacia este equipo. |
+| `--relay` | Relay distinto del predeterminado (el servidor del panel en el puerto 8443): `tls://host:puerto`, o `tcp://127.0.0.1:puerto` sin cifrar, solo hacia este equipo. |
 | `--ca-prueba` | Raíces PEM de prueba. Solo se aceptan con panel y relay locales, para probar TLS con certificados de prueba. |
 | `--clave-alta` | Cabecera `X-Kairos-Alta`, si el panel la exige (`KAIROS_CLAVE_ALTA`). |
 | `--datos` | Otra carpeta de identidad, para no tocar la del usuario durante las pruebas. Con esta opción no se aplica el control de instancia única. |

@@ -27,13 +27,13 @@ namespace {
 void test_relay_url() {
     PanelUrl u;
     std::wstring e;
-    CHECK(parse_relay_url(L"tls://kairosremote.grupokairosarg.com:7443", &u, &e));
-    CHECK(u.https && u.port == 7443 && u.host == "kairosremote.grupokairosarg.com" && !u.loopback);
-    CHECK(parse_relay_url(L"tcp://127.0.0.1:7443", &u, &e) && !u.https && u.loopback && u.port == 7443);
+    CHECK(parse_relay_url(L"tls://kairosremote.grupokairosarg.com:8443", &u, &e));
+    CHECK(u.https && u.port == 8443 && u.host == "kairosremote.grupokairosarg.com" && !u.loopback);
+    CHECK(parse_relay_url(L"tcp://127.0.0.1:8443", &u, &e) && !u.https && u.loopback && u.port == 8443);
     CHECK(parse_relay_url(L"tls://[::1]:9000", &u, &e) && u.host == "::1" && u.port == 9000);
-    const wchar_t* malas[] = {L"https://servidor:7443", L"tls://servidor", L"tls://[::1]", L"tcp://10.0.0.5:7443",
-                              L"tls://servidor:0", L"tls://servidor:99999", L"tls://servidor:7443/ruta",
-                              L"tls://usuario@servidor:7443", L"", L"tls://"};
+    const wchar_t* malas[] = {L"https://servidor:8443", L"tls://servidor", L"tls://[::1]", L"tcp://10.0.0.5:8443",
+                              L"tls://servidor:0", L"tls://servidor:99999", L"tls://servidor:8443/ruta",
+                              L"tls://usuario@servidor:8443", L"", L"tls://"};
     for (const wchar_t* m : malas) {
         e.clear();
         CHECK(!parse_relay_url(m, &u, &e) && !e.empty());
@@ -42,9 +42,9 @@ void test_relay_url() {
     CHECK(parse_panel_url(L"https://kairosremote.grupokairosarg.com", &panel, &e));
     const PanelUrl r = relay_del_panel(panel);
     CHECK(r.https && r.port == kPuertoRelay && r.host == panel.host &&
-          r.host_header == "kairosremote.grupokairosarg.com:7443");
+          r.host_header == "kairosremote.grupokairosarg.com:8443");
     CHECK(parse_panel_url(L"http://127.0.0.1:8770", &panel, &e));
-    CHECK(!relay_del_panel(panel).https && relay_del_panel(panel).loopback && relay_del_panel(panel).port == 7443);
+    CHECK(!relay_del_panel(panel).https && relay_del_panel(panel).loopback && relay_del_panel(panel).port == 8443);
 }
 
 void test_tramas() {

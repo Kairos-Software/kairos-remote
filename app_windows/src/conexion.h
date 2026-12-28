@@ -20,9 +20,9 @@ bool parse_panel_url(const std::wstring& url, PanelUrl* out, std::wstring* error
 
 // Relay de sesiones: "tls://host:puerto" y, solo hacia este equipo, "tcp://127.0.0.1:puerto".
 // El resultado usa https = TLS 1.3 y http = sin cifrar, como el panel.
-constexpr unsigned short kPuertoRelay = 7443;
+constexpr unsigned short kPuertoRelay = 8443;
 bool parse_relay_url(const std::wstring& texto, PanelUrl* out, std::wstring* error);
-// Relay predeterminado: el mismo servidor del panel, puerto 7443, cifrado si el panel lo está.
+// Relay predeterminado: el mismo servidor del panel, puerto 8443, cifrado si el panel lo está.
 PanelUrl relay_del_panel(const PanelUrl& panel);
 
 enum class Resultado {

@@ -42,7 +42,7 @@ $py = "$env:LOCALAPPDATA\KairosRemote\herramientas\panel-venv\Scripts\python.exe
 & $py manage.py createsuperuser    # cuenta local de prueba
 & $py manage.py runserver 127.0.0.1:8770
 & $py scripts\simular_dispositivo.py       # en otra terminal: un "equipo" se da de alta y aparece en el panel
-& $py manage.py relay                      # en otra terminal: relay de sesiones en 127.0.0.1:7443
+& $py manage.py relay                      # en otra terminal: relay de sesiones en 127.0.0.1:8443
 ```
 
 Pruebas: `& $py manage.py test dispositivos`, o todo el proyecto con `scripts\probar-todo.ps1`.

@@ -91,7 +91,7 @@ $py = "$env:LOCALAPPDATA\KairosRemote\herramientas\panel-venv\Scripts\python.exe
 & $py manage.py migrate
 & $py manage.py createsuperuser        # cuenta local de prueba
 & $py manage.py runserver 127.0.0.1:8770
-& $py manage.py relay                  # en otra terminal: relay de sesiones en 127.0.0.1:7443
+& $py manage.py relay                  # en otra terminal: relay de sesiones en 127.0.0.1:8443
 
 # 3. App de Windows (en otra terminal)
 cd motor

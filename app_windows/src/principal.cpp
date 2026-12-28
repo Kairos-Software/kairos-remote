@@ -6,7 +6,7 @@
 // (pruebas y soporte):
 //   --panel URL         panel distinto del de producción (http:// solo hacia este equipo)
 //   --relay URL         servicio de sesiones (tls://host:puerto; tcp:// solo hacia este equipo).
-//                       Si no se indica: el servidor del panel en el puerto 7443
+//                       Si no se indica: el servidor del panel en el puerto 8443
 //   --ca-prueba ARCHIVO raíces PEM de prueba; solo se aceptan junto con un panel local
 //   --clave-alta CLAVE  cabecera X-Kairos-Alta, si el panel la exige
 //   --datos CARPETA     carpeta de datos distinta (pruebas)

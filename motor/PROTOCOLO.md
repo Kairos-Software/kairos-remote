@@ -36,7 +36,7 @@ Motivos de rechazo (`SessionReject.reason`): 0 sin motivo, 1 rechazada, 2 sin re
 
 Implementación: `relay/servidor.py` (servidor) y `app_windows/src/sesion.cpp` (app).
 
-1. La app abre una conexión TLS 1.3 al relay (por defecto, el servidor del panel en el puerto 7443) y envía HELLO con su token. Si el equipo existe y está activo, recibe WELCOME; si no, el relay corta sin responder.
+1. La app abre una conexión TLS 1.3 al relay (por defecto, el servidor del panel en el puerto 8443) y envía HELLO con su token. Si el equipo existe y está activo, recibe WELCOME; si no, el relay corta sin responder.
 2. El técnico envía SESSION_REQUEST con 16 bytes aleatorios como identificador de sesión, el ID de destino y los permisos. El relay reemplaza `technician_name` por el ID verificado del técnico y el nombre de su equipo y lo reenvía al destino.
 3. El destino responde SESSION_ACCEPT (los permisos concedidos se recortan a los pedidos y deben incluir ver) o SESSION_REJECT. A los 60 s sin respuesta, el técnico recibe SESSION_REJECT (sin respuesta) y el destino CLOSE.
 4. Con la sesión aceptada, el destino envía VIDEO (VP8, 10 cuadros por segundo, un cuadro clave cada 3 s como máximo) y el relay lo reenvía al técnico sin modificarlo.

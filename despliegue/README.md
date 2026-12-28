@@ -153,10 +153,10 @@ WantedBy=multi-user.target
 UNIT
 sudo systemctl daemon-reload
 sudo systemctl enable --now krpilot-relay
-sudo ufw allow 7443/tcp
+sudo ufw allow 8443/tcp
 sudo journalctl -u krpilot-relay -n 20 --no-pager
 ```
 
-También hay que abrir 7443/TCP en el firewall del panel de Hostinger. Para comprobar desde la PC: `Test-NetConnection kairosremote.grupokairosarg.com -Port 7443`. Para detenerlo: `sudo systemctl stop krpilot-relay`; el panel sigue funcionando.
+También hay que abrir 8443/TCP en el firewall del panel de Hostinger. Para comprobar desde la PC: `Test-NetConnection kairosremote.grupokairosarg.com -Port 8443`. Para detenerlo: `sudo systemctl stop krpilot-relay`; el panel sigue funcionando.
 
 Para detener solo el piloto usar sudo systemctl stop krpilot. Para retirar el sitio, desvincular únicamente /etc/nginx/sites-enabled/krpilot y validar con sudo nginx -t antes de recargar. Preservar la base y el archivo de entorno.
