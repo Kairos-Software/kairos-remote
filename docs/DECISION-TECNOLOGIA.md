@@ -1,5 +1,13 @@
 # Kairos Remote · Decisión de tecnología
 
+## Vigente desde la entrada 031 (2026-12-28): relay en Python
+
+El propietario aprobó escribir el servicio de encuentro y retransmisión (relay) **en Python, dentro del mismo repositorio** (app `relay/`, `manage.py relay`). Reemplaza a Node.js, que figuraba en la tabla de la entrada 015.
+- Usa `asyncio` y `ssl` de Python, sin bibliotecas nuevas, y la misma base PostgreSQL y los mismos modelos del panel.
+- Se publica junto con el panel y no suma herramientas en la VPS.
+- Si las mediciones de carga no alcanzan, se reescribe en Go o Rust, con el mismo protocolo (motor/PROTOCOLO.md).
+- Hoy el TLS termina en el relay. El cifrado de punta a punta (X25519 con libsodium) sigue previsto.
+
 ## Vigente desde la entrada 020 (2026-12-26): Windows Vista y panel web
 
 El propietario agregó **Windows Vista** al mínimo obligatorio, junto con 7, 10 y 11 en 32 y 64 bits y Android 7 o superior. También pidió un panel web propio en kairosremote.grupokairosarg.com con alta automática de dispositivos (ver REQUISITOS.md). Comprobado en esta PC, Vista obliga a tres cambios:

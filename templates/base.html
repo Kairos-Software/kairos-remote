@@ -6,8 +6,8 @@
   <meta name="color-scheme" content="dark">
   <title>{% block titulo %}Panel{% endblock %} · Kairos Remote</title>
   <link rel="icon" href="{% static 'panel/icono.svg' %}" type="image/svg+xml">
-  <link rel="stylesheet" href="{% static 'panel/kairos.css' %}?v=28">
-  <script src="{% static 'panel/panel.js' %}?v=28" defer></script>
+  <link rel="stylesheet" href="{% static 'panel/kairos.css' %}?v=29">
+  <script src="{% static 'panel/panel.js' %}?v=29" defer></script>
 </head>
 <body>
 {% include 'iconos.html' %}
@@ -19,6 +19,7 @@
       <div class="nav-grupo">Soporte</div>
       {% if perms.dispositivos.view_equipo %}<a href="{% url 'equipos' %}" class="{% if seccion == 'equipos' %}activo{% endif %}"><svg class="ico"><use href="#i-tablero"/></svg>Equipos</a>{% endif %}
       {% if perms.dispositivos.view_cliente %}<a href="{% url 'clients' %}" class="{% if seccion == 'clientes' %}activo{% endif %}"><svg class="ico"><use href="#i-clientes"/></svg>Clientes</a>{% endif %}
+      {% if perms.relay.view_sesion %}<a href="{% url 'sesiones' %}" class="{% if seccion == 'sesiones' %}activo{% endif %}"><svg class="ico"><use href="#i-reloj"/></svg>Sesiones</a>{% endif %}
       <a href="{% url 'downloads' %}" class="{% if seccion == 'descargas' %}activo{% endif %}"><svg class="ico"><use href="#i-descarga"/></svg>Descargas</a>
       {% if perms.dispositivos.view_equipo or perms.dispositivos.change_serverconfig %}
         <div class="nav-grupo">Plataforma</div>

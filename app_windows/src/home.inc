@@ -31,7 +31,7 @@ std::wstring espaciado(const wchar_t* t) {
 
 // ---- Íconos vectoriales (rejilla de 24 unidades, trazo redondeado) --------------------
 enum Ico { IcoInicio, IcoRecientes, IcoFavoritos, IcoAjustes, IcoRecibir, IcoDar, IcoCopiar, IcoServidor,
-           IcoCandado, IcoEquipo, IcoFlecha, IcoCheck };
+           IcoCandado, IcoEquipo, IcoFlecha, IcoCheck, IcoCruz };
 
 void dibujarIcono(Graphics& g, Ico tipo, REAL x, REAL y, REAL tam, uint32_t color, REAL trazo = 1.8f) {
     const auto estado = g.Save();
@@ -124,6 +124,10 @@ void dibujarIcono(Graphics& g, Ico tipo, REAL x, REAL y, REAL tam, uint32_t colo
         case IcoCheck:
             g.DrawLine(&p, 5.f, 12.5f, 9.5f, 17.f);
             g.DrawLine(&p, 9.5f, 17.f, 19.f, 7.5f);
+            break;
+        case IcoCruz:
+            g.DrawLine(&p, 6.5f, 6.5f, 17.5f, 17.5f);
+            g.DrawLine(&p, 17.5f, 6.5f, 6.5f, 17.5f);
             break;
     }
     g.Restore(estado);
@@ -585,7 +589,9 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
             texto(g, grupo, L"Segoe UI", FontStyleBold, tamDig, vacio ? 0x3d5677 : kTexto, r, StringAlignmentCenter);
         }
         requestBox = RectF(izq, yB, anchoIn, hBoton);
-        botonMarca(g, requestBox, L"Conectar", IcoFlecha, true, hover == 7, 14.5f * u);
+        const bool pidiendo = leer_sesion().rol == Rol::Pidiendo;
+        botonMarca(g, requestBox, pidiendo ? L"Cancelar solicitud" : L"Conectar", pidiendo ? IcoCruz : IcoFlecha,
+                   !pidiendo, hover == 7, 14.5f * u);
         const std::wstring aviso = !feedback.empty() ? feedback
                                    : target.empty() && !editing ? L"Hacé clic en las casillas y escribí las 9 cifras."
                                                                 : L"Enter para conectar · Esc para borrar";
@@ -638,8 +644,20 @@ int hitTest(REAL x, REAL y) {
 
 void validateTarget() {
     editing = true;
+    const EstadoSesion s = leer_sesion();
+    if (s.rol == Rol::Pidiendo) {  // el mismo botón cancela la solicitud en curso
+        terminar_sesion();
+        feedback = L"Solicitud cancelada.";
+        return;
+    }
     const auto status = checkDestination(target, leer_vista().codigo);
     if (status == Destination::invalid) feedback = L"Ingresá un ID válido de nueve cifras.";
     else if (status == Destination::self) feedback = L"Es el ID de este equipo.";
-    else feedback = L"Las sesiones remotas todavía no están disponibles en esta versión.";
+    else if (s.rol != Rol::Ninguno) feedback = L"Ya hay una sesión en curso.";
+    else if (s.relay != EstadoRelay::Conectado) feedback = L"Sin conexión con el servicio de sesiones. Se reintenta solo.";
+    else {
+        const uint32_t codigo = static_cast<uint32_t>(std::wcstoul(target.c_str(), nullptr, 10));
+        feedback = pedir_sesion(codigo) ? L"Esperando que " + formatear_codigo(codigo) + L" acepte la solicitud…"
+                                        : L"No se pudo enviar la solicitud. Probá de nuevo.";
+    }
 }

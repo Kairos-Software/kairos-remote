@@ -1,0 +1,83 @@
+# relay/ · Sesiones remotas: encuentro, retransmisión e historial
+
+App de Django que hace de **intermediario** entre los dos equipos de una sesión, como el servidor de TeamViewer, AnyDesk o RustDesk. Es código propio (decisión 013), en Python, sin bibliotecas nuevas: usa `asyncio` y `ssl`, que vienen con Python, y la misma base PostgreSQL del panel. Decisión del propietario: entrada 031.
+
+```
+ Técnico ──TLS 1.3──┐                ┌──TLS 1.3── Equipo asistido
+                    ▼                ▼
+              manage.py relay (puerto 7443)
+                    │
+              PostgreSQL: Equipo (quién es quién) y Sesion (historial)
+```
+
+## Cómo funciona
+
+1. **Conexión permanente:** al abrirse, cada app se conecta y se presenta con `HELLO` y su token. Si el equipo existe en el panel y no está de baja, recibe `WELCOME` con su ID y queda «conectado». Manda `PING` cada 20 s; si se calla 60 s, se la desconecta.
+2. **Pedido por ID:** el técnico envía `SESSION_REQUEST` con el ID del otro equipo.
+   - El relay **reemplaza el nombre que mandó el técnico** por su ID verificado y el nombre de su equipo, así el receptor no puede ser engañado.
+   - Si el ID no está conectado o no existe, responde «no conectado», sin distinguir un caso del otro, para no revelar qué IDs existen.
+3. **El equipo asistido decide:** ve el aviso y responde `SESSION_ACCEPT` (con los permisos que concede) o `SESSION_REJECT`. Si no responde en 60 s, la solicitud vence. **Conocer un ID no da acceso.**
+4. **Video:** solo con la sesión aceptada y el permiso de ver, el relay reenvía los `VIDEO` del asistido al técnico, sin recodificar. El técnico no puede mandar video, y nadie puede aceptar, cerrar ni mandar video en una sesión ajena.
+5. **Fin:** `CLOSE` desde cualquiera de los dos lados, o un corte de red. El otro extremo recibe el aviso.
+
+Un equipo participa de una sola sesión por vez. Todo queda en la tabla `Sesion`: técnico, equipo asistido (o el ID pedido), permisos pedidos y concedidos, estado, horarios, quién terminó y las IP.
+
+## Límites contra abusos
+
+| Qué | Límite |
+|---|---|
+| Presentación | 10 s para enviar `HELLO`; cualquier otra cosa corta la conexión |
+| Fallos de presentación por IP | 20 por minuto; después esa IP no se atiende durante un minuto |
+| Solicitudes por equipo | 10 por minuto |
+| Tramas de control | 4 KiB; video hasta 4 MiB |
+| Técnico lento | Con más de 3 MiB pendientes se descartan cuadros hasta el próximo cuadro clave; con 16 MiB se corta |
+| Conexiones simultáneas | 5000 |
+
+## Archivos
+
+| Archivo | Qué hace |
+|---|---|
+| `servidor.py` | El servicio: conexiones, máquina de estados de cada sesión y límites |
+| `protocolo.py` | Tramas `KR` y mensajes de `motor/proto/kairos.proto`, con las mismas validaciones que el motor C++ |
+| `basedatos.py` | Consultas al ORM: autenticar el token, buscar un ID, crear, aceptar y terminar sesiones |
+| `models.py` | Modelo `Sesion` (historial) |
+| `management/commands/relay.py` | `manage.py relay` |
+| `vistas.py`, `templates/relay/` | Pantalla **Sesiones** del panel (`/sesiones/`, permiso «Ver el historial de sesiones») |
+| `migrations/` | 0001 crea `Sesion`; 0002 da el permiso de ver sesiones a los roles iniciales |
+| `tests/` | Protocolo, servidor de punta a punta con clientes simulados por la red, pantalla y comando |
+
+## Ejecutar
+
+```powershell
+# Desarrollo: sin cifrar, solo en 127.0.0.1 (la app usa tcp://127.0.0.1:7443 si el panel es http://127.0.0.1)
+.\entorno\Scripts\python.exe manage.py relay
+
+# Con TLS 1.3 (producción, o una prueba local con certificado de prueba)
+.\entorno\Scripts\python.exe manage.py relay --certificado fullchain.pem --clave privkey.pem
+```
+
+| Opción | Variable de entorno | Predeterminado |
+|---|---|---|
+| `--escuchar` | `KAIROS_RELAY_ESCUCHAR` | `127.0.0.1`; `0.0.0.0` en producción |
+| `--puerto` | `KAIROS_RELAY_PUERTO` | `7443` |
+| `--certificado`, `--clave` | `KAIROS_RELAY_CERTIFICADO`, `KAIROS_RELAY_CLAVE` | Sin certificado solo arranca en 127.0.0.1 y fuera de producción |
+| `--espera-respuesta` | — | 60 s para aceptar |
+
+**Prueba local con TLS** (certificado de prueba fuera del repositorio, nunca en producción):
+
+```bash
+# Git Bash, en una carpeta temporal
+MSYS_NO_PATHCONV=1 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=Kairos Prueba Relay CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+MSYS_NO_PATHCONV=1 openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout relay.key -out relay.csr -subj "/CN=localhost"
+printf "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost\n" > ext.cnf
+MSYS_NO_PATHCONV=1 openssl x509 -req -in relay.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out relay.pem -days 30 -extfile ext.cnf
+```
+
+Después: `manage.py relay --puerto 7444 --certificado relay.pem --clave relay.key` y la app con `--panel http://127.0.0.1:8770 --relay tls://localhost:7444 --ca-prueba ca.pem`.
+
+## Pendiente
+
+- **Cifrado de punta a punta:** hoy el TLS termina en el relay, así que el servidor podría ver la imagen. Se prevé X25519 con libsodium entre los dos equipos (DECISION-TECNOLOGIA.md).
+- Conexión directa entre equipos cuando la red lo permita; hoy todo pasa por el relay.
+- Control de teclado y mouse, portapapeles y archivos (los permisos ya existen en el protocolo, pero nunca se conceden).
+- Medir CPU, memoria y tráfico con 5 y 10 sesiones en la VPS.

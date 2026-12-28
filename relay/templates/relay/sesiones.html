@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+{% block titulo %}Sesiones{% endblock %}
+{% block contenido %}
+<div class="encabezado">
+  <div>
+    <div class="ceja">Centro de soporte</div>
+    <h1>Sesiones</h1>
+    <p>Cada pedido de asistencia queda registrado: quién lo hizo, a qué equipo, qué permisos se concedieron y cómo terminó.</p>
+  </div>
+</div>
+
+<section class="grilla cuatro">
+  <a class="tarjeta kpi verde" href="?estado=activa">
+    <div class="fila"><span class="rotulo">En curso</span><span class="icono-caja"><svg class="ico"><use href="#i-rayo"/></svg></span></div>
+    <span class="valor">{{ contadores.activas }}</span>
+    <div class="pie">Sesiones activas ahora</div>
+  </a>
+  <a class="tarjeta kpi cian" href="{% url 'sesiones' %}">
+    <div class="fila"><span class="rotulo">Pedidos de hoy</span><span class="icono-caja"><svg class="ico"><use href="#i-calendario"/></svg></span></div>
+    <span class="valor">{{ contadores.hoy }}</span>
+    <div class="pie">Desde las 00:00</div>
+  </a>
+  <div class="tarjeta kpi verde">
+    <div class="fila"><span class="rotulo">Aceptadas hoy</span><span class="icono-caja"><svg class="ico"><use href="#i-check"/></svg></span></div>
+    <span class="valor">{{ contadores.aceptadas }}</span>
+    <div class="pie">El equipo asistido dijo que sí</div>
+  </div>
+  <a class="tarjeta kpi ambar" href="?estado=rechazada">
+    <div class="fila"><span class="rotulo">Rechazadas o sin respuesta</span><span class="icono-caja"><svg class="ico"><use href="#i-cruz"/></svg></span></div>
+    <span class="valor">{{ contadores.rechazadas }}</span>
+    <div class="pie">Hoy</div>
+  </a>
+</section>
+
+<form method="get" class="tarjeta filtros" role="search">
+  <div class="campo busqueda"><label for="id_q">ID de conexión</label><svg class="ico s"><use href="#i-buscar"/></svg><input type="search" name="q" id="id_q" value="{{ q }}" inputmode="numeric" maxlength="11" placeholder="Técnico o equipo asistido"></div>
+  <div class="campo"><label for="id_estado">Estado</label>
+    <select name="estado" id="id_estado">
+      <option value="">Todos</option>
+      {% for valor, nombre in estados %}<option value="{{ valor }}"{% if valor == estado %} selected{% endif %}>{{ nombre }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="acciones">
+    <button class="boton" type="submit"><svg class="ico s"><use href="#i-buscar"/></svg>Buscar</button>
+    <a class="boton secundario" href="{% url 'sesiones' %}">Limpiar</a>
+  </div>
+</form>
+
+<section class="tarjeta">
+  <div class="tarjeta-titulo">
+    <span class="icono-caja"><svg class="ico"><use href="#i-reloj"/></svg></span>
+    <div><h2>Historial</h2><p>{{ pagina.paginator.count }} sesi{{ pagina.paginator.count|pluralize:"ón,ones" }}{% if q or estado %} con los filtros elegidos{% endif %}</p></div>
+  </div>
+  <table class="lista">
+    <thead><tr><th>Fecha</th><th>Técnico</th><th>Equipo asistido</th><th>Estado</th><th>Permisos</th><th>Duración</th></tr></thead>
+    <tbody>
+    {% for s in pagina %}
+      <tr>
+        <td class="suave" data-rotulo="Fecha"><span title="{{ s.solicitada|date:'d/m/Y H:i:s' }}">{{ s.solicitada|date:"d/m H:i" }}</span></td>
+        <td data-rotulo="Técnico"><div class="principal-celda">
+          <span class="dispositivo-ico"><svg class="ico"><use href="#i-equipo"/></svg></span>
+          <div><b><a href="{% url 'ficha' s.tecnico.pk %}">{{ s.tecnico.alias|default:s.tecnico.nombre_equipo|default:"Sin nombre" }}</a></b><small class="tenue">{{ s.tecnico.codigo_formateado }}</small></div>
+        </div></td>
+        <td data-rotulo="Equipo asistido">{% if s.receptor %}<div><b><a href="{% url 'ficha' s.receptor.pk %}">{{ s.receptor.alias|default:s.receptor.nombre_equipo|default:"Sin nombre" }}</a></b><br><small class="tenue">{{ s.receptor.codigo_formateado }}</small></div>{% else %}<span class="tenue">{{ s.codigo_destino_formateado }}</span>{% endif %}</td>
+        <td data-rotulo="Estado"><span class="estado{% if s.estado == 'activa' %} en-linea{% elif s.estado == 'finalizada' %} info{% elif s.estado == 'cortada' or s.estado == 'rechazada' %} baja{% elif s.estado != 'solicitada' %} aviso{% endif %}">{{ s.get_estado_display }}</span>{% if s.fin_por %}<br><small class="tenue">Terminó: {{ s.get_fin_por_display|lower }}</small>{% endif %}</td>
+        <td data-rotulo="Permisos" class="suave">{{ s.permisos_texto }}</td>
+        <td data-rotulo="Duración" class="suave">{% if s.duracion_texto %}{{ s.duracion_texto }}{% if s.estado == 'activa' %} (en curso){% endif %}{% else %}—{% endif %}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="6"><div class="vacio">
+        <div class="icono-caja"><svg class="ico"><use href="#i-reloj"/></svg></div>
+        {% if q or estado %}<h3>Sin resultados</h3><p>Ninguna sesión coincide con la búsqueda.</p>
+        {% else %}<h3>Todavía no hay sesiones</h3><p>Aparecen cuando un técnico pide asistir a un equipo desde la app.</p>{% endif %}
+      </div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if pagina.paginator.num_pages > 1 %}
+  <div class="paginas" style="margin-top:16px">
+    {% if pagina.has_previous %}<a class="boton secundario chico" href="?{{ parametros }}&pagina={{ pagina.previous_page_number }}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Anterior</a>{% endif %}
+    <span class="tenue">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+    {% if pagina.has_next %}<a class="boton secundario chico" href="?{{ parametros }}&pagina={{ pagina.next_page_number }}">Siguiente<svg class="ico s"><use href="#i-flecha-der"/></svg></a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

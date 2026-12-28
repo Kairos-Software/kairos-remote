@@ -21,11 +21,19 @@ message Hello {
   string client_version = 3;
 }
 
+// Trama WELCOME: el servicio acepta el HELLO e informa el ID público del equipo.
+message Welcome {
+  uint32 code = 1;            // ID público de 9 cifras del equipo que se presentó
+  uint32 ping_interval = 2;   // segundos entre tramas PING (sin carga) que debe enviar la app
+}
+
 // Trama SESSION_REQUEST: el técnico pide asistir al equipo indicado.
 message SessionRequest {
   bytes session_id = 1;     // 16 bytes aleatorios, distintos del ID público
   uint32 target_code = 2;   // ID público de 9 cifras; no autoriza nada por sí solo
   uint32 permissions = 3;   // Permission combinados
+  // Lo que envía el técnico se ignora: el servicio lo reemplaza por el ID verificado y el
+  // nombre del equipo que pide la sesión antes de reenviarlo al receptor.
   string technician_name = 4;
 }
 
@@ -43,6 +51,7 @@ message SessionReject {
     REASON_TIMEOUT = 2;      // nadie respondió a tiempo
     REASON_BUSY = 3;         // ya hay una sesión activa
     REASON_BLOCKED = 4;      // el receptor bloqueó las solicitudes
+    REASON_OFFLINE = 5;      // el equipo no está conectado (o no existe: no se distingue)
   }
   bytes session_id = 1;
   Reason reason = 2;

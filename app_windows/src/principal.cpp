@@ -2,14 +2,18 @@
 //
 // Muestra el ID del equipo y el estado de conexión con el panel, maximizada y adaptada a
 // cualquier tamaño y DPI (diseño «Nébula», ver diseno_kairos_remote/GUIA-INTERFAZ.md). El alta y la señal
-// corren en trabajador.cpp. Opciones de línea de comandos (pruebas y soporte):
+// corren en trabajador.cpp y las sesiones remotas en sesion.cpp. Opciones de línea de comandos
+// (pruebas y soporte):
 //   --panel URL         panel distinto del de producción (http:// solo hacia este equipo)
+//   --relay URL         servicio de sesiones (tls://host:puerto; tcp:// solo hacia este equipo).
+//                       Si no se indica: el servidor del panel en el puerto 7443
 //   --ca-prueba ARCHIVO raíces PEM de prueba; solo se aceptan junto con un panel local
 //   --clave-alta CLAVE  cabecera X-Kairos-Alta, si el panel la exige
 //   --datos CARPETA     carpeta de datos distinta (pruebas)
 #include "identidad.h"
 #include "inventario.h"
 #include "raices_panel.h"
+#include "sesion.h"
 #include "trabajador.h"
 
 #include <windows.h>
@@ -41,8 +45,10 @@ using namespace Gdiplus;
 const wchar_t kClase[] = L"KairosRemote.Principal";
 const wchar_t kPanelProduccion[] = L"https://kairosremote.grupokairosarg.com";
 constexpr UINT WM_APP_ESTADO = WM_APP + 1;
+constexpr UINT WM_APP_SESION = WM_APP + 2;
 
 Configuracion g_config;
+ConfigSesiones g_sesiones;
 RectF boton;
 bool prueba = false;
 bool copiado = false;
@@ -95,8 +101,9 @@ Presentacion presentar(const Vista& v) {
             break;
         case Estado::EnLinea:
             p.chip = verde;
-            p.detalle = prueba ? L"Registro local activo. La asistencia remota aún no está habilitada."
-                               : L"Registrado en el panel de soporte. Compartí este ID con tu técnico.";
+            p.detalle = leer_sesion().relay == EstadoRelay::Conectado
+                            ? L"Listo para recibir asistencia. Compartí este ID con tu técnico."
+                            : L"Registrado en el panel. Conectando con el servicio de sesiones…";
             break;
         case Estado::SinConexion:
             p.chip = ambar;
@@ -175,6 +182,8 @@ void texto(Graphics& g, const std::wstring& t, const wchar_t* familia, INT estil
 #include "preferences.inc"
 
 #include "home.inc"
+
+#include "sesion_ui.inc"
 
 void dibujar(HDC hdc, int ancho, int alto) {
     if (ancho <= 0 || alto <= 0) return;
@@ -285,6 +294,9 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_APP_ESTADO:
             InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        case WM_APP_SESION:
+            alCambiarSesion(hwnd, wp);
             return 0;
         case WM_SIZE:
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -438,7 +450,7 @@ bool configurar(Configuracion* c) {
     c->url_texto = kPanelProduccion;
     c->ca_pem = kRaicesPanel;
     c->carpeta = carpeta_datos_predeterminada();
-    std::wstring ca_prueba;
+    std::wstring ca_prueba, relay_texto;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argv == nullptr) return false;
@@ -450,6 +462,8 @@ bool configurar(Configuracion* c) {
             prueba = true;
         } else if (a == L"--panel" && hay_valor) {
             c->url_texto = argv[++i];
+        } else if (a == L"--relay" && hay_valor) {
+            relay_texto = argv[++i];
         } else if (a == L"--ca-prueba" && hay_valor) {
             ca_prueba = argv[++i];
         } else if (a == L"--clave-alta" && hay_valor) {
@@ -470,17 +484,24 @@ bool configurar(Configuracion* c) {
         return false;
     }
     prueba = prueba && c->url.loopback;
+    g_sesiones.url = relay_del_panel(c->url);
+    if (!relay_texto.empty() && !parse_relay_url(relay_texto, &g_sesiones.url, &error)) {
+        error_y_salir(error);
+        return false;
+    }
     if (!ca_prueba.empty()) {
-        // Reemplazar las raíces solo tiene sentido contra un panel de pruebas en este equipo.
-        if (!c->url.loopback || !leer_texto(ca_prueba, &c->ca_pem)) {
-            error_y_salir(L"--ca-prueba solo se acepta con un panel local y un archivo PEM legible.");
+        // Reemplazar las raíces solo tiene sentido contra un panel y un relay de pruebas en este equipo.
+        if (!c->url.loopback || !g_sesiones.url.loopback || !leer_texto(ca_prueba, &c->ca_pem)) {
+            error_y_salir(L"--ca-prueba solo se acepta con panel y relay locales y un archivo PEM legible.");
             return false;
         }
     }
+    g_sesiones.ca_pem = c->ca_pem;
     if (c->carpeta.empty()) {
         error_y_salir(L"No se encontró la carpeta de datos del usuario.");
         return false;
     }
+    g_sesiones.carpeta = c->carpeta;
     return true;
 }
 
@@ -530,6 +551,7 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
     wc.hIcon = LoadIconW(instancia, MAKEINTRESOURCEW(1));
     wc.lpszClassName = kClase;
     RegisterClassExW(&wc);
+    registrarVentanasSesion(instancia);
 
     HWND hwnd = CreateWindowExW(0, kClase, L"Kairos Remote", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                                 1100, 720, nullptr, nullptr, instancia, nullptr);
@@ -540,7 +562,9 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
     ShowWindow(hwnd, SW_SHOWMAXIMIZED);  // requisito: ocupa toda la pantalla
     UpdateWindow(hwnd);
 
+    g_principal = hwnd;
     if (!iniciar_trabajador(g_config, hwnd, WM_APP_ESTADO)) error_y_salir(L"No se pudo iniciar la conexión.");
+    if (!iniciar_sesiones(g_sesiones, hwnd, WM_APP_SESION)) error_y_salir(L"No se pudo iniciar el servicio de sesiones.");
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
@@ -548,6 +572,7 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
         DispatchMessageW(&m);
     }
 
+    detener_sesiones(2000);
     detener_trabajador(3000);
     delete logo;
     delete icono;

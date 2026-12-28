@@ -22,6 +22,9 @@ PERMISOS = [
         ('dispositivos.change_equipo', 'Editar alias y cliente'),
         ('dispositivos.dar_baja_equipo', 'Dar de baja y reactivar'),
     ]),
+    ('Sesiones', [
+        ('relay.view_sesion', 'Ver el historial de sesiones'),
+    ]),
     ('Clientes', [
         ('dispositivos.view_cliente', 'Ver clientes'),
         ('dispositivos.add_cliente', 'Crear clientes'),

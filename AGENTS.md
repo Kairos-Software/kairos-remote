@@ -77,6 +77,7 @@ proyecto/               configuración de Django (settings, urls, wsgi, carga de
 dispositivos/           panel: equipos, clientes, versiones, descargas y configuración
 api/                    API que usan las apps: alta automática y señal de presencia
 usuarios/               panel: usuarios, roles y permisos, mi cuenta
+relay/                  sesiones remotas: relay (manage.py relay), protocolo en Python e historial
 templates/ static/      HTML, CSS, JavaScript e íconos comunes del panel
 motor/                  núcleo C++ (TLS, video VP8, mensajes, captura, cliente del panel) + pruebas
 app_windows/            aplicación Win32 C++ (Vista a 11, 32 y 64 bits)

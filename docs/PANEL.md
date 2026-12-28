@@ -15,6 +15,7 @@ Django 5.2 LTS + PostgreSQL. En producción vivirá en **https://kairosremote.gr
   - **Ingreso** con usuario y contraseña.
   - **Equipos:** tablero con indicadores (registrados, en línea, sin conexión y por asignar), gráficos de disponibilidad, versiones y clientes, búsqueda por alias, nombre, cliente o ID, filtros y lista que se actualiza sola cada 30 s.
   - **Ficha del equipo:** datos técnicos (incluidos CPU y RAM), alias y cliente, baja y reactivación con confirmación, y botón para copiar el ID.
+  - **Sesiones** (entrada 031): historial que registra el relay, con indicadores del día, búsqueda por ID y filtro por estado. Ver [relay/README.md](../relay/README.md).
   - **Clientes:** alta, edición y eliminación (solo si no tienen equipos).
   - **Versiones:** equipos por versión y carga de borradores privados (ZIP de Windows o APK). Reconstruir los ZIP locales con `python scripts/empaquetar_prueba.py` desde la raíz; apuntan a localhost y son solo de laboratorio.
   - **Descargas:** paquetes con tamaño y SHA-256. Es pública solo si Configuración lo permite.
@@ -25,7 +26,7 @@ Django 5.2 LTS + PostgreSQL. En producción vivirá en **https://kairosremote.gr
   - `/admin/` ya no existe: devuelve 404. Los permisos se verifican en el servidor en cada vista.
 - Ver [la prueba en Windows](../app_windows/README.md).
 
-**Pendiente:** publicación firmada, instalador, historial de sesiones, auditoría y despliegue en la VPS.
+**Pendiente:** publicación firmada, instalador, auditoría y despliegue en la VPS.
 
 ## Ejecutar en desarrollo
 
@@ -39,6 +40,7 @@ $py = "$env:LOCALAPPDATA\KairosRemote\herramientas\panel-venv\Scripts\python.exe
 & $py manage.py createsuperuser    # cuenta local de prueba
 & $py manage.py runserver 127.0.0.1:8770
 & $py scripts\simular_dispositivo.py       # en otra terminal: un "equipo" se da de alta y aparece en el panel
+& $py manage.py relay                      # en otra terminal: relay de sesiones en 127.0.0.1:7443
 ```
 
 Pruebas: `& $py manage.py test dispositivos`, o todo el proyecto con `scripts\probar-todo.ps1`.

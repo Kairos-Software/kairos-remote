@@ -3,6 +3,7 @@
 #include "conexion.h"
 #include "identidad.h"
 #include "inventario.h"
+#include "tramas.h"
 
 #include <windows.h>
 #include <process.h>
@@ -22,6 +23,72 @@ static int failures = 0;
     } while (0)
 
 namespace {
+
+void test_relay_url() {
+    PanelUrl u;
+    std::wstring e;
+    CHECK(parse_relay_url(L"tls://kairosremote.grupokairosarg.com:7443", &u, &e));
+    CHECK(u.https && u.port == 7443 && u.host == "kairosremote.grupokairosarg.com" && !u.loopback);
+    CHECK(parse_relay_url(L"tcp://127.0.0.1:7443", &u, &e) && !u.https && u.loopback && u.port == 7443);
+    CHECK(parse_relay_url(L"tls://[::1]:9000", &u, &e) && u.host == "::1" && u.port == 9000);
+    const wchar_t* malas[] = {L"https://servidor:7443", L"tls://servidor", L"tls://[::1]", L"tcp://10.0.0.5:7443",
+                              L"tls://servidor:0", L"tls://servidor:99999", L"tls://servidor:7443/ruta",
+                              L"tls://usuario@servidor:7443", L"", L"tls://"};
+    for (const wchar_t* m : malas) {
+        e.clear();
+        CHECK(!parse_relay_url(m, &u, &e) && !e.empty());
+    }
+    PanelUrl panel;
+    CHECK(parse_panel_url(L"https://kairosremote.grupokairosarg.com", &panel, &e));
+    const PanelUrl r = relay_del_panel(panel);
+    CHECK(r.https && r.port == kPuertoRelay && r.host == panel.host &&
+          r.host_header == "kairosremote.grupokairosarg.com:7443");
+    CHECK(parse_panel_url(L"http://127.0.0.1:8770", &panel, &e));
+    CHECK(!relay_del_panel(panel).https && relay_del_panel(panel).loopback && relay_del_panel(panel).port == 7443);
+}
+
+void test_tramas() {
+    const uint8_t carga[] = {1, 2, 3, 4, 5};
+    std::vector<uint8_t> flujo = armar_trama(KR_FRAME_PING, nullptr, 0);
+    const std::vector<uint8_t> otra = armar_trama(KR_FRAME_VIDEO, carga, sizeof carga);
+    CHECK(flujo.size() == KR_FRAME_HEADER_SIZE && otra.size() == KR_FRAME_HEADER_SIZE + sizeof carga);
+    flujo.insert(flujo.end(), otra.begin(), otra.end());
+
+    // Llegan de a un byte: las dos tramas salen completas y en orden.
+    LectorTramas l;
+    uint8_t tipo = 0;
+    std::vector<uint8_t> c;
+    int vistas = 0;
+    for (const uint8_t b : flujo) {
+        CHECK(l.agregar(&b, 1));
+        while (l.siguiente(&tipo, &c)) {
+            ++vistas;
+            if (vistas == 1) CHECK(tipo == KR_FRAME_PING && c.empty());
+            if (vistas == 2) CHECK(tipo == KR_FRAME_VIDEO && c.size() == 5 && c[4] == 5);
+        }
+    }
+    CHECK(vistas == 2 && l.pendientes() == 0);
+
+    // Flujos inválidos: se detectan apenas llega el byte malo, sin esperar la trama completa.
+    const uint8_t no_kairos[] = {'G', 'E', 'T'};
+    LectorTramas l2;
+    CHECK(!l2.agregar(no_kairos, 3) && l2.error() && !l2.siguiente(&tipo, &c));
+    const uint8_t version_mala[] = {'K', 'R', 9};
+    LectorTramas l3;
+    CHECK(!l3.agregar(version_mala, 3));
+    const uint8_t tipo_malo[] = {'K', 'R', 1, 99};
+    LectorTramas l4;
+    CHECK(!l4.agregar(tipo_malo, 4));
+    const uint8_t enorme[] = {'K', 'R', 1, KR_FRAME_VIDEO, 0x7F, 0xFF, 0xFF, 0xFF};
+    LectorTramas l5;
+    CHECK(!l5.agregar(enorme, sizeof enorme));
+    // Basura después de una trama válida también corta.
+    LectorTramas l6;
+    std::vector<uint8_t> mixto = armar_trama(KR_FRAME_PING, nullptr, 0);
+    mixto.push_back('X');
+    CHECK(!l6.agregar(mixto.data(), mixto.size()) || !l6.siguiente(&tipo, &c) || !l6.agregar(no_kairos, 1));
+    CHECK(armar_trama(KR_FRAME_VIDEO, carga, KR_MAX_PAYLOAD + 1).empty());
+}
 
 void test_url() {
     PanelUrl u;
@@ -262,6 +329,8 @@ int main() {
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 1;
     test_url();
+    test_relay_url();
+    test_tramas();
     test_identidad();
     test_inventario();
     test_intercambio();

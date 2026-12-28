@@ -17,6 +17,16 @@ Servidor propio operativo según el usuario. Sin acceso ni verificación. No asu
 - Certificado de Let's Encrypt para kairosremote.grupokairosarg.com. La app confía solo en ISRG Root X1 y X2.
 - Proxy hacia Gunicorn con `X-Real-IP`, y la IP del proxy en `KAIROS_PROXIES_CONFIABLES`.
 
+## Qué necesita la VPS para las sesiones (entrada 031)
+
+Además del panel publicado (sección anterior):
+- **El relay** (`manage.py relay`) como servicio de systemd, con el mismo código, base y usuario del panel. No se instala nada nuevo: Python 3 y PostgreSQL ya están.
+- **Puerto 7443/TCP abierto** en el firewall del panel de Hostinger y en `ufw`. Las apps se conectan a `kairosremote.grupokairosarg.com:7443`.
+- **Lectura del certificado de Let's Encrypt** del mismo dominio para el usuario del servicio. Los archivos de `/etc/letsencrypt/live` son solo de root: se copian con un *deploy hook* de certbot a una carpeta del servicio, y el relay se reinicia en cada renovación.
+- No hacen falta Docker ni servidores STUN o TURN: en esta etapa todo pasa por el relay.
+
+Pasos (sin ejecutar) en [despliegue/README.md](../despliegue/README.md). Pendiente de medir: CPU, memoria y tráfico real por sesión.
+
 ## Presupuesto orientativo de retransmisión
 Conexión directa: el vídeo viaja entre los equipos. El límite de señalización requiere medición aparte. Retransmisión sin recodificar: se reservan 800 GB de 4000 para otros usos y margen. Supuesto de 176 horas al mes (8 × 22). GB por sesión = Mbps medios × 0,45 × horas × sentidos contabilizados. Un flujo de pantalla entra y vuelve a salir. Confirmar con el proveedor qué tráfico descuenta.
 
@@ -33,7 +43,7 @@ La flecha va desde quien da asistencia hacia quien la recibe. Mínimos obligator
 
 | Origen → destino | Ver pantalla | Control autorizado | Directa / vía VPS |
 |---|---|---|---|
-| Windows → Windows | Pendiente | Pendiente | Pendiente |
+| Windows → Windows | Probado en una sola PC, con dos instancias, vía relay local con y sin TLS (entrada 031) | Pendiente | Vía relay local; VPS pendiente |
 | Windows → Android | Pendiente | Pendiente | Pendiente |
 | Android → Windows | Pendiente | Pendiente | Pendiente |
 | Android → Android | Pendiente | Pendiente | Pendiente |

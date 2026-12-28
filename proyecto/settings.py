@@ -82,6 +82,7 @@ INSTALLED_APPS = [
     'dispositivos',
     'api',
     'usuarios',
+    'relay',
 ]
 
 MIDDLEWARE = [
@@ -151,4 +152,9 @@ KAIROS = {
     'CLAVE_ALTA': os.environ.get('KAIROS_CLAVE_ALTA', ''),
     # IP exactas de proxies propios (Nginx) cuyo encabezado X-Real-IP se acepta.
     'PROXIES_CONFIABLES': [p.strip() for p in os.environ.get('KAIROS_PROXIES_CONFIABLES', '').split(',') if p.strip()],
+    # Relay de sesiones (manage.py relay). Sin certificado solo arranca en 127.0.0.1 y fuera de producción.
+    'RELAY_ESCUCHAR': os.environ.get('KAIROS_RELAY_ESCUCHAR', '0.0.0.0' if PRODUCCION else '127.0.0.1'),
+    'RELAY_PUERTO': int(os.environ.get('KAIROS_RELAY_PUERTO', '7443')),
+    'RELAY_CERTIFICADO': os.environ.get('KAIROS_RELAY_CERTIFICADO', ''),
+    'RELAY_CLAVE': os.environ.get('KAIROS_RELAY_CLAVE', ''),
 }

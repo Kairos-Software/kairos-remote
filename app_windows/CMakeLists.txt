@@ -3,6 +3,7 @@
 add_executable(kairos_remote WIN32
     src/principal.cpp
     src/trabajador.cpp
+    src/sesion.cpp
     src/conexion.cpp
     src/identidad.cpp
     src/inventario.cpp

@@ -51,6 +51,7 @@ Las bibliotecas que se compilan dentro del producto (Mbed TLS, libvpx, nanopb), 
 | `cl.exe` recibe `C:/Program Files/Git/D_WIN32...` | Git Bash convierte `/D...` en ruta | Usar `-D` en lugar de `/D` |
 | libvpx enlaza con cientos de símbolos sin resolver | `cmd.exe` corta a 8191 caracteres la lista de fuentes | El script usa `make -n` y bash, y luego controla las fuentes clave |
 | `openssl req -subj "/CN=..."` falla en Git Bash | Conversión de rutas | `MSYS_NO_PATHCONV=1` |
+| Certificado de prueba del relay | La app solo confía en raíces que trae o en `--ca-prueba` | `openssl` de Git for Windows genera una CA y un certificado para `localhost` fuera del repositorio (relay/README.md) |
 | Texto con `\b` u otros escapes dañado al editar con Python | Cadenas sin `r''` | Usar cadenas crudas. `git grep -P '[\x00-\x08]'` detecta caracteres de control |
 | Script `.ps1` con acentos falla en Windows 7 | PowerShell 5.1 lee como ANSI | Los `.ps1` se escriben en ASCII; la documentación sí lleva acentos |
 | `objbase.h(239) error C2760` con v141_xp | El SDK 7.1A no admite `/permissive-` | CMake aplica `/permissive-` solo con v143 |

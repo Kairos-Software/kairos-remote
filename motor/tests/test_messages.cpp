@@ -43,6 +43,30 @@ void test_hello() {
     CHECK(kr_msg_encode_hello(&unterminated, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
 }
 
+void test_welcome() {
+    uint8_t buf[32];
+    size_t n = 0;
+    kr_msg_welcome w{123456789, 20};
+    CHECK(kr_msg_encode_welcome(&w, buf, sizeof buf, &n) == KR_OK && n > 0);
+    kr_msg_welcome w2{};
+    CHECK(kr_msg_decode_welcome(buf, n, &w2) == KR_OK && w2.code == 123456789 && w2.ping_interval == 20);
+    kr_msg_welcome bad = w;
+    bad.code = 99999999;  // 8 cifras
+    CHECK(kr_msg_encode_welcome(&bad, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    bad = w;
+    bad.ping_interval = 4;
+    CHECK(kr_msg_encode_welcome(&bad, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    bad.ping_interval = 301;
+    CHECK(kr_msg_encode_welcome(&bad, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    CHECK(kr_msg_encode_welcome(&w, buf, 2, &n) == KR_ERR_BUFFER);
+    // Armados a mano: sin intervalo (0), truncado y vacío se rechazan.
+    const uint8_t sin_ping[] = {0x08, 0x95, 0x9A, 0xEF, 0x3A};
+    CHECK(kr_msg_decode_welcome(sin_ping, sizeof sin_ping, &w2) == KR_ERR_ARGUMENT);
+    const uint8_t truncado[] = {0x08, 0x95, 0x9A};
+    CHECK(kr_msg_decode_welcome(truncado, sizeof truncado, &w2) == KR_ERR_ARGUMENT);
+    CHECK(kr_msg_decode_welcome(buf, 0, &w2) == KR_ERR_ARGUMENT);
+}
+
 void test_session_request() {
     kr_msg_session_request in{};
     fill(in.session_id, KR_SESSION_ID_SIZE, 9);
@@ -111,8 +135,13 @@ void test_accept_reject_close() {
     CHECK(kr_msg_encode_session_reject(&r, buf, sizeof buf, &n) == KR_OK);
     kr_msg_session_reject r2{};
     CHECK(kr_msg_decode_session_reject(buf, n, &r2) == KR_OK && r2.reason == 1);
+    r.reason = KR_REJECT_OFFLINE;
+    CHECK(kr_msg_encode_session_reject(&r, buf, sizeof buf, &n) == KR_OK);
+    CHECK(kr_msg_decode_session_reject(buf, n, &r2) == KR_OK && r2.reason == KR_REJECT_OFFLINE);
     r.reason = 99;
     CHECK(kr_msg_encode_session_reject(&r, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    const uint8_t reject_6[] = {0x0A, 16, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0x10, 6};
+    CHECK(kr_msg_decode_session_reject(reject_6, sizeof reject_6, &r2) == KR_ERR_ARGUMENT);  // motivo desconocido
 
     kr_msg_close c{};
     fill(c.session_id, KR_SESSION_ID_SIZE, 3);
@@ -213,6 +242,7 @@ void test_arguments() {
 
 int main() {
     test_hello();
+    test_welcome();
     test_session_request();
     test_accept_reject_close();
     test_video();

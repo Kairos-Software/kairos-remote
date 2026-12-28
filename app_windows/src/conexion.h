@@ -18,6 +18,13 @@ struct PanelUrl {
 // Acepta "https://host[:puerto][/]" y, solo hacia el propio equipo, "http://...".
 bool parse_panel_url(const std::wstring& url, PanelUrl* out, std::wstring* error);
 
+// Relay de sesiones: "tls://host:puerto" y, solo hacia este equipo, "tcp://127.0.0.1:puerto".
+// El resultado usa https = TLS 1.3 y http = sin cifrar, como el panel.
+constexpr unsigned short kPuertoRelay = 7443;
+bool parse_relay_url(const std::wstring& texto, PanelUrl* out, std::wstring* error);
+// Relay predeterminado: el mismo servidor del panel, puerto 7443, cifrado si el panel lo está.
+PanelUrl relay_del_panel(const PanelUrl& panel);
+
 enum class Resultado {
     Ok,         // hubo respuesta HTTP válida (ver reply.http_status)
     SinRed,     // DNS, conexión, tiempo agotado o cierre inesperado
@@ -46,6 +53,10 @@ private:
     SOCKET activo_ = INVALID_SOCKET;
     bool cancelado_ = false;
 };
+
+// Conecta por TCP con tiempo límite (10 s). Devuelve un socket bloqueante con tiempos límite de
+// lectura y escritura, o INVALID_SOCKET (error en *error). El cancelador queda activo con el socket.
+SOCKET conectar_socket(const PanelUrl& url, Cancelador* cancelador, int* error);
 
 // Envía la petición completa y lee la respuesta. ca_pem se usa solo con https.
 Intercambio panel_exchange(const PanelUrl& url, const char* ca_pem, const char* request, size_t len,

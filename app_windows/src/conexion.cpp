@@ -33,7 +33,7 @@ bool host_chars_ok(const std::string& h, bool ipv6) {
     return true;
 }
 
-SOCKET connect_with_timeout(const PanelUrl& url, Cancelador* cancelador, int* error) {
+SOCKET connect_with_timeout(const PanelUrl& url, Cancelador* cancelador, int* error) {  // ver conectar_socket
     addrinfo hints = {};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
@@ -212,6 +212,44 @@ bool parse_panel_url(const std::wstring& wurl, PanelUrl* out, std::wstring* erro
         out->host_header += p;
     }
     return true;
+}
+
+SOCKET conectar_socket(const PanelUrl& url, Cancelador* cancelador, int* error) {
+    return connect_with_timeout(url, cancelador, error);
+}
+
+bool parse_relay_url(const std::wstring& texto, PanelUrl* out, std::wstring* error) {
+    std::wstring panel;
+    if (texto.compare(0, 6, L"tls://") == 0) {
+        panel = L"https://" + texto.substr(6);
+    } else if (texto.compare(0, 6, L"tcp://") == 0) {
+        panel = L"http://" + texto.substr(6);
+    } else {
+        *error = L"La dirección del servicio de sesiones debe empezar con tls://";
+        return false;
+    }
+    // El puerto es obligatorio: el relay no usa el 443 ni el 80.
+    const size_t fin_host = texto.find(L']');
+    if (texto.find(L':', fin_host == std::wstring::npos ? 6 : fin_host) == std::wstring::npos) {
+        *error = L"Indicá el puerto del servicio de sesiones, por ejemplo tls://servidor:7443";
+        return false;
+    }
+    std::wstring e;
+    if (!parse_panel_url(panel, out, &e)) {
+        *error = L"Dirección del servicio de sesiones inválida: " + e;
+        return false;
+    }
+    return true;
+}
+
+PanelUrl relay_del_panel(const PanelUrl& panel) {
+    PanelUrl r = panel;
+    r.port = kPuertoRelay;
+    const bool ipv6 = r.host.find(':') != std::string::npos;
+    char p[8];
+    wsprintfA(p, ":%u", static_cast<unsigned>(kPuertoRelay));
+    r.host_header = (ipv6 ? "[" + r.host + "]" : r.host) + p;
+    return r;
 }
 
 Intercambio panel_exchange(const PanelUrl& url, const char* ca_pem, const char* request, size_t len,

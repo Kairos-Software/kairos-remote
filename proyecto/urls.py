@@ -11,5 +11,6 @@ urlpatterns = [
     path('salud/', salud, name='salud'),
     path('api/v1/', include('api.urls')),
     path('', include('usuarios.urls')),
+    path('', include('relay.urls')),
     path('', include('dispositivos.urls')),
 ]

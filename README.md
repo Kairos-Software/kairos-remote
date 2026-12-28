@@ -6,13 +6,14 @@ Asistencia remota propia de Kairos Software. Son tres piezas que trabajan juntas
 - **Panel web (Django, en la raíz):** en kairosremote.grupokairosarg.com. Muestra los equipos registrados, los clientes, las versiones y las descargas, y administra los usuarios con sus roles.
 - **App Android (`app_movil/`, Kotlin):** para Android 7 o posterior. Hoy es una versión de laboratorio.
 
-La asistencia remota en sí (ver y controlar la pantalla) todavía no está habilitada. Hoy funcionan el alta automática, la presencia en línea y la administración. Dónde quedó el trabajo: [docs/CONTINUIDAD.md](docs/CONTINUIDAD.md).
+Hoy funcionan el alta automática, la presencia en línea, la administración y la **primera sesión remota «solo ver»** entre dos equipos Windows a través del relay (`relay/`). El control de teclado y mouse todavía no existe. Dónde quedó el trabajo: [docs/CONTINUIDAD.md](docs/CONTINUIDAD.md).
 
 ## Tecnologías
 
 | Pieza | Lenguaje y herramientas |
 |---|---|
 | Panel web | Python 3.13, Django 5.2 LTS y PostgreSQL 17. HTML generado en el servidor, CSS y JavaScript propios, sin bibliotecas externas |
+| Relay de sesiones | Python 3.13 con `asyncio` y `ssl` (TLS 1.3), dentro del mismo proyecto Django |
 | App de Windows | C++17, Win32 y GDI+. Se compila con Visual Studio 2022 (toolset v141_xp para Vista) y CMake |
 | Motor (núcleo de la app) | C++17 con Mbed TLS 4.1 (TLS 1.3), libvpx (video VP8) y nanopb (mensajes) |
 | App Android | Kotlin, SDK de Android 36, mínimo Android 7 (API 24) |
@@ -28,6 +29,7 @@ Cada carpeta tiene su propio `README.md`, que explica qué contiene y para qué 
 | `dispositivos/` | Panel: equipos (tablero y ficha), clientes, versiones, descargas y configuración del servidor |
 | `api/` | API que usan las apps: alta automática (`/api/v1/enroll`), señal de presencia (`/api/v1/heartbeat`) y `/salud/` |
 | `usuarios/` | Panel: usuarios, roles y permisos, y «Mi cuenta» |
+| `relay/` | Sesiones remotas: el servicio intermediario entre los dos equipos (`manage.py relay`) y la pantalla Sesiones |
 | `templates/` | HTML comunes del panel: base, ingreso, íconos y campos |
 | `static/` | CSS, JavaScript, logo e ícono del panel |
 | `motor/` | Núcleo C++ de la app: TLS, video, mensajes, captura de pantalla y cliente del panel, con sus pruebas |
@@ -89,6 +91,7 @@ $py = "$env:LOCALAPPDATA\KairosRemote\herramientas\panel-venv\Scripts\python.exe
 & $py manage.py migrate
 & $py manage.py createsuperuser        # cuenta local de prueba
 & $py manage.py runserver 127.0.0.1:8770
+& $py manage.py relay                  # en otra terminal: relay de sesiones en 127.0.0.1:7443
 
 # 3. App de Windows (en otra terminal)
 cd motor

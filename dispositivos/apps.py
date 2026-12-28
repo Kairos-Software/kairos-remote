@@ -5,9 +5,10 @@ from django.db.models.signals import post_migrate
 GESTION_CUENTAS = ['auth.view_user', 'auth.add_user', 'auth.change_user',
                    'auth.view_group', 'auth.add_group', 'auth.change_group']
 ROLES = {
-    'Técnico': ['view_equipo', 'view_cliente'],
-    'Supervisor': ['view_equipo', 'change_equipo', 'view_cliente', 'add_cliente', 'change_cliente'],
-    'Administrador': ['view_equipo', 'change_equipo', 'dar_baja_equipo',
+    'Técnico': ['view_equipo', 'view_cliente', 'relay.view_sesion'],
+    'Supervisor': ['view_equipo', 'change_equipo', 'view_cliente', 'add_cliente', 'change_cliente',
+                   'relay.view_sesion'],
+    'Administrador': ['view_equipo', 'change_equipo', 'dar_baja_equipo', 'relay.view_sesion',
                       'view_cliente', 'add_cliente', 'change_cliente', 'delete_cliente', 'change_serverconfig',
                       'add_releasedraft', *GESTION_CUENTAS],
 }
@@ -23,7 +24,12 @@ def buscar_permisos(Permission, codigos):
 
 
 def crear_roles(sender, **kwargs):
+    from django.apps import apps
+    from django.contrib.auth.management import create_permissions
     from django.contrib.auth.models import Group, Permission
+    # Los roles usan permisos de otras apps (relay) cuyos permisos todavía no se crearon.
+    for config in apps.get_app_configs():
+        create_permissions(config, verbosity=0)
     for nombre, codigos in ROLES.items():
         grupo, creado = Group.objects.get_or_create(name=nombre)
         if creado:  # no pisar los cambios que un administrador haya hecho después

@@ -59,7 +59,9 @@ typedef enum kr_frame_type {
     KR_FRAME_SESSION_REJECT = 4,
     KR_FRAME_VIDEO = 5,
     KR_FRAME_CLOSE = 6,
-    KR_FRAME_TYPE_MAX = KR_FRAME_CLOSE
+    KR_FRAME_WELCOME = 7,    /* el servicio aceptó el HELLO */
+    KR_FRAME_PING = 8,       /* señal de vida, sin carga, en ambos sentidos */
+    KR_FRAME_TYPE_MAX = KR_FRAME_PING
 } kr_frame_type;
 
 typedef struct kr_frame_header {
@@ -113,6 +115,27 @@ typedef struct kr_msg_hello {
     char client_version[33];          /* terminada en cero */
 } kr_msg_hello;
 
+enum {
+    KR_REJECT_UNSPECIFIED = 0,
+    KR_REJECT_DECLINED = 1,
+    KR_REJECT_TIMEOUT = 2,
+    KR_REJECT_BUSY = 3,
+    KR_REJECT_BLOCKED = 4,
+    KR_REJECT_OFFLINE = 5
+};
+
+enum {
+    KR_CLOSE_UNSPECIFIED = 0,
+    KR_CLOSE_USER = 1,
+    KR_CLOSE_PERMISSION_REVOKED = 2,
+    KR_CLOSE_ERROR = 3
+};
+
+typedef struct kr_msg_welcome {
+    uint32_t code;                    /* 100000000..999999999 */
+    uint32_t ping_interval;           /* segundos, 5..300 */
+} kr_msg_welcome;
+
 typedef struct kr_msg_session_request {
     uint8_t session_id[KR_SESSION_ID_SIZE];
     uint32_t target_code;             /* 100000000..999999999 */
@@ -127,7 +150,7 @@ typedef struct kr_msg_session_accept {
 
 typedef struct kr_msg_session_reject {
     uint8_t session_id[KR_SESSION_ID_SIZE];
-    uint32_t reason;                  /* 0..4, ver kairos.proto */
+    uint32_t reason;                  /* KR_REJECT_*, ver kairos.proto */
 } kr_msg_session_reject;
 
 typedef struct kr_msg_video {
@@ -142,11 +165,13 @@ typedef struct kr_msg_video {
 
 typedef struct kr_msg_close {
     uint8_t session_id[KR_SESSION_ID_SIZE];
-    uint32_t reason;                  /* 0..3, ver kairos.proto */
+    uint32_t reason;                  /* KR_CLOSE_*, ver kairos.proto */
 } kr_msg_close;
 
 KR_API kr_status kr_msg_encode_hello(const kr_msg_hello* m, uint8_t* out, size_t out_size, size_t* written);
 KR_API kr_status kr_msg_decode_hello(const uint8_t* data, size_t size, kr_msg_hello* m);
+KR_API kr_status kr_msg_encode_welcome(const kr_msg_welcome* m, uint8_t* out, size_t out_size, size_t* written);
+KR_API kr_status kr_msg_decode_welcome(const uint8_t* data, size_t size, kr_msg_welcome* m);
 KR_API kr_status kr_msg_encode_session_request(const kr_msg_session_request* m, uint8_t* out, size_t out_size,
                                                size_t* written);
 KR_API kr_status kr_msg_decode_session_request(const uint8_t* data, size_t size, kr_msg_session_request* m);

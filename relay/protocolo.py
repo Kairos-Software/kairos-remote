@@ -1,0 +1,302 @@
+"""Protocolo de aplicación Kairos (motor/PROTOCOLO.md) del lado del servidor.
+
+Tramas de 8 bytes de cabecera ("KR", versión, tipo, longitud big-endian) y mensajes
+Protocol Buffers de motor/proto/kairos.proto. Para no sumar dependencias, el formato de
+Protocol Buffers se lee y escribe acá con lo mínimo: enteros (varint) y bytes. Las reglas de
+validación son las mismas que aplica el motor C++ (motor/src/messages.cpp).
+"""
+import enum
+import struct
+
+MAGIA = b'KR'
+VERSION = 1
+CABECERA = 8
+MAX_CARGA = 4 * 1024 * 1024
+TAM_SESION = 16
+TAM_TOKEN = 32
+
+PERM_VER = 1
+PERM_CONTROL = 2
+PERM_TODOS = 31
+
+
+class Tipo(enum.IntEnum):
+    HELLO = 1
+    SESSION_REQUEST = 2
+    SESSION_ACCEPT = 3
+    SESSION_REJECT = 4
+    VIDEO = 5
+    CLOSE = 6
+    WELCOME = 7
+    PING = 8
+
+
+class Rechazo(enum.IntEnum):
+    SIN_MOTIVO = 0
+    RECHAZADA = 1
+    SIN_RESPUESTA = 2
+    OCUPADO = 3
+    BLOQUEADO = 4
+    NO_CONECTADO = 5
+
+
+class Cierre(enum.IntEnum):
+    SIN_MOTIVO = 0
+    USUARIO = 1
+    PERMISO_REVOCADO = 2
+    ERROR = 3
+
+
+class ErrorProtocolo(Exception):
+    """Entrada que no respeta el protocolo: se corta la conexión."""
+
+
+# ---- Tramas ------------------------------------------------------------------------
+
+def cabecera(tipo: int, longitud: int) -> bytes:
+    if tipo not in Tipo.__members__.values() or not 0 <= longitud <= MAX_CARGA:
+        raise ValueError('cabecera inválida')
+    return MAGIA + bytes((VERSION, tipo)) + struct.pack('>I', longitud)
+
+
+def trama(tipo: int, carga: bytes = b'') -> bytes:
+    return cabecera(tipo, len(carga)) + carga
+
+
+def leer_cabecera(datos: bytes):
+    """(tipo, longitud) de una cabecera completa de 8 bytes."""
+    if len(datos) != CABECERA or datos[:2] != MAGIA:
+        raise ErrorProtocolo('marca inválida')
+    if datos[2] != VERSION:
+        raise ErrorProtocolo('versión no soportada')
+    tipo = datos[3]
+    if not Tipo.HELLO <= tipo <= Tipo.PING:
+        raise ErrorProtocolo('tipo de trama desconocido')
+    longitud = struct.unpack('>I', datos[4:8])[0]
+    if longitud > MAX_CARGA:
+        raise ErrorProtocolo('trama demasiado grande')
+    return Tipo(tipo), longitud
+
+
+# ---- Protocol Buffers mínimo ----------------------------------------------------------
+
+def _varint(valor: int) -> bytes:
+    if valor < 0 or valor >= 1 << 64:
+        raise ValueError('varint fuera de rango')
+    salida = bytearray()
+    while True:
+        byte = valor & 0x7F
+        valor >>= 7
+        if valor:
+            salida.append(byte | 0x80)
+        else:
+            salida.append(byte)
+            return bytes(salida)
+
+
+def _leer_varint(datos: bytes, i: int):
+    valor = 0
+    for desplazamiento in range(0, 70, 7):
+        if i >= len(datos):
+            raise ErrorProtocolo('varint truncado')
+        byte = datos[i]
+        i += 1
+        valor |= (byte & 0x7F) << desplazamiento
+        if not byte & 0x80:
+            if valor >= 1 << 64:
+                raise ErrorProtocolo('varint fuera de rango')
+            return valor, i
+    raise ErrorProtocolo('varint demasiado largo')
+
+
+def campos(datos: bytes) -> dict:
+    """{número de campo: último valor} (en proto3 el último valor de un escalar es el que vale).
+
+    Enteros como int, bytes y textos como bytes. Los campos desconocidos de tipo fijo se
+    saltean; los grupos (obsoletos) y los números de campo inválidos se rechazan.
+    """
+    resultado = {}
+    i = 0
+    while i < len(datos):
+        clave, i = _leer_varint(datos, i)
+        numero, tipo = clave >> 3, clave & 7
+        if numero == 0 or numero > 536870911:
+            raise ErrorProtocolo('número de campo inválido')
+        if tipo == 0:
+            valor, i = _leer_varint(datos, i)
+        elif tipo == 2:
+            largo, i = _leer_varint(datos, i)
+            if largo > len(datos) - i:
+                raise ErrorProtocolo('campo truncado')
+            valor = datos[i:i + largo]
+            i += largo
+        elif tipo == 1 or tipo == 5:
+            largo = 8 if tipo == 1 else 4
+            if largo > len(datos) - i:
+                raise ErrorProtocolo('campo truncado')
+            valor = None
+            i += largo
+        else:
+            raise ErrorProtocolo('tipo de campo no soportado')
+        if valor is not None:
+            resultado[numero] = (tipo, valor)
+    return resultado
+
+
+def codificar(*pares) -> bytes:
+    """Arma un mensaje con pares (número, valor). Omite ceros y vacíos, como proto3."""
+    salida = bytearray()
+    for numero, valor in pares:
+        if isinstance(valor, bool):
+            valor = int(valor)
+        if isinstance(valor, int):
+            if valor:
+                salida += _varint(numero << 3) + _varint(valor)
+        else:
+            if isinstance(valor, str):
+                valor = valor.encode('utf-8')
+            if valor:
+                salida += _varint(numero << 3 | 2) + _varint(len(valor)) + valor
+    return bytes(salida)
+
+
+def _entero(c: dict, numero: int, maximo: int = (1 << 32) - 1) -> int:
+    tipo, valor = c.get(numero, (0, 0))
+    if tipo != 0:
+        raise ErrorProtocolo('se esperaba un entero')
+    if valor > maximo:
+        raise ErrorProtocolo('entero fuera de rango')
+    return valor
+
+
+def _bytes(c: dict, numero: int) -> bytes:
+    tipo, valor = c.get(numero, (2, b''))
+    if tipo != 2:
+        raise ErrorProtocolo('se esperaban bytes')
+    return valor
+
+
+def _sesion(c: dict) -> bytes:
+    sesion = _bytes(c, 1)
+    if len(sesion) != TAM_SESION or not any(sesion):
+        raise ErrorProtocolo('identificador de sesión inválido')
+    return sesion
+
+
+def _texto(c: dict, numero: int, maximo: int) -> str:
+    crudo = _bytes(c, numero)
+    if len(crudo) > maximo:
+        raise ErrorProtocolo('texto demasiado largo')
+    try:
+        return crudo.decode('utf-8')
+    except UnicodeDecodeError as error:
+        raise ErrorProtocolo('texto con UTF-8 inválido') from error
+
+
+def codigo_valido(codigo: int) -> bool:
+    return 100000000 <= codigo <= 999999999
+
+
+def recortar_utf8(texto: str, maximo: int) -> str:
+    """Recorta a maximo bytes sin partir un carácter."""
+    crudo = texto.encode('utf-8')[:maximo]
+    return crudo.decode('utf-8', errors='ignore')
+
+
+# ---- Mensajes ------------------------------------------------------------------------
+
+def leer_hello(carga: bytes):
+    """(versión del protocolo, token de 32 bytes, versión de la app)."""
+    c = campos(carga)
+    token = _bytes(c, 2)
+    if len(token) != TAM_TOKEN or not any(token):
+        raise ErrorProtocolo('token inválido')
+    return _entero(c, 1), token, _texto(c, 3, 32)
+
+
+def hello(token: bytes, version_app: str = '', version=VERSION) -> bytes:
+    return codificar((1, version), (2, token), (3, version_app))
+
+
+def welcome(codigo: int, ping: int) -> bytes:
+    if not codigo_valido(codigo) or not 5 <= ping <= 300:
+        raise ValueError('welcome inválido')
+    return codificar((1, codigo), (2, ping))
+
+
+def leer_welcome(carga: bytes):
+    c = campos(carga)
+    codigo, ping = _entero(c, 1), _entero(c, 2)
+    if not codigo_valido(codigo) or not 5 <= ping <= 300:
+        raise ErrorProtocolo('welcome inválido')
+    return codigo, ping
+
+
+def leer_solicitud(carga: bytes):
+    """(sesión, ID de destino, permisos, nombre del técnico)."""
+    c = campos(carga)
+    sesion = _sesion(c)
+    destino = _entero(c, 2)
+    permisos = _entero(c, 3)
+    if not codigo_valido(destino):
+        raise ErrorProtocolo('ID de destino inválido')
+    if permisos == 0 or permisos & ~PERM_TODOS:
+        raise ErrorProtocolo('permisos inválidos')
+    return sesion, destino, permisos, _texto(c, 4, 64)
+
+
+def solicitud(sesion: bytes, destino: int, permisos: int, tecnico: str) -> bytes:
+    return codificar((1, sesion), (2, destino), (3, permisos), (4, recortar_utf8(tecnico, 64)))
+
+
+def leer_aceptacion(carga: bytes):
+    c = campos(carga)
+    sesion = _sesion(c)
+    permisos = _entero(c, 2)
+    if permisos == 0 or permisos & ~PERM_TODOS:
+        raise ErrorProtocolo('permisos inválidos')
+    return sesion, permisos
+
+
+def aceptacion(sesion: bytes, permisos: int) -> bytes:
+    return codificar((1, sesion), (2, permisos))
+
+
+def leer_rechazo(carga: bytes):
+    c = campos(carga)
+    sesion = _sesion(c)
+    motivo = _entero(c, 2)
+    if motivo > max(Rechazo):
+        raise ErrorProtocolo('motivo de rechazo desconocido')
+    return sesion, Rechazo(motivo)
+
+
+def rechazo(sesion: bytes, motivo: int) -> bytes:
+    return codificar((1, sesion), (2, int(motivo)))
+
+
+def leer_cierre(carga: bytes):
+    c = campos(carga)
+    sesion = _sesion(c)
+    motivo = _entero(c, 2)
+    if motivo > max(Cierre):
+        raise ErrorProtocolo('motivo de cierre desconocido')
+    return sesion, Cierre(motivo)
+
+
+def cierre(sesion: bytes, motivo: int) -> bytes:
+    return codificar((1, sesion), (2, int(motivo)))
+
+
+def leer_video(carga: bytes):
+    """(sesión, es fotograma clave). El contenido se reenvía tal como llegó."""
+    c = campos(carga)
+    sesion = _sesion(c)
+    ancho, alto = _entero(c, 3), _entero(c, 4)
+    if not 0 < ancho <= 8192 or not 0 < alto <= 8192 or not _bytes(c, 6):
+        raise ErrorProtocolo('fotograma inválido')
+    return sesion, bool(_entero(c, 5, 1))
+
+
+def video(sesion: bytes, secuencia: int, ancho: int, alto: int, clave: bool, datos: bytes) -> bytes:
+    return codificar((1, sesion), (2, secuencia), (3, ancho), (4, alto), (5, clave), (6, datos))

@@ -107,6 +107,32 @@ extern "C" kr_status kr_msg_decode_hello(const uint8_t* data, size_t size, kr_ms
     return KR_OK;
 }
 
+// ---- Welcome -----------------------------------------------------------------
+
+namespace {
+bool valid_ping(uint32_t s) { return s >= 5u && s <= 300u; }
+}  // namespace
+
+extern "C" kr_status kr_msg_encode_welcome(const kr_msg_welcome* m, uint8_t* out, size_t out_size, size_t* written) {
+    KR_CHECK_ENCODE_ARGS(m, out, written);
+    if (!valid_code(m->code) || !valid_ping(m->ping_interval)) return KR_ERR_ARGUMENT;
+    kairos_v1_Welcome pb = kairos_v1_Welcome_init_zero;
+    pb.code = m->code;
+    pb.ping_interval = m->ping_interval;
+    return encode(kairos_v1_Welcome_fields, &pb, out, out_size, written);
+}
+
+extern "C" kr_status kr_msg_decode_welcome(const uint8_t* data, size_t size, kr_msg_welcome* m) {
+    KR_CHECK_DECODE_ARGS(data, size, m);
+    kairos_v1_Welcome pb = kairos_v1_Welcome_init_zero;
+    const kr_status st = decode(kairos_v1_Welcome_fields, &pb, data, size);
+    if (st != KR_OK) return st;
+    if (!valid_code(pb.code) || !valid_ping(pb.ping_interval)) return KR_ERR_ARGUMENT;
+    m->code = pb.code;
+    m->ping_interval = pb.ping_interval;
+    return KR_OK;
+}
+
 // ---- SessionRequest ----------------------------------------------------------
 
 extern "C" kr_status kr_msg_encode_session_request(const kr_msg_session_request* m, uint8_t* out, size_t out_size,

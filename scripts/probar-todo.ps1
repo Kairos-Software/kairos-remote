@@ -36,7 +36,7 @@ try {
     Ejecutar 'Panel: PostgreSQL de desarrollo' { & $pyPanel scripts\pg_local.py iniciar }
     Ejecutar 'Panel: manage.py check' { & $pyPanel manage.py check }
     Ejecutar 'Panel: migraciones al dia' { & $pyPanel manage.py makemigrations --check --dry-run }
-    Ejecutar 'Panel: pruebas (manage.py test)' { & $pyPanel manage.py test proyecto dispositivos api usuarios }
+    Ejecutar 'Panel: pruebas (manage.py test)' { & $pyPanel manage.py test proyecto dispositivos api usuarios relay }
   } finally { Pop-Location }
 
   # Motor C++: libvpx precompilada por arquitectura, luego CMake + ctest + verificacion de Windows.

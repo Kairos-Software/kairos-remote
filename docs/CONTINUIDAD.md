@@ -4,42 +4,44 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 030 · Claude · 2026-12-27
+**Actualizado:** entrada 031 · Claude · 2026-12-28
 
-**En curso (pedido del propietario): publicar el panel.** Paso 1, preparar el proyecto: hecho (entrada 029). Paso 2, repositorio en GitHub: hecho (`https://github.com/Kairos-Software/kairos-remote.git`, rama `main`; esta PC lo usa como `origin` desde la entrada 030). Paso 3, clonar en la VPS y crear systemd y Nginx: pendiente; `despliegue/README.md` todavía copia con `tar` y hay que pasarlo a `git clone`.
+**Etapa: primera sesión remota «solo ver» Windows → Windows, funcionando en esta PC (entrada 031).** El relay propio en Python (`relay/`, `manage.py relay`) hace de intermediario entre los dos equipos, como el servidor de TeamViewer o AnyDesk. Se probó con dos instancias de la app en la misma PC, con relay local sin cifrar y con TLS 1.3. Falta probar entre dos PC distintas y contra la VPS.
 
-**Estructura (entrada 028, igual que kairos-tv):** el mapa está en [README.md](../README.md) y cada carpeta tiene su `README.md`. Django está en la raíz (`manage.py`, `proyecto/`, `dispositivos/`, `api/`, `usuarios/`, `templates/`, `static/`). El resto vive en `motor/`, `app_windows/`, `app_movil/`, `scripts/`, `despliegue/`, `docs/`, `diseno_kairos_remote/` y `archivo/`. Las variables de entorno se documentan en `.env.example`.
+**Publicación del panel (pedido del propietario, por pasos):** paso 1, preparar el proyecto: hecho (entrada 029). Paso 2, repositorio en GitHub: hecho (`https://github.com/Kairos-Software/kairos-remote.git`, rama `main`, `origin` en esta PC desde la entrada 030). Paso 3, VPS: pendiente y solo con pedido explícito. `despliegue/README.md` copia con `tar` (falta pasarlo a `git clone`) y ya incluye el relay como servicio de systemd, sin ejecutar.
 
-**Funciona y está probado** (`scripts\probar-todo.ps1`, TODO OK en 22 verificaciones, 57 pruebas Django):
-- **Diseño «Nébula»** en la app de Windows y en el panel (diseno_kairos_remote/GUIA-INTERFAZ.md, sección 027): azul noche, vidrio, cian del logotipo y los cuatro colores del anillo.
-- **App de Windows** (`app_windows/`):
-  - Alta automática y señal cada 30 s; el ID se conserva con DPAPI.
-  - Inicio rediseñado: menú lateral con íconos vectoriales, «Recibir asistencia» con el anillo del logo y «Copiar ID», «Dar asistencia» con ID en tres bloques y franja con estado del panel, cifrado y equipo. Resaltado al pasar el mouse.
-  - Recientes, Favoritos y Ajustes (F2) siguen funcionando.
-- **Panel web** , todo con pantallas propias:
-  - Equipos (tablero con indicadores y gráficos, lista en vivo), ficha, Clientes (con eliminación), Versiones, Descargas y Configuración.
-  - Usuarios, Roles y permisos (editor en español) y Mi cuenta.
-  - `/admin/` eliminado (404).
-- **Motor C++:** TLS 1.3, captura, VP8, mensajes y cliente del panel, en los 4 presets.
-- **Android 0.1.0** de laboratorio compilado (sin probar en teléfono).
+**Estructura (entrada 028, igual que kairos-tv):** el mapa está en [README.md](../README.md) y cada carpeta tiene su `README.md`. Django está en la raíz (`manage.py`, `proyecto/`, `dispositivos/`, `api/`, `usuarios/`, `relay/`, `templates/`, `static/`). El resto vive en `motor/`, `app_windows/`, `app_movil/`, `scripts/`, `despliegue/`, `docs/`, `diseno_kairos_remote/` y `archivo/`. Las variables de entorno se documentan en `.env.example`.
 
-**No existe todavía:** sesiones remotas y relay, servicio de Windows e instalador, publicación firmada, auditoría, despliegue en la VPS.
+**Funciona y está probado** (`scripts\probar-todo.ps1`, TODO OK en 22 verificaciones, 90 pruebas Django):
+- **Sesiones remotas (entrada 031):**
+  - **Relay** (`relay/`): conexión permanente con HELLO, WELCOME y PING. Pedido por ID con el nombre del técnico verificado por el relay, aceptación o rechazo, vencimiento a los 60 s, video solo tras aceptar, cierre desde cualquier lado y corte de red. Incluye límites contra abusos.
+  - **App de Windows** (`app_windows/src/sesion.cpp`, `sesion_ui.inc`): «Conectar» o «Cancelar solicitud», aviso flotante Aceptar o Rechazar, barra roja «Compartiendo tu pantalla» con Finalizar y visor maximizado con «Solo ver» y Finalizar. Captura GDI y VP8 a 10 cuadros por segundo. Se reconecta sola.
+  - **Panel:** pantalla **Sesiones** con el historial (quién, a qué equipo, permisos, estado, quién terminó y duración).
+- **Diseño «Nébula»** en la app de Windows y en el panel (diseno_kairos_remote/GUIA-INTERFAZ.md, sección 027).
+- **App de Windows:** alta automática y señal cada 30 s, ID conservado con DPAPI, inicio «Nébula», Recientes, Favoritos y Ajustes (F2).
+- **Panel web**, todo con pantallas propias: Equipos, ficha, Sesiones, Clientes, Versiones, Descargas, Configuración, Usuarios, Roles y permisos, y Mi cuenta. `/admin/` da 404.
+- **Motor C++:** TLS 1.3, captura, VP8, mensajes (con WELCOME y PING) y cliente del panel, en los 4 presets.
+- **Android 0.1.0** de laboratorio compilado (sin probar en teléfono; todavía sin sesiones).
 
-**Sin probar:** Vista y 7 reales, Android en teléfono, panel de producción (requiere TLS 1.3 y Let's Encrypt).
+**No existe todavía:** control de teclado y mouse, portapapeles y archivos, cifrado de punta a punta (hoy el TLS termina en el relay), conexión directa entre equipos, sesiones en Android, servicio de Windows e instalador, publicación firmada, auditoría y despliegue en la VPS.
+
+**Sin probar:** sesión entre dos PC distintas, relay en la VPS (puerto 7443), Vista y 7 reales, Android en teléfono, carga del relay con varias sesiones.
 
 **Decisiones vigentes:**
 - Interfaz Win32 C++ (GDI+), panel Django + PostgreSQL y v141_xp para Vista.
 - La app usa Winsock más el TLS 1.3 del motor (entrada 022).
 - Diseño «Nébula» común (entrada 027).
 - El panel no publica el administrador de Django (entrada 027).
+- Relay en Python dentro del repositorio, en el puerto 7443 del mismo servidor del panel (entrada 031).
+- En esta etapa solo se concede el permiso de ver.
 
-**Próximo paso:** paso 3 de la publicación, solo con pedido explícito. Después, elegir con el propietario:
-1. Llevar las tarjetas de vidrio a Ajustes de Windows y a Android.
-2. Primera sesión «solo ver» Windows → Windows (relay de pruebas y máquina de estados de sesión).
-3. Despliegue del panel en la VPS, solo con pedido explícito (ver despliegue/README.md).
-4. Probar en máquinas virtuales con Vista SP2 y 7 SP1, y el APK en un teléfono.
+**Próximo paso:** elegir con el propietario:
+1. Probar la sesión entre dos PC distintas de la misma red, con el relay corriendo en esta PC.
+2. Publicar el panel y el relay en la VPS (paso 3), solo con pedido explícito: abrir 7443/TCP y seguir despliegue/README.md.
+3. Control de teclado y mouse con permiso aparte (SendInput), con su indicador.
+4. Probar en máquinas virtuales con Vista SP2 y 7 SP1.
 
-**Entorno del panel en la PC de desarrollo (entrada 030):** `entorno\Scripts\python.exe` (Python 3.13, ignorado por git), `.env` y `.env.desarrollo` sin secretos apuntando al PostgreSQL embebido `127.0.0.1:55440`. Tras reiniciar: `scripts\pg_local.py iniciar` y después `manage.py runserver 127.0.0.1:8770`.
+**Entorno del panel en la PC de desarrollo (entrada 030):** `entorno\Scripts\python.exe` (Python 3.13, ignorado por git), con `.env` y `.env.desarrollo` sin secretos apuntando al PostgreSQL embebido `127.0.0.1:55440`. Tras reiniciar: `scripts\pg_local.py iniciar`, `manage.py runserver 127.0.0.1:8770` y, para sesiones, `manage.py relay`.
 
 **Para retomar:** AGENTS.md → «Cómo retomar el trabajo».
 ## Encargo
@@ -641,4 +643,78 @@ TODO OK
 Límites, riesgos o pendientes:
 - El permiso para hacer push desde esta PC se confirma recién en el primer push real (Git Credential Manager puede pedir iniciar sesión).
 - La carpeta vacía `Panel/` quedó bloqueada por otro programa; git no la ve.
+Próximo paso: el indicado en Estado actual.
+
+## 031 · Claude · Relay en Python y primera sesión «solo ver»
+Pedido del usuario: saber qué falta en la VPS para que haga de intermediario entre dos equipos, como TeamViewer, AnyDesk o RustDesk, y seguir con la app para conectarse a otro equipo por su ID, con cada dispositivo registrado una sola vez en la base.
+Decisiones del propietario: el relay se escribe en Python, dentro del mismo repositorio. Lo aprobó al elegir entre Python y Node.js, que figuraba en DECISION-TECNOLOGIA.md.
+Respuesta sobre la VPS: hace falta publicar el panel (paso 3), correr `manage.py relay` como servicio de systemd con el certificado de Let's Encrypt y abrir 7443/TCP en Hostinger y en `ufw`. No hay que instalar nada más. Los pasos están en despliegue/README.md y docs/VPS-Y-COMPATIBILIDAD.md, sin ejecutar. El ID único ya lo garantizaba la base (restricción única, trigger 0002 y alta idempotente).
+Cambios y archivos:
+- **Protocolo:**
+  - Tramas WELCOME (7) y PING (8) y motivo de rechazo «no conectado» (5).
+  - `kr_msg_encode/decode_welcome` en el motor, con pruebas.
+  - `motor/PROTOCOLO.md` describe la sesión a través del relay.
+- **Relay** (`relay/`, app de Django nueva, sin dependencias nuevas):
+  - `protocolo.py`: tramas y Protocol Buffers mínimos con las validaciones del motor.
+  - `servidor.py`: asyncio, TLS 1.3 y máquina de estados.
+  - `basedatos.py`, modelo `Sesion` (migraciones 0001 y 0002, que da el permiso de ver sesiones a los roles) y `manage.py relay`.
+  - Pantalla **Sesiones** con permiso propio en el catálogo de Roles.
+  - `dispositivos/apps.py` crea los permisos de todas las apps antes de armar los roles.
+- **App de Windows:**
+  - `sesion.cpp/.h`: hilo de red no bloqueante con TLS del motor, cola de envío y captura y VP8 en otro hilo.
+  - `tramas.h`: lector de tramas incremental.
+  - `sesion_ui.inc`: aviso, barra «Compartiendo» y visor.
+  - Integración en `home.inc` y `principal.cpp`, con la opción `--relay`.
+  - `conexion.cpp/.h`: `parse_relay_url`, `relay_del_panel` y `conectar_socket`.
+  - Pruebas nuevas en `tests/test_app.cpp`.
+- **Panel:** desde 1200 px las tablas pasan a tarjetas. Antes, Equipos y Sesiones se desbordaban a lo ancho entre 960 y 1200 px. CSS `?v=29`.
+- **Documentación:** relay/README.md, README.md, AGENTS.md, .env.example (`KAIROS_RELAY_*`), PROTOCOLO, DECISION-TECNOLOGIA, VPS-Y-COMPATIBILIDAD, despliegue (servicio `krpilot-relay`), PLAN-INTEGRACION, PANEL, HERRAMIENTAS y app_windows/README.md. `probar-todo.ps1` prueba también `relay`.
+Pruebas ejecutadas y resultado real:
+- Antes de cambiar nada: la batería sobre 9f1d5f1 daba TODO OK en 22 verificaciones (entrada 030), sin cambios pendientes.
+- Después:
+```
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+- Django: 90 pruebas correctas.
+  - 33 son del relay: protocolo con entradas hostiles y los mismos bytes que las pruebas del motor; servidor real en 127.0.0.1 con clientes por la red; pantalla, comando y base sin transacción.
+  - Todas las pruebas de C++ pasan en los 4 presets.
+- De punta a punta en esta PC, con el panel de desarrollo, `manage.py relay` y dos instancias de la app (carpetas `kr-tecnico` y `kr-caja`):
+  - Win7-x64 sin cifrar: alta de los dos equipos (770 502 060 y 818 192 930) y conexión al relay.
+  - Pedido por ID: el aviso mostró «770 502 060 · CLAUDIOA-PC», con el nombre verificado por el relay.
+  - Al aceptar se abrió el visor con la pantalla real y la barra «Compartiendo».
+  - Finalizar desde el receptor: «El otro equipo terminó la sesión.».
+  - Rechazo: «El equipo rechazó la solicitud.».
+  - ID 555 555 555: «El equipo no está conectado o el ID no existe.».
+  - vista-x86 con relay TLS 1.3 (certificado de prueba para localhost, fuera del repositorio): solicitud, aceptación, imagen y Finalizar desde el técnico.
+  - El historial quedó en la base y la pantalla Sesiones lo mostró (1024 px, sin desborde).
+  - La interacción se hizo con un script que envía mensajes de teclado y mouse a las ventanas y las captura, porque la app no está instalada.
+- Verificador de enlaces de los `.md`: 0 rotos.
+Límites, riesgos o pendientes:
+- Todo se probó en una sola PC: falta probar entre dos PC y por Internet. El relay de la VPS no se instaló ni se abrió el puerto.
+- No se midió el tráfico real por sesión ni la carga con varias sesiones. La captura usa solo el monitor principal y la pantalla completa sin reducir, a 2,5 Mbps.
+- El TLS termina en el relay: el servidor podría ver la imagen. Falta el cifrado de punta a punta.
+- Si un técnico lento no da abasto, el relay descarta cuadros hasta el próximo cuadro clave (como máximo cada 3 s), y la imagen puede quedar congelada hasta entonces.
+- Quedaron datos de desarrollo en la base local: los equipos de prueba 770 502 060, 818 192 930 y 696 678 706 (este último, de un lanzamiento con la carpeta mal escrita) y 3 sesiones.
 Próximo paso: el indicado en Estado actual.

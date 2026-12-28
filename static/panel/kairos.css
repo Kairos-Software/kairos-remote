@@ -429,7 +429,10 @@ code { font-family: var(--mono); }
   .id-grande { text-align: left; }
   .id-grande .numero { justify-content: flex-start; }
   .buscador { display: none; }
-  /* Las tablas pasan a tarjetas apiladas. */
+}
+/* Las tablas pasan a tarjetas apiladas antes de no entrar (con el menú lateral visible, entre
+   960 y 1200 px el contenido queda más angosto que las tablas). */
+@media (max-width: 1200px) {
   .lista thead { display: none; }
   .lista, .lista tbody, .lista tr, .lista td { display: block; width: 100%; }
   .lista tr { padding: 14px 0; border-top: 1px solid var(--linea); }

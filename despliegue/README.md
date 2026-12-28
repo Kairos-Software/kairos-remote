@@ -112,4 +112,51 @@ Si pip no encuentra las versiones fijadas, detenerse y revisar requirements.txt.
 
 Descargas permite obtener el APK con sesión iniciada. Instalar en teléfono de laboratorio, abrir, verificar ID en Equipos y volver a abrir para comprobar estabilidad. Windows se prueba con los binarios propios de Release juntos (EXE y DLL), ejecutando el EXE sin --demo-local ni --panel. Los ZIP de desarrollo usan localhost y están excluidos de producción. Los borradores de Versiones no se distribuyen.
 
+## Relay de sesiones (entrada 031, sin ejecutar)
+
+Solo cuando el propietario lo pida y con el panel ya publicado. Usa el mismo código, entorno y archivo `/etc/krpilot.env`.
+
+```bash
+set -eu
+test ! -e /etc/systemd/system/krpilot-relay.service
+# Copia del certificado para el usuario del servicio, en cada renovación de certbot.
+sudo install -d -m 750 -o root -g krpilot /etc/krpilot/relay
+sudo tee /etc/letsencrypt/renewal-hooks/deploy/krpilot-relay.sh >/dev/null <<'HOOK'
+#!/bin/sh
+set -e
+d=/etc/letsencrypt/live/kairosremote.grupokairosarg.com
+install -m 640 -o root -g krpilot "$d/fullchain.pem" /etc/krpilot/relay/fullchain.pem
+install -m 640 -o root -g krpilot "$d/privkey.pem" /etc/krpilot/relay/privkey.pem
+systemctl try-restart krpilot-relay
+HOOK
+sudo chmod 755 /etc/letsencrypt/renewal-hooks/deploy/krpilot-relay.sh
+sudo /etc/letsencrypt/renewal-hooks/deploy/krpilot-relay.sh
+sudo tee -a /etc/krpilot.env >/dev/null <<'ENV'
+KAIROS_RELAY_CERTIFICADO=/etc/krpilot/relay/fullchain.pem
+KAIROS_RELAY_CLAVE=/etc/krpilot/relay/privkey.pem
+ENV
+sudo tee /etc/systemd/system/krpilot-relay.service >/dev/null <<'UNIT'
+[Unit]
+Description=Kairos Remote relay de sesiones
+After=network.target postgresql.service
+[Service]
+User=krpilot
+WorkingDirectory=/opt/krpilot/panel
+EnvironmentFile=/etc/krpilot.env
+ExecStart=/opt/krpilot/venv/bin/python manage.py relay
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+LimitNOFILE=16384
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl enable --now krpilot-relay
+sudo ufw allow 7443/tcp
+sudo journalctl -u krpilot-relay -n 20 --no-pager
+```
+
+También hay que abrir 7443/TCP en el firewall del panel de Hostinger. Para comprobar desde la PC: `Test-NetConnection kairosremote.grupokairosarg.com -Port 7443`. Para detenerlo: `sudo systemctl stop krpilot-relay`; el panel sigue funcionando.
+
 Para detener solo el piloto usar sudo systemctl stop krpilot. Para retirar el sitio, desvincular únicamente /etc/nginx/sites-enabled/krpilot y validar con sudo nginx -t antes de recargar. Preservar la base y el archivo de entorno.

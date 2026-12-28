@@ -1,6 +1,6 @@
 # App de Windows · Kairos Remote
 
-Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). Hoy hace una sola cosa de punta a punta: **se registra sola en el panel y muestra el ID del equipo**.
+Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). Hoy hace dos cosas de punta a punta: **se registra sola en el panel con su ID** y permite la **primera sesión remota «solo ver»** a través del relay (entrada 031).
 
 ## Qué hace hoy
 
@@ -14,6 +14,11 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
    - **Dar asistencia:** ID remoto en tres bloques de tres cifras, validación local y botón «Conectar».
    - Franja inferior con el estado real del panel, si la conexión es cifrada y los datos del equipo.
    - Resaltado y cursor de mano al pasar el mouse. Recientes y Favoritos muestran su estado vacío; F2 abre Ajustes.
+6. **Sesiones remotas (`src/sesion.cpp`, entrada 031):** después del alta se conecta al relay (TLS 1.3, puerto 7443 del servidor del panel) y lo mantiene con PING. Si se corta, se reconecta sola.
+   - **Dar asistencia:** con el ID y «Conectar» se envía la solicitud; el botón pasa a «Cancelar solicitud». Al aceptarse se abre el **visor** maximizado con la pantalla remota escalada, el chip «Solo ver» y «Finalizar».
+   - **Recibir asistencia:** aparece un **aviso flotante** con el ID verificado de quien pide y los botones Rechazar y Aceptar (Esc rechaza; nada se comparte antes de aceptar). Al aceptar, una **barra roja «Compartiendo tu pantalla»** queda siempre visible con «Finalizar».
+   - Los resultados («rechazó», «no respondió», «no está conectado», «terminó la sesión») se muestran debajo de «Conectar».
+   - La pantalla se captura con GDI y se codifica en VP8 a 10 cuadros por segundo y 2,5 Mbps, con un cuadro clave cada 3 s. Si la red no da abasto, se saltean cuadros.
 
 | Estado en pantalla | Cuándo |
 |---|---|
@@ -54,17 +59,19 @@ Se compila con el motor, con los mismos presets: `cmake --preset vista-x64` y `c
 - Identidad DPAPI: guardar, leer, que no quede en claro y archivo dañado.
 - Inventario.
 - Intercambio HTTP completo contra un servidor local (201, 403, cierre sin respuesta, basura y puerto cerrado).
+- Dirección del relay (`tls://`, `tcp://` solo local, puerto obligatorio) y lector de tramas con entradas inválidas.
 
 ## Opciones de línea de comandos (pruebas y soporte)
 
 ```
-KairosRemote.exe [--panel URL] [--ca-prueba ARCHIVO.pem] [--clave-alta CLAVE] [--datos CARPETA]
+KairosRemote.exe [--panel URL] [--relay URL] [--ca-prueba ARCHIVO.pem] [--clave-alta CLAVE] [--datos CARPETA]
 ```
 
 | Opción | Uso |
 |---|---|
 | `--panel` | Panel distinto del de producción (`https://kairosremote.grupokairosarg.com`). |
-| `--ca-prueba` | Raíces PEM de prueba. Solo se aceptan con un panel local, para probar TLS con un proxy de pruebas. |
+| `--relay` | Relay distinto del predeterminado (el servidor del panel en el puerto 7443): `tls://host:puerto`, o `tcp://127.0.0.1:puerto` sin cifrar, solo hacia este equipo. |
+| `--ca-prueba` | Raíces PEM de prueba. Solo se aceptan con panel y relay locales, para probar TLS con certificados de prueba. |
 | `--clave-alta` | Cabecera `X-Kairos-Alta`, si el panel la exige (`KAIROS_CLAVE_ALTA`). |
 | `--datos` | Otra carpeta de identidad, para no tocar la del usuario durante las pruebas. Con esta opción no se aplica el control de instancia única. |
 
@@ -77,10 +84,14 @@ motor\build\vista-x86\Release\KairosRemote.exe --panel http://127.0.0.1:8770 --d
 
 El equipo aparece en la vista Equipos del panel como «Sin asignar» y «En línea».
 
+**Sesión entre dos instancias en la misma PC:** con el panel y `manage.py relay` corriendo, abrir dos copias con carpetas distintas (`--datos $env:TEMP\kr-tecnico` y `--datos $env:TEMP\kr-caja`). En una, escribir el ID de la otra y Conectar; en la otra, Aceptar. El visor muestra la pantalla de esta misma PC.
+
 ## Pendiente
 
 - Servicio de Windows e instalador (identidad por máquina, inicio con el sistema).
-- Sesiones: sockets, relay y la primera sesión «solo ver».
+- Control de teclado y mouse, portapapeles, archivos y varios monitores (hoy solo el principal).
+- Cifrado de punta a punta entre los dos equipos (hoy el TLS termina en el relay).
+- Probar entre dos PC distintas y contra el relay de la VPS.
 - Recurso de versión.
 - Probar en Vista y 7 reales.
 
