@@ -38,11 +38,13 @@ Acceso: SSH como root con la clave `kairos-remote-claude@CLAUDIOA-PC`, agregada 
 - Sitio `/opt/nginx/conf/conf.d/kairosremote.grupokairosarg.com.conf`: HTTPS con TLS 1.2 y 1.3, límite de 10 ingresos por minuto y estáticos desde `staticfiles/`.
 - Certificado `/etc/letsencrypt/live/kairosremote.grupokairosarg.com` (vence 2027-03-27). Desde afuera la app negocia TLS 1.3 y acepta la cadena (probado con el motor y las raíces de la app).
 
-**Qué falta para las sesiones:**
-1. Actualizar el código (los commits de las entradas 030 a 032 y siguientes) y aplicar las migraciones `dispositivos 0006` y `relay 0001` a `0004`.
-2. Instalar el relay como servicio aparte, con su propio puerto libre. **El 7443 no sirve:** es de MeshCentral. Libres al relevar: 7450, 8443, 21443, 22443 y 24443.
-3. Una regla nueva en el firewall de Hostinger para ese puerto.
-4. Una copia del certificado legible para el usuario `kairosremote`, renovada por un *deploy hook* de certbot.
+**Hecho en la entrada 034** (con instantánea de Hostinger y respaldo propio previos):
+1. Código actualizado a `main` y migraciones `dispositivos 0006` y `relay 0001` a `0004` aplicadas.
+2. Relay instalado como servicio `kairosremote-relay` en **8443/TCP**. El 7443 es de MeshCentral.
+3. Regla Accept TCP 8443 en el firewall de Hostinger «Nginx-RTMP», aplicada.
+4. Copia del certificado en `/etc/kairosremote-relay/`, con *deploy hook* de certbot.
+
+Pasos, archivos y cómo volver atrás: [despliegue/README.md](../despliegue/README.md).
 
 **Observaciones ajenas a Kairos Remote (no se tocaron):**
 - Certificados vencidos de `grupokairosarg.com` (2026-12-26), `acceso.` y `serverpanel.`.
@@ -76,7 +78,7 @@ La flecha va desde quien da asistencia hacia quien la recibe. Mínimos obligator
 
 | Origen → destino | Ver pantalla | Control autorizado | Directa / vía VPS |
 |---|---|---|---|
-| Windows → Windows | Probado en una sola PC, con dos instancias, vía relay local con y sin TLS (entrada 031) | Pendiente | Vía relay local; VPS pendiente |
+| Windows → Windows | Probado en una sola PC, con dos instancias: relay local con y sin TLS (031) y **relay de la VPS** (034) | Pendiente | Vía relay de la VPS (034); entre dos PC distintas, pendiente |
 | Windows → Android | Pendiente | Pendiente | Pendiente |
 | Android → Windows | Pendiente | Pendiente | Pendiente |
 | Android → Android | Pendiente | Pendiente | Pendiente |

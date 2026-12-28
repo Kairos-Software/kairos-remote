@@ -13,6 +13,16 @@ from django.core.management.base import BaseCommand, CommandError
 from relay.servidor import Relay, contexto_tls, servir
 
 
+def configurar_registro():
+    """Mensajes del relay (conexiones y sesiones) en la salida, también en producción.
+
+    En producción settings.LOGGING deja la raíz en WARNING (para los errores 500): sin esto, los
+    INFO del relay no llegarían a journalctl. En desarrollo basicConfig agrega la salida.
+    """
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+    logging.getLogger('kairos.relay').setLevel(logging.INFO)
+
+
 def es_local(host: str) -> bool:
     if host == 'localhost':
         return True
@@ -35,7 +45,7 @@ class Command(BaseCommand):
                             help='segundos que tiene el equipo asistido para aceptar')
 
     def handle(self, *args, **o):
-        logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+        configurar_registro()
         if not 1 <= o['puerto'] <= 65535:
             raise CommandError('Puerto inválido.')
         if not 10 <= o['espera_respuesta'] <= 300:

@@ -64,6 +64,13 @@ class ComandoRelayTests(TestCase):
         with override_settings(PRODUCCION=True), self.assertRaisesMessage(CommandError, 'fuera de producción'):
             call_command('relay', escuchar='127.0.0.1')
 
+    def test_registro_informativo_tambien_en_produccion(self):
+        import logging
+        from relay.management.commands.relay import configurar_registro
+        logging.getLogger('kairos.relay').setLevel(logging.NOTSET)
+        configurar_registro()
+        self.assertTrue(logging.getLogger('kairos.relay').isEnabledFor(logging.INFO))
+
     def test_argumentos_invalidos(self):
         with self.assertRaisesMessage(CommandError, 'juntos'):
             call_command('relay', certificado='a.pem')

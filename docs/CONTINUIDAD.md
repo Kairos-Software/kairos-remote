@@ -4,15 +4,15 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 033 · Claude · 2026-12-28
+**Actualizado:** entrada 034 · Claude · 2026-12-28
 
-**Etapa: primera sesión remota «solo ver» Windows → Windows, funcionando en esta PC (entrada 031).** El relay propio en Python (`relay/`, `manage.py relay`) hace de intermediario entre los dos equipos, como el servidor de TeamViewer o AnyDesk. Se probó con dos instancias de la app en la misma PC, con relay local sin cifrar y con TLS 1.3. Falta probar entre dos PC distintas y contra la VPS.
+**Etapa: sesiones remotas «solo ver» Windows → Windows funcionando a través de la VPS (entrada 034).** En la VPS corren el panel actualizado y el relay (`kairosremote-relay`, TLS 1.3, puerto **8443**). Se probó una sesión completa entre dos instancias en esta PC, pasando por la VPS, con el historial y el inventario guardados en la base de producción. Falta probar entre dos PC distintas.
 
-**Publicación del panel (pedido del propietario, por pasos):** paso 1, preparar el proyecto: hecho (entrada 029). Paso 2, repositorio en GitHub: hecho (`https://github.com/Kairos-Software/kairos-remote.git`, rama `main`, `origin` en esta PC desde la entrada 030). Paso 3, VPS: pendiente y solo con pedido explícito. `despliegue/README.md` copia con `tar` (falta pasarlo a `git clone`) y ya incluye el relay como servicio de systemd, sin ejecutar.
+**Publicación (entrada 034):** el panel y el relay están publicados. La guía real, con rutas, servicios, firewall y cómo volver atrás, está en [despliegue/README.md](../despliegue/README.md). Para actualizar: push a `main` y después el paso 2 de esa guía.
 
 **Estructura (entrada 028, igual que kairos-tv):** el mapa está en [README.md](../README.md) y cada carpeta tiene su `README.md`. Django está en la raíz (`manage.py`, `proyecto/`, `dispositivos/`, `api/`, `usuarios/`, `relay/`, `templates/`, `static/`). El resto vive en `motor/`, `app_windows/`, `app_movil/`, `scripts/`, `despliegue/`, `docs/`, `diseno_kairos_remote/` y `archivo/`. Las variables de entorno se documentan en `.env.example`.
 
-**Funciona y está probado** (`scripts\probar-todo.ps1`, TODO OK en 22 verificaciones, 100 pruebas Django):
+**Funciona y está probado** (`scripts\probar-todo.ps1`, TODO OK en 22 verificaciones, 101 pruebas Django):
 - **Sesiones remotas (entrada 031):**
   - **Relay** (`relay/`): conexión permanente con HELLO, WELCOME y PING. Pedido por ID con el nombre del técnico verificado por el relay, aceptación o rechazo, vencimiento a los 60 s, video solo tras aceptar, cierre desde cualquier lado y corte de red. Incluye límites contra abusos.
   - **App de Windows** (`app_windows/src/sesion.cpp`, `sesion_ui.inc`): «Conectar» o «Cancelar solicitud», aviso flotante Aceptar o Rechazar, barra roja «Compartiendo tu pantalla» con Finalizar y visor maximizado con «Solo ver» y Finalizar. Captura GDI y VP8 a 10 cuadros por segundo. Se reconecta sola.
@@ -32,12 +32,9 @@
 
 **Sin probar:** sesión entre dos PC distintas, relay en la VPS (puerto 7443), Vista y 7 reales, Android en teléfono (inventario incluido), carga del relay con varias sesiones.
 
-**VPS (relevada en la entrada 033, solo lectura; detalle en docs/VPS-Y-COMPATIBILIDAD.md):**
-- Acceso SSH como root con la clave `kairos-remote-claude`.
-- El panel ya está publicado: clon de git en `/proyectos-ks/kairos-remote/kairos-remote` (commit 9f1d5f1), servicio `gunicorn-kairosremote` en 127.0.0.1:8021 y Nginx propio en `/opt/nginx`.
-- Falta actualizar el código, migrar e instalar el relay.
-- **El puerto 7443 lo usa MeshCentral:** el relay necesita otro (libres: 7450, 8443, 21443, 22443 y 24443), con su regla en el firewall de Hostinger «Nginx-RTMP».
-- La VPS aloja muchos otros sitios y servicios: no se toca nada fuera de Kairos Remote.
+**VPS:**
+- Acceso SSH como root con la clave `kairos-remote-claude` (`C:\Users\grupokairos\.ssh\kairos_remote_vps`).
+- Relevamiento en docs/VPS-Y-COMPATIBILIDAD.md. La VPS aloja muchos otros sitios y servicios: no se toca nada fuera de Kairos Remote.
 
 **Decisiones vigentes:**
 - Interfaz Win32 C++ (GDI+), panel Django + PostgreSQL y v141_xp para Vista.
@@ -48,11 +45,11 @@
 - En esta etapa solo se concede el permiso de ver.
 
 **Próximo paso:** elegir con el propietario:
-0. Elegir el puerto del relay (propuesto: 8443) y cambiar el predeterminado en la app y el panel. Después, con pedido explícito: push a GitHub, instantánea en Hostinger, `git pull`, migraciones, servicio `kairosremote-relay`, copia del certificado y regla del firewall (plan en la entrada 033).
-1. Probar la sesión entre dos PC distintas de la misma red, con el relay corriendo en esta PC.
-2. Publicar el panel y el relay en la VPS (paso 3), solo con pedido explícito: abrir 7443/TCP y seguir despliegue/README.md.
+1. Probar entre dos PC distintas (y redes distintas) con la app vista-x86 contra producción.
+2. Publicar la app de Windows en Descargas (ZIP o instalador apuntando a producción) para instalarla en los equipos de los clientes.
 3. Control de teclado y mouse con permiso aparte (SendInput), con su indicador.
-4. Probar en máquinas virtuales con Vista SP2 y 7 SP1.
+4. Agregar ISRG Root YE y YR a las raíces de la app, antes de que Let's Encrypt deje de cruzar con X2.
+5. Probar en máquinas virtuales con Vista SP2 y 7 SP1, y el APK en un teléfono.
 
 **Entorno del panel en la PC de desarrollo (entrada 030):** `entorno\Scripts\python.exe` (Python 3.13, ignorado por git), con `.env` y `.env.desarrollo` sin secretos apuntando al PostgreSQL embebido `127.0.0.1:55440`. Tras reiniciar: `scripts\pg_local.py iniciar`, `manage.py runserver 127.0.0.1:8770` y, para sesiones, `manage.py relay`.
 
@@ -864,4 +861,69 @@ No se toca Nginx, ningún otro sitio ni servicio, ni otras bases.
 Límites, riesgos o pendientes:
 - **Fuera de Kairos Remote** (informado, no tocado): certificados vencidos de `grupokairosarg.com` (2026-12-26), `acceso.` y `serverpanel.`. PostgreSQL y Webmin están abiertos a Internet (5432 y 10000).
 - Let's Encrypt firma hoy con la jerarquía «Root YE» y la cruza con X2. Cuando deje de cruzarla, la app va a necesitar ISRG Root YE (y YR) entre sus raíces. Conviene agregarlas antes, desde letsencrypt.org y con hash verificado.
+Próximo paso: el indicado en Estado actual.
+
+## 034 · Claude · Panel actualizado y relay publicado en la VPS
+Pedido del usuario: «Sí, hacelos». Aprobó los 7 pasos del plan de la entrada 033: cambiar el puerto, push, instantánea, actualizar el panel, instalar el relay, abrir el puerto y probar.
+Decisiones del propietario: puerto del relay **8443** (propuesto en la 033 y aprobado con el plan). Push a GitHub y cambios en la VPS solo de Kairos Remote.
+Cambios y archivos:
+- **Código:**
+  - Puerto predeterminado del relay de 7443 a 8443 (`kPuertoRelay`, `KAIROS_RELAY_PUERTO`, pruebas y documentación). Commit b3c01a1, subido a GitHub.
+  - `manage.py relay` deja ver sus mensajes informativos en producción (`configurar_registro`); antes la configuración de Django los ocultaba. Tiene su prueba.
+- **despliegue/README.md:** reescrito con la instalación real (rutas, servicios, firewall, hook del certificado, actualizar, comprobar y volver atrás). Antes describía un piloto `krpilot` que no existía.
+- **VPS** (en orden, todo con SSH salvo la instantánea y el firewall, hechos en hPanel con el navegador integrado):
+  1. Instantánea de Hostinger (2026-12-28 13:57, vence el 29).
+  2. Respaldo propio en `/root/respaldos-kairosremote/`: volcado de la base `kairosremote` (14 tablas con datos), copias de los `.env` y commit anterior 9f1d5f1.
+  3. `git merge --ff-only` a b3c01a1, sin bibliotecas nuevas, `migrate` (dispositivos 0006 y relay 0001 a 0004), `collectstatic`, `check --deploy` (solo W005 y W021, conocidos) y reinicio de `gunicorn-kairosremote` → `/salud/` ok.
+  4. Relay:
+     - `/etc/kairosremote-relay/` con la copia del certificado;
+     - hook `/etc/letsencrypt/renewal-hooks/deploy/kairosremote-relay.sh`, que solo actúa con este dominio;
+     - 4 variables `KAIROS_RELAY_*` al final de `.env.produccion`;
+     - unidad `kairosremote-relay.service`, con copia en `/opt/paginas-services/`, habilitada y activa en 0.0.0.0:8443.
+  5. Firewall «Nginx-RTMP»: regla Accept TCP 8443 desde cualquier origen (queda en la posición 38, antes del Drop) y «Aplicar cambios».
+- No se tocó Nginx, ningún otro sitio ni servicio, ni otras bases. Después de los cambios siguen activos `nginx-paginas`, `meshcentral`, `gunicorn-kairosremote` y `kairosremote-relay`.
+Pruebas ejecutadas y resultado real:
+- **probar-todo:**
+  - Con el cambio de puerto: el primer intento falló en «Registro central de laboratorio» (`pg_ctl stop` del PostgreSQL embebido de `archivo/`, el mismo bloqueo de archivos de Windows que en la 033). El segundo dio TODO OK en 22 verificaciones con 100 pruebas Django.
+  - Al cerrar:
+```
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+  - Django: 101 pruebas correctas.
+- **Desde la PC contra la VPS:**
+  - `openssl s_client` al 8443: TLSv1.3 y verificación 0 (ok). Antes de «Aplicar cambios» el puerto seguía cerrado.
+  - Programa aparte con el TLS de la app: apretón aceptado con las raíces de la app. Un HELLO con un token inventado: el relay cortó sin responder, como debe.
+  - En la base: señal del relay cada 30 s (`relay_senal`) y configuración por defecto (acepta sesiones, 60 s).
+- **Punta a punta en producción**, con dos instancias vista-x86 en esta PC, sin `--panel` (es decir, contra kairosremote.grupokairosarg.com):
+  - Alta automática: **175 922 146** (técnico) y **691 895 557** (caja).
+  - Pedido por ID: el aviso mostró «175 922 146 · CLAUDIOA-PC». Al aceptar, el visor mostró «Viendo la pantalla de 691 895 557 · Solo ver», con imagen en el 88 % de la zona de video.
+  - Finalizar desde el técnico. En `relay_sesion` quedó `finalizada`, terminada por el técnico, permiso 1 y 37 s. En `dispositivos_equipo`, el inventario completo y la conexión al relay.
+Límites, riesgos o pendientes:
+- Los dos equipos de prueba (175 922 146 y 691 895 557, «CLAUDIOA-PC») quedaron registrados en producción. Se pueden dar de baja desde su ficha: el ID nunca se reutiliza.
+- Probado solo en una PC y una red. Falta la prueba entre dos PC y por redes distintas.
+- La app publicada en Descargas todavía no se actualizó: los equipos de los clientes necesitan esta versión para tener sesiones.
+- Reiniciar el relay corta las sesiones en curso; las apps se reconectan solas.
+- Siguen las observaciones ajenas de la 033 (certificados vencidos de otros dominios, y PostgreSQL y Webmin abiertos a Internet).
 Próximo paso: el indicado en Estado actual.

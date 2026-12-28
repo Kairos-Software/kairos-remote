@@ -1,162 +1,119 @@
-# Piloto aislado · Ubuntu 24.04
+# Despliegue · VPS de producción (Ubuntu 24.04, Hostinger)
 
-Solo panel, administración, API de presencia y APK de ensayo. Sin relay, control remoto, actualización automática ni instalador. Comandos de primera instalación sin ejecutar en la VPS. Requieren Bash, sudo, Nginx del sistema como proxy y DNS A de kairosremote.grupokairosarg.com apuntando a esta VPS. Revisar AAAA, copias de seguridad y puertos 80/443. Si ya hay Docker, Apache u otro proxy ocupándolos, integrar el virtual host en ese proxy y omitir la instalación de Nginx. No tocar los otros dominios.
+Instalación real de Kairos Remote en la VPS, relevada en la entrada 033 y completada en la 034. La VPS aloja **muchos otros sitios y servicios** (Nginx propio con RTMP, MeshCentral, KAIROS SOPORTE, una docena de paneles Django, correo, bases de datos y Docker). Solo se tocan las piezas de Kairos Remote que figuran acá.
 
-## PC · PowerShell desde el proyecto
+Antes de cualquier cambio: instantánea en hPanel («Snapshots y backups → Crear snapshot», dura un día) y respaldo propio (paso 1).
 
-Usar un alias SSH configurado con clave. Sustituir mi-vps por el alias real. No subir la carpeta completa, el laboratorio ni claves.
+## Qué hay instalado
 
-```powershell
-git archive --format=tar --prefix=panel/ -o "$env:TEMP/panel.tar" HEAD manage.py requirements.txt proyecto dispositivos api usuarios templates static
-scp "$env:TEMP/panel.tar" "$env:LOCALAPPDATA/KairosRemote/panel/paquetes/KairosRemote-prueba-android.apk" "$env:LOCALAPPDATA/KairosRemote/panel/paquetes/KairosRemote-prueba-android.sha256" mi-vps:
-ssh mi-vps
-```
+| Pieza | Dónde |
+|---|---|
+| Código (clon de `https://github.com/Kairos-Software/kairos-remote.git`, rama `main`) | `/proyectos-ks/kairos-remote/kairos-remote`. Archivos de root, grupo `kairosremote` |
+| Entorno de Python 3.12 | `/proyectos-ks/kairos-remote/venv` |
+| Configuración (no está en git) | `.env` (`KAIROS_ENTORNO`) y `.env.produccion` (secreto de Django, base, hosts, proxies, clave de alta y `KAIROS_RELAY_*`), modo 640, grupo `kairosremote` |
+| Panel | Servicio `gunicorn-kairosremote` (usuario `kairosremote`, 127.0.0.1:8021). Copia de la unidad en `/opt/paginas-services/` |
+| Relay de sesiones | Servicio `kairosremote-relay` (usuario `kairosremote`, `manage.py relay`, **0.0.0.0:8443**, TLS 1.3). Copia de la unidad en `/opt/paginas-services/` |
+| Sitio web | `/opt/nginx/conf/conf.d/kairosremote.grupokairosarg.com.conf`, en el Nginx propio (`nginx-paginas`, 1.25.3). No se usa el Nginx de Ubuntu |
+| Base | PostgreSQL 16, base y usuario `kairosremote` |
+| Certificado | `/etc/letsencrypt/live/kairosremote.grupokairosarg.com`. El relay usa una copia en `/etc/kairosremote-relay/` (640, grupo `kairosremote`) que renueva el hook `/etc/letsencrypt/renewal-hooks/deploy/kairosremote-relay.sh` |
+| Firewall | El que filtra es el de Hostinger, «Nginx-RTMP» (hPanel → VPS → Seguridad → Firewall); `ufw` está inactivo. Kairos Remote usa 443 (panel) y **8443/TCP** (relay, regla agregada en la entrada 034). Después de agregar una regla hay que pulsar **«Aplicar cambios»** |
+| Respaldos propios | `/root/respaldos-kairosremote/` (volcado de la base, copias de los `.env` y commit anterior) |
 
-## VPS · comprobar antes de instalar
+**Puertos ocupados por otros servicios (no usar):** 7443, 4433, 7080 y 7500 (MeshCentral); 21115 a 21119 (KAIROS SOPORTE); 8000 a 8021 (otros paneles); 9000, 9080 y 9443 (Nginx).
 
-```bash
-getent hosts kairosremote.grupokairosarg.com
-sudo ss -lntp
-sudo nginx -T 2>/dev/null | grep server_name
-df -h /
-```
+## Acceso
 
-Continuar solo con puerto 8871 libre, sin sitio previo para el dominio y con PostgreSQL local estándar en 5432. Usar una sesión de Bash nueva. Los comandos se detienen si existen usuario, carpetas o base del piloto. No repetir tras una instalación parcial.
+SSH como root con clave: `ssh -i ~/.ssh/kairos_remote_vps root@85.209.92.238`. La clave se agrega o se revoca en hPanel → VPS → Configuración → Claves SSH.
+
+## Paso 1 · Respaldo propio (antes de actualizar)
 
 ```bash
 set -eu
-cd "$HOME"
-test ! -e /opt/krpilot
-test ! -e /etc/krpilot.env
-test ! -e /etc/nginx/sites-available/krpilot
-test ! -e /etc/systemd/system/krpilot.service
-sudo apt update
-sudo apt install python3-venv postgresql nginx python3-certbot-nginx gunicorn
-sudo useradd --system --home /opt/krpilot --shell /usr/sbin/nologin krpilot
-sudo mkdir /opt/krpilot
-sudo tar --no-same-owner -xf panel.tar -C /opt/krpilot
-sudo mkdir /opt/krpilot/paquetes
-echo "$(tr -d '\r\n' < KairosRemote-prueba-android.sha256)  KairosRemote-prueba-android.apk" | sha256sum -c -
-sudo install -m 644 KairosRemote-prueba-android.{apk,sha256} /opt/krpilot/paquetes/
-sudo -u postgres createuser krpilot
-sudo -u postgres createdb --owner=krpilot krpilot
-dbpass=$(openssl rand -hex 32)
-sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL
-ALTER ROLE krpilot PASSWORD '$dbpass';
-SQL
-sudo install -m 600 /dev/null /etc/krpilot.env
-sudo tee /etc/krpilot.env >/dev/null <<ENV
-KAIROS_ENTORNO=produccion
-KAIROS_DB_USUARIO=krpilot
-KAIROS_DB_NOMBRE=krpilot
-KAIROS_DB_PUERTO=5432
-KAIROS_DB_CLAVE=$dbpass
-KAIROS_SECRET_KEY=$(openssl rand -hex 48)
-KAIROS_PROXIES_CONFIABLES=127.0.0.1
-ENV
-unset dbpass
-cd /opt/krpilot/panel
-sudo python3 -m venv --system-site-packages ../venv
-sudo ../venv/bin/pip install -r requirements.txt
-sudo ../venv/bin/python -m gunicorn --version
-sudo bash -c 'set -ea; source /etc/krpilot.env; ../venv/bin/python manage.py migrate; ../venv/bin/python manage.py collectstatic --noinput; ../venv/bin/python manage.py check --deploy; ../venv/bin/python manage.py createsuperuser'
-sudo tee /etc/systemd/system/krpilot.service >/dev/null <<'UNIT'
+D=/root/respaldos-kairosremote; APP=/proyectos-ks/kairos-remote/kairos-remote; T=$(date +%Y%m%d-%H%M%S)
+install -d -m 700 "$D"
+sudo -u postgres pg_dump --format=custom kairosremote > "$D/kairosremote-$T.dump"
+cp -p "$APP/.env" "$D/env-$T"; cp -p "$APP/.env.produccion" "$D/env.produccion-$T"
+git -C "$APP" rev-parse HEAD > "$D/commit-$T.txt"; chmod 600 "$D"/*
+pg_restore --list "$D/kairosremote-$T.dump" | grep -c "TABLE DATA"
+```
+
+## Paso 2 · Actualizar el panel (después de un push a `main`)
+
+```bash
+set -eu
+APP=/proyectos-ks/kairos-remote/kairos-remote; PY=/proyectos-ks/kairos-remote/venv/bin/python
+cd "$APP"
+git fetch --quiet origin && git merge --ff-only origin/main
+/proyectos-ks/kairos-remote/venv/bin/pip install --quiet -r requirements.txt
+sudo -u kairosremote env KAIROS_ENTORNO=produccion "$PY" manage.py migrate --noinput
+KAIROS_ENTORNO=produccion "$PY" manage.py collectstatic --noinput
+sudo -u kairosremote env KAIROS_ENTORNO=produccion "$PY" manage.py check --deploy
+systemctl restart gunicorn-kairosremote kairosremote-relay
+curl -s -H "Host: kairosremote.grupokairosarg.com" -H "X-Forwarded-Proto: https" http://127.0.0.1:8021/salud/
+```
+
+`check --deploy` informa W005 y W021 (HSTS en subdominios y precarga): son intencionales, para no afectar a los otros sitios del dominio. Reiniciar el relay corta las sesiones en curso: las apps se reconectan solas.
+
+## Relay de sesiones (instalado en la entrada 034)
+
+Variables agregadas al final de `.env.produccion`:
+
+```
+KAIROS_RELAY_ESCUCHAR=0.0.0.0
+KAIROS_RELAY_PUERTO=8443
+KAIROS_RELAY_CERTIFICADO=/etc/kairosremote-relay/fullchain.pem
+KAIROS_RELAY_CLAVE=/etc/kairosremote-relay/privkey.pem
+```
+
+Unidad `/etc/systemd/system/kairosremote-relay.service`:
+
+```ini
 [Unit]
-Description=Kairos Remote piloto
-After=network.target postgresql.service
+Description=Kairos Remote: relay de sesiones (manage.py relay, TLS 1.3, puerto 8443)
+After=network.target postgresql.service gunicorn-kairosremote.service
+
 [Service]
-User=krpilot
-WorkingDirectory=/opt/krpilot/panel
-EnvironmentFile=/etc/krpilot.env
-ExecStart=/opt/krpilot/venv/bin/python -m gunicorn --bind 127.0.0.1:8871 --workers 1 --threads 3 proyecto.wsgi:application
+User=kairosremote
+Group=kairosremote
+WorkingDirectory=/proyectos-ks/kairos-remote/kairos-remote
+Environment="PATH=/proyectos-ks/kairos-remote/venv/bin"
+Environment="DJANGO_SETTINGS_MODULE=proyecto.settings"
+Environment="KAIROS_ENTORNO=produccion"
+ExecStart=/proyectos-ks/kairos-remote/venv/bin/python manage.py relay
 Restart=on-failure
+RestartSec=5
+LimitNOFILE=16384
 NoNewPrivileges=true
 PrivateTmp=true
+
 [Install]
 WantedBy=multi-user.target
-UNIT
-sudo systemctl daemon-reload
-sudo systemctl enable --now krpilot
-sudo systemctl status krpilot --no-pager
-# Escribir las IP públicas de la PC y del móvil autorizados, una por línea.
-# Si comparten salida a Internet basta una. No continuar sin configurarlas.
-sudo install -m 644 /dev/null /etc/nginx/krpilot-allow.conf
-sudoedit /etc/nginx/krpilot-allow.conf
-# Formato por línea dentro del archivo: allow 203.0.113.10;
-sudo grep -q '^allow ' /etc/nginx/krpilot-allow.conf
-sudo tee /etc/nginx/sites-available/krpilot >/dev/null <<'SITE'
-server {
- listen 80;
- server_name kairosremote.grupokairosarg.com;
- client_max_body_size 34m;
- location /static/ { alias /opt/krpilot/panel/staticfiles/; }
- location / {
-   include /etc/nginx/krpilot-allow.conf;
-   deny all;
-   proxy_set_header Host $host;
-   proxy_set_header X-Real-IP $remote_addr;
-   proxy_set_header X-Forwarded-Proto $scheme;
-   proxy_pass http://127.0.0.1:8871;
- }
-}
-SITE
-sudo ln -s /etc/nginx/sites-available/krpilot /etc/nginx/sites-enabled/krpilot
-sudo nginx -t
-sudo systemctl reload nginx
-sudo certbot --nginx --redirect -d kairosremote.grupokairosarg.com
-# Ejecutar desde la PC permitida en otra terminal: curl.exe -fsSI https://kairosremote.grupokairosarg.com/ingresar/
-sudo journalctl -u krpilot -n 20 --no-pager
 ```
 
-Si pip no encuentra las versiones fijadas, detenerse y revisar requirements.txt. No exponer runserver, PostgreSQL ni 8871. Revisar alertas de check --deploy. Usar la cuenta recién creada. El piloto admite altas sin clave de instalación, limitar en el proxy a las IP de prueba antes de exponerlo. El APK depende de la confianza del sistema en el certificado, comprobar especialmente Android 7.
+Hook de certbot `/etc/letsencrypt/renewal-hooks/deploy/kairosremote-relay.sh`. Certbot ejecuta los hooks con cada renovación, de cualquier dominio: este solo actúa con el de Kairos Remote.
 
-Descargas permite obtener el APK con sesión iniciada. Instalar en teléfono de laboratorio, abrir, verificar ID en Equipos y volver a abrir para comprobar estabilidad. Windows se prueba con los binarios propios de Release juntos (EXE y DLL), ejecutando el EXE sin --demo-local ni --panel. Los ZIP de desarrollo usan localhost y están excluidos de producción. Los borradores de Versiones no se distribuyen.
-
-## Relay de sesiones (entrada 031, sin ejecutar)
-
-Solo cuando el propietario lo pida y con el panel ya publicado. Usa el mismo código, entorno y archivo `/etc/krpilot.env`.
-
-```bash
-set -eu
-test ! -e /etc/systemd/system/krpilot-relay.service
-# Copia del certificado para el usuario del servicio, en cada renovación de certbot.
-sudo install -d -m 750 -o root -g krpilot /etc/krpilot/relay
-sudo tee /etc/letsencrypt/renewal-hooks/deploy/krpilot-relay.sh >/dev/null <<'HOOK'
+```sh
 #!/bin/sh
 set -e
-d=/etc/letsencrypt/live/kairosremote.grupokairosarg.com
-install -m 640 -o root -g krpilot "$d/fullchain.pem" /etc/krpilot/relay/fullchain.pem
-install -m 640 -o root -g krpilot "$d/privkey.pem" /etc/krpilot/relay/privkey.pem
-systemctl try-restart krpilot-relay
-HOOK
-sudo chmod 755 /etc/letsencrypt/renewal-hooks/deploy/krpilot-relay.sh
-sudo /etc/letsencrypt/renewal-hooks/deploy/krpilot-relay.sh
-sudo tee -a /etc/krpilot.env >/dev/null <<'ENV'
-KAIROS_RELAY_CERTIFICADO=/etc/krpilot/relay/fullchain.pem
-KAIROS_RELAY_CLAVE=/etc/krpilot/relay/privkey.pem
-ENV
-sudo tee /etc/systemd/system/krpilot-relay.service >/dev/null <<'UNIT'
-[Unit]
-Description=Kairos Remote relay de sesiones
-After=network.target postgresql.service
-[Service]
-User=krpilot
-WorkingDirectory=/opt/krpilot/panel
-EnvironmentFile=/etc/krpilot.env
-ExecStart=/opt/krpilot/venv/bin/python manage.py relay
-Restart=on-failure
-NoNewPrivileges=true
-PrivateTmp=true
-LimitNOFILE=16384
-[Install]
-WantedBy=multi-user.target
-UNIT
-sudo systemctl daemon-reload
-sudo systemctl enable --now krpilot-relay
-sudo ufw allow 8443/tcp
-sudo journalctl -u krpilot-relay -n 20 --no-pager
+L=/etc/letsencrypt/live/kairosremote.grupokairosarg.com
+case "${RENEWED_LINEAGE:-$L}" in "$L") ;; *) exit 0 ;; esac
+install -m 640 -o root -g kairosremote "$L/fullchain.pem" /etc/kairosremote-relay/fullchain.pem
+install -m 640 -o root -g kairosremote "$L/privkey.pem" /etc/kairosremote-relay/privkey.pem
+systemctl try-restart kairosremote-relay.service || true
 ```
 
-También hay que abrir 8443/TCP en el firewall del panel de Hostinger. Para comprobar desde la PC: `Test-NetConnection kairosremote.grupokairosarg.com -Port 8443`. Para detenerlo: `sudo systemctl stop krpilot-relay`; el panel sigue funcionando.
+## Comprobar
 
-Para detener solo el piloto usar sudo systemctl stop krpilot. Para retirar el sitio, desvincular únicamente /etc/nginx/sites-enabled/krpilot y validar con sudo nginx -t antes de recargar. Preservar la base y el archivo de entorno.
+- Desde la PC:
+  - `curl.exe -s https://kairosremote.grupokairosarg.com/salud/` → `{"estado": "ok"}`.
+  - `openssl s_client -connect kairosremote.grupokairosarg.com:8443 -tls1_3` → `Protocol: TLSv1.3` y `Verify return code: 0`.
+- En el panel, con un usuario Administrador: **Gestor de IDs** → «Relay de sesiones: En funcionamiento» (señal cada 30 s).
+- En la VPS:
+  - `systemctl is-active gunicorn-kairosremote kairosremote-relay`;
+  - `journalctl -u kairosremote-relay -n 30` (conexiones y sesiones, sin tokens).
+
+## Volver atrás
+
+1. `git -C /proyectos-ks/kairos-remote/kairos-remote checkout <commit guardado en commit-*.txt>`. Las migraciones nuevas no se revierten solas: para eso se restaura la base con `pg_restore --clean -d kairosremote <volcado>` como `postgres`.
+2. Si el relay causa problemas: `systemctl disable --now kairosremote-relay`. El panel sigue funcionando sin él.
+3. Restaurar la instantánea de Hostinger vuelve **toda** la VPS, con todos sus sitios, al momento en que se tomó: es el último recurso.
