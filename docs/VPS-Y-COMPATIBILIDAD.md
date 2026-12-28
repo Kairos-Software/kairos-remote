@@ -17,6 +17,38 @@ Servidor propio operativo según el usuario. Sin acceso ni verificación. Captur
 - Certificado de Let's Encrypt para kairosremote.grupokairosarg.com. La app confía solo en ISRG Root X1 y X2.
 - Proxy hacia Gunicorn con `X-Real-IP`, y la IP del proxy en `KAIROS_PROXIES_CONFIABLES`.
 
+## Relevamiento de la VPS (entrada 033, 2026-12-28, solo lectura)
+
+Acceso: SSH como root con la clave `kairos-remote-claude@CLAUDIOA-PC`, agregada desde hPanel → Claves SSH (vive en `C:\Users\grupokairos\.ssh\kairos_remote_vps` de la PC de desarrollo, fuera del repositorio). No se instaló, reinició ni modificó nada en el servidor.
+
+**Sistema:** Ubuntu 24.04.5, 1 CPU, 3,8 GB de RAM (1,6 GB disponibles), disco con 23 GB libres de 48 GB. Python 3.12.3, PostgreSQL 16.16 y git 2.43.
+
+**La VPS está muy usada.** No tocar nada fuera de lo de Kairos Remote:
+- Nginx propio en `/opt/nginx` (1.25.3 con RTMP; servicio `nginx-paginas`) atiende los puertos 80 y 443 de todos los sitios. El Nginx de Ubuntu está instalado, pero sin sitios.
+- Más de 20 sitios con certbot (webroot `/var/www/certbot`), una docena de servicios `gunicorn-*` y `daphne-*` en 127.0.0.1:8000 a 8021, y Apache (1080/1443), MariaDB, Redis, Docker, Webmin, correo (dovecot) y BIND.
+- **MeshCentral usa 7443**, además de 4433, 7080 y 7500. KAIROS SOPORTE (hbbs/hbbr) usa 21115 a 21119.
+- `ufw` está inactivo y la política de iptables es ACCEPT. Lo que filtra es el **firewall de Hostinger «Nginx-RTMP»** (38 reglas, activo): acepta 22, 80, 443, 1935, 2080, 2443, 5432, 7500, 8000 a 8020, 9000, 9080, 9443, 10000, 21115 a 21117 y 41275, y descarta el resto.
+
+**Kairos Remote ya instalado:**
+- Código: clon de git de `https://github.com/Kairos-Software/kairos-remote.git` en `/proyectos-ks/kairos-remote/kairos-remote`, en el commit 9f1d5f1 (entrada 029). Archivos de root, grupo `kairosremote`.
+- Entorno: `/proyectos-ks/kairos-remote/venv` con Django 5.2.20, psycopg 3.3.10 y gunicorn 26.2.0.
+- Servicio `gunicorn-kairosremote` (usuario `kairosremote`, 127.0.0.1:8021, `KAIROS_ENTORNO=produccion`), activo. Su copia está en `/opt/paginas-services/`.
+- Configuración en `.env` y `.env.produccion` dentro de la carpeta del código. Variables: SECRET_KEY, HOSTS, DB_*, PROXIES_CONFIABLES y CLAVE_ALTA. No hay ninguna `KAIROS_RELAY_*`.
+- Base `kairosremote` con su usuario `kairosremote`. Las migraciones de esa versión están todas aplicadas.
+- Sitio `/opt/nginx/conf/conf.d/kairosremote.grupokairosarg.com.conf`: HTTPS con TLS 1.2 y 1.3, límite de 10 ingresos por minuto y estáticos desde `staticfiles/`.
+- Certificado `/etc/letsencrypt/live/kairosremote.grupokairosarg.com` (vence 2027-03-27). Desde afuera la app negocia TLS 1.3 y acepta la cadena (probado con el motor y las raíces de la app).
+
+**Qué falta para las sesiones:**
+1. Actualizar el código (los commits de las entradas 030 a 032 y siguientes) y aplicar las migraciones `dispositivos 0006` y `relay 0001` a `0004`.
+2. Instalar el relay como servicio aparte, con su propio puerto libre. **El 7443 no sirve:** es de MeshCentral. Libres al relevar: 7450, 8443, 21443, 22443 y 24443.
+3. Una regla nueva en el firewall de Hostinger para ese puerto.
+4. Una copia del certificado legible para el usuario `kairosremote`, renovada por un *deploy hook* de certbot.
+
+**Observaciones ajenas a Kairos Remote (no se tocaron):**
+- Certificados vencidos de `grupokairosarg.com` (2026-12-26), `acceso.` y `serverpanel.`.
+- PostgreSQL escucha en 0.0.0.0:5432 y el firewall de Hostinger acepta 5432 desde cualquier origen.
+- Webmin (10000) también está abierto a Internet.
+
 ## Qué necesita la VPS para las sesiones (entrada 031)
 
 Además del panel publicado (sección anterior):

@@ -4,7 +4,7 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 032 · Claude · 2026-12-28
+**Actualizado:** entrada 033 · Claude · 2026-12-28
 
 **Etapa: primera sesión remota «solo ver» Windows → Windows, funcionando en esta PC (entrada 031).** El relay propio en Python (`relay/`, `manage.py relay`) hace de intermediario entre los dos equipos, como el servidor de TeamViewer o AnyDesk. Se probó con dos instancias de la app en la misma PC, con relay local sin cifrar y con TLS 1.3. Falta probar entre dos PC distintas y contra la VPS.
 
@@ -32,7 +32,12 @@
 
 **Sin probar:** sesión entre dos PC distintas, relay en la VPS (puerto 7443), Vista y 7 reales, Android en teléfono (inventario incluido), carga del relay con varias sesiones.
 
-**VPS (entrada 032):** el DNS de kairosremote.grupokairosarg.com ya apunta a 85.209.92.238. Para revisarla hace falta acceso SSH con una clave propia de esta PC, que el propietario autoriza. El primer paso es **solo lectura** (relevar servicios, puertos, sitios de Nginx, bases y espacio); después se arma un plan que no toque lo que ya funciona y que el propietario aprueba antes de cambiar nada.
+**VPS (relevada en la entrada 033, solo lectura; detalle en docs/VPS-Y-COMPATIBILIDAD.md):**
+- Acceso SSH como root con la clave `kairos-remote-claude`.
+- El panel ya está publicado: clon de git en `/proyectos-ks/kairos-remote/kairos-remote` (commit 9f1d5f1), servicio `gunicorn-kairosremote` en 127.0.0.1:8021 y Nginx propio en `/opt/nginx`.
+- Falta actualizar el código, migrar e instalar el relay.
+- **El puerto 7443 lo usa MeshCentral:** el relay necesita otro (libres: 7450, 8443, 21443, 22443 y 24443), con su regla en el firewall de Hostinger «Nginx-RTMP».
+- La VPS aloja muchos otros sitios y servicios: no se toca nada fuera de Kairos Remote.
 
 **Decisiones vigentes:**
 - Interfaz Win32 C++ (GDI+), panel Django + PostgreSQL y v141_xp para Vista.
@@ -43,7 +48,7 @@
 - En esta etapa solo se concede el permiso de ver.
 
 **Próximo paso:** elegir con el propietario:
-0. Acceso SSH a la VPS con clave (el propietario la autoriza) y relevamiento de solo lectura.
+0. Elegir el puerto del relay (propuesto: 8443) y cambiar el predeterminado en la app y el panel. Después, con pedido explícito: push a GitHub, instantánea en Hostinger, `git pull`, migraciones, servicio `kairosremote-relay`, copia del certificado y regla del firewall (plan en la entrada 033).
 1. Probar la sesión entre dos PC distintas de la misma red, con el relay corriendo en esta PC.
 2. Publicar el panel y el relay en la VPS (paso 3), solo con pedido explícito: abrir 7443/TCP y seguir despliegue/README.md.
 3. Control de teclado y mouse con permiso aparte (SendInput), con su indicador.
@@ -792,4 +797,71 @@ Límites, riesgos o pendientes:
 - Los usuarios de los equipos son datos personales: solo los ven los Administradores. Falta decidir si la app debe avisarlo en Ajustes.
 - El inventario de Android no se probó en un teléfono.
 - **VPS:** no hubo acceso. Para revisarla, propuse una clave SSH propia de esta PC que el propietario agrega en Hostinger («Clave SSH → Administrar»), nunca la contraseña de root en el chat, y una instantánea antes de cualquier cambio. El primer paso es solo lectura.
+Próximo paso: el indicado en Estado actual.
+
+## 033 · Claude · Relevamiento de la VPS (solo lectura)
+Pedido del usuario: solo mirar la VPS, porque kairosremote ya está instalado. Controlar qué falta para que las apps se conecten entre sí usando la VPS como intermediaria, con el control y el registro en el panel para el usuario administrador. Pidió que lo hiciera todo yo.
+Decisiones del propietario: autorizó generar la clave SSH y agregarla («Sí, generala», «hacelo todo vos»). La VPS no se modificó.
+Cambios y archivos:
+- **Clave SSH:** ed25519 `kairos-remote-claude@CLAUDIOA-PC`, en `C:\Users\grupokairos\.ssh\kairos_remote_vps`, fuera del repositorio y solo legible por el usuario de Windows.
+  - La agregué desde hPanel (VPS → Configuración → Claves SSH) con el navegador integrado, después de que el propietario iniciara sesión.
+  - La clave «kairos-software» que ya estaba es otra.
+  - Al guardar, la «hostinger-managed-key» dejó de verse en la lista de hPanel; en el servidor tampoco estaba en `authorized_keys`. Las demás claves quedaron.
+- **docs/VPS-Y-COMPATIBILIDAD.md:** relevamiento completo (sistema, servicios, puertos, firewall, instalación de Kairos Remote y qué falta).
+Pruebas ejecutadas y resultado real:
+- **Desde la PC, sin entrar:**
+  - DNS a 85.209.92.238. `/salud/` responde 200 `{"estado": "ok"}`, `/ingresar/` 200, `/admin/` 404 y `/sesiones/` y `/gestor-ids/` 404, porque la versión publicada es anterior.
+  - El TLS 1.3 de la app (motor y raíces incluidas) acepta el panel: lo probé con un programa aparte que hace solo el apretón TLS y un `GET /salud/`.
+  - La cadena es leaf ← YE2 ← Root YE ← ISRG Root X2.
+  - El puerto 7443 no es accesible desde afuera.
+- **Por SSH, dos scripts de solo lectura:** `ss -lntup`, `systemctl`, `nginx -T`, `ufw`, `iptables -S`, `certbot certificates`, `psql -l`, `git log`, `pip freeze`, `showmigrations`, y de los `.env` solo los nombres de las variables.
+- **En hPanel:** lectura de las 38 reglas del firewall «Nginx-RTMP».
+- **probar-todo:** el primer intento falló en «Panel: PostgreSQL de desarrollo». El PostgreSQL local no se había cerrado bien y al recuperarse Windows le negó renombrar archivos WAL («Permission denied»), probablemente por el antivirus; el script no esperó. El segundo intento:
+```
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+- Django: 100 pruebas correctas.
+Plan propuesto (no ejecutado; necesita pedido explícito del propietario):
+1. En la PC: cambiar el puerto predeterminado del relay de 7443 a uno libre en la VPS (propuesto 8443, el «HTTPS alternativo», que las redes de empresas suelen dejar salir). Se cambia en `kPuertoRelay`, en `KAIROS_RELAY_PUERTO` y en la documentación. Después, push a GitHub.
+2. En Hostinger: tomar una instantánea del VPS.
+3. Actualizar el panel en `/proyectos-ks/kairos-remote/kairos-remote`:
+   - `git pull --ff-only`;
+   - `pip install -r requirements.txt` (sin bibliotecas nuevas);
+   - `manage.py migrate` (`dispositivos 0006` y `relay 0001` a `0004`) y `collectstatic`, cargando `.env.produccion`;
+   - reiniciar solo `gunicorn-kairosremote`.
+4. Relay:
+   - copia del certificado en `/etc/kairosremote-relay/`, con grupo `kairosremote`, renovada por un *deploy hook* de certbot;
+   - `KAIROS_RELAY_ESCUCHAR`, `KAIROS_RELAY_PUERTO`, `KAIROS_RELAY_CERTIFICADO` y `KAIROS_RELAY_CLAVE` en `.env.produccion`;
+   - servicio nuevo `kairosremote-relay` (usuario `kairosremote`, `manage.py relay`).
+5. Firewall de Hostinger «Nginx-RTMP»: regla Accept TCP en el puerto elegido.
+6. Comprobar:
+   - TLS 1.3 al relay desde la PC;
+   - el Gestor de IDs muestra «Relay en funcionamiento»;
+   - una sesión entre dos PC.
+No se toca Nginx, ningún otro sitio ni servicio, ni otras bases.
+Límites, riesgos o pendientes:
+- **Fuera de Kairos Remote** (informado, no tocado): certificados vencidos de `grupokairosarg.com` (2026-12-26), `acceso.` y `serverpanel.`. PostgreSQL y Webmin están abiertos a Internet (5432 y 10000).
+- Let's Encrypt firma hoy con la jerarquía «Root YE» y la cruza con X2. Cuando deje de cruzarla, la app va a necesitar ISRG Root YE (y YR) entre sus raíces. Conviene agregarlas antes, desde letsencrypt.org y con hash verificado.
 Próximo paso: el indicado en Estado actual.
