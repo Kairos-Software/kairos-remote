@@ -4,14 +4,14 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 029 · Claude · 2026-12-27
+**Actualizado:** entrada 030 · Claude · 2026-12-27
 
-**En curso (pedido del propietario): publicar el panel.** Paso 1, preparar el proyecto: hecho (entrada 029). Paso 2, repositorio nuevo en GitHub: pendiente. Paso 3, clonar en la VPS y crear systemd y Nginx: pendiente; `despliegue/README.md` todavía copia con `tar` y hay que pasarlo a `git clone`.
+**En curso (pedido del propietario): publicar el panel.** Paso 1, preparar el proyecto: hecho (entrada 029). Paso 2, repositorio en GitHub: hecho (`https://github.com/Kairos-Software/kairos-remote.git`, rama `main`; esta PC lo usa como `origin` desde la entrada 030). Paso 3, clonar en la VPS y crear systemd y Nginx: pendiente; `despliegue/README.md` todavía copia con `tar` y hay que pasarlo a `git clone`.
 
 **Estructura (entrada 028, igual que kairos-tv):** el mapa está en [README.md](../README.md) y cada carpeta tiene su `README.md`. Django está en la raíz (`manage.py`, `proyecto/`, `dispositivos/`, `api/`, `usuarios/`, `templates/`, `static/`). El resto vive en `motor/`, `app_windows/`, `app_movil/`, `scripts/`, `despliegue/`, `docs/`, `diseno_kairos_remote/` y `archivo/`. Las variables de entorno se documentan en `.env.example`.
 
-**Funciona y está probado** (`Herramientas\probar-todo.ps1`, TODO OK en 22 verificaciones, 55 pruebas Django):
-- **Diseño «Nébula»** en la app de Windows y en el panel (Diseno/GUIA-INTERFAZ.md, sección 027): azul noche, vidrio, cian del logotipo y los cuatro colores del anillo.
+**Funciona y está probado** (`scripts\probar-todo.ps1`, TODO OK en 22 verificaciones, 57 pruebas Django):
+- **Diseño «Nébula»** en la app de Windows y en el panel (diseno_kairos_remote/GUIA-INTERFAZ.md, sección 027): azul noche, vidrio, cian del logotipo y los cuatro colores del anillo.
 - **App de Windows** (`app_windows/`):
   - Alta automática y señal cada 30 s; el ID se conserva con DPAPI.
   - Inicio rediseñado: menú lateral con íconos vectoriales, «Recibir asistencia» con el anillo del logo y «Copiar ID», «Dar asistencia» con ID en tres bloques y franja con estado del panel, cifrado y equipo. Resaltado al pasar el mouse.
@@ -33,11 +33,13 @@
 - Diseño «Nébula» común (entrada 027).
 - El panel no publica el administrador de Django (entrada 027).
 
-**Próximo paso:** paso 2 de la publicación. Después, elegir con el propietario:
+**Próximo paso:** paso 3 de la publicación, solo con pedido explícito. Después, elegir con el propietario:
 1. Llevar las tarjetas de vidrio a Ajustes de Windows y a Android.
 2. Primera sesión «solo ver» Windows → Windows (relay de pruebas y máquina de estados de sesión).
 3. Despliegue del panel en la VPS, solo con pedido explícito (ver despliegue/README.md).
 4. Probar en máquinas virtuales con Vista SP2 y 7 SP1, y el APK en un teléfono.
+
+**Entorno del panel en la PC de desarrollo (entrada 030):** `entorno\Scripts\python.exe` (Python 3.13, ignorado por git), `.env` y `.env.desarrollo` sin secretos apuntando al PostgreSQL embebido `127.0.0.1:55440`. Tras reiniciar: `scripts\pg_local.py iniciar` y después `manage.py runserver 127.0.0.1:8770`.
 
 **Para retomar:** AGENTS.md → «Cómo retomar el trabajo».
 ## Encargo
@@ -598,3 +600,45 @@ Límites, riesgos o pendientes:
 - Gunicorn, Nginx y systemd sin probar: solo se comprobó que las dependencias tienen paquetes para Linux con Python 3.12.
 - Los `.exe`, `.dll` y el APK no están en git ni en esta PC. Sin el APK, Descargas aparece vacía en producción.
 Próximo paso: crear el repositorio nuevo en GitHub y subir `main`.
+
+## 030 · Claude · Carpeta conectada a GitHub y entorno del panel
+Pedido del usuario: vaciar la carpeta para clonar `https://github.com/Kairos-Software/kairos-remote.git`, crear el entorno, instalar dependencias y conectar con la base PostgreSQL actual.
+Decisiones del propietario: el repositorio de GitHub es la referencia del proyecto. No se vació la carpeta: el historial local (17 commits) ya estaba completo en GitHub, que además tenía la entrada 029 (`9f1d5f1`). Se agregó `origin`, se avanzó `main` sin fusiones (`--ff-only`) y se comprobó que los archivos versionados son idénticos a un clon nuevo. Así se conservaron `KAIROS SOPORTE/` (regla 1) y `motor/build/`.
+Cambios y archivos:
+- Git: remoto `origin` y `main` sigue a `origin/main`. Sin push.
+- Fuera de git: `entorno/` (Python 3.13; Django 5.2.20, psycopg 3.3.10, las mismas versiones que `panel-venv`), `.env` (`KAIROS_ENTORNO=desarrollo`) y `.env.desarrollo` (nombre, usuario, host y puerto 55440; la clave se sigue leyendo de `pg.secret`).
+- README.md: cómo usar `entorno/` con el PostgreSQL embebido en lugar del servicio.
+- En esta PC no hay PostgreSQL instalado como servicio: la base actual es la de `scripts/pg_local.py`, con los datos de desarrollo (2 usuarios, 3 roles, 7 equipos y el cliente de prueba).
+Pruebas ejecutadas y resultado real:
+- Con `entorno/`: `manage.py check` sin problemas, sin migraciones pendientes y 57 pruebas correctas.
+- `git push --dry-run origin main`: «Everything up-to-date» (no confirma permiso de escritura).
+- `probar-todo.ps1` sobre `9f1d5f1` (la entrada 029 no lo había podido correr):
+```
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+Límites, riesgos o pendientes:
+- El permiso para hacer push desde esta PC se confirma recién en el primer push real (Git Credential Manager puede pedir iniciar sesión).
+- La carpeta vacía `Panel/` quedó bloqueada por otro programa; git no la ve.
+Próximo paso: el indicado en Estado actual.

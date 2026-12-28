@@ -74,6 +74,8 @@ python -m venv entorno
 .\entorno\Scripts\python.exe manage.py runserver 127.0.0.1:8770
 ```
 
+Si en la PC está el PostgreSQL embebido de desarrollo (`scripts\pg_local.py iniciar`, puerto 55440) en lugar del servicio, el mismo `entorno` se conecta a esa base: `.env.desarrollo` lleva `KAIROS_DB_PUERTO=55440` sin `KAIROS_DB_CLAVE` (se lee de `%LOCALAPPDATA%\KairosRemote\panel\pg.secret`), y `crear_base_local.py` no hace falta.
+
 ## Puesta en marcha completa (panel, motor y apps)
 
 ```powershell
