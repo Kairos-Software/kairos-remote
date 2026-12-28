@@ -20,7 +20,7 @@ Django 5.2 LTS + PostgreSQL. En producción vivirá en **https://kairosremote.gr
   - **Sesiones** (entrada 031): historial que registra el relay, con indicadores del día, búsqueda por ID y filtro por estado. Ver [relay/README.md](../relay/README.md).
   - **Clientes:** alta, edición y eliminación (solo si no tienen equipos).
   - **Versiones:** equipos por versión y carga de borradores privados (ZIP de Windows o APK). Reconstruir los ZIP locales con `python scripts/empaquetar_prueba.py` desde la raíz; apuntan a localhost y son solo de laboratorio.
-  - **Descargas:** paquetes con tamaño y SHA-256. Es pública solo si Configuración lo permite.
+  - **Descargas:** paquetes con versión, tamaño y SHA-256. Es pública solo si Configuración lo permite. En producción ofrece los ZIP de Windows de producción y el APK; los ZIP de laboratorio solo existen en desarrollo (entrada 035).
   - **Configuración:** intervalo de señal, contacto de soporte y descargas públicas.
   - **Usuarios:** alta, edición, roles, activación y cambio de contraseña. Nadie puede desactivarse ni quitarse el acceso a Usuarios, y solo un superusuario ve o edita superusuarios.
   - **Roles y permisos:** tarjetas con lo que permite cada rol y editor con permisos en español, agrupados por área. Roles iniciales: **Técnico** (ver), **Supervisor** (ver y editar equipos y clientes) y **Administrador** (todo, incluidas bajas, configuración, usuarios y roles; migración 0005).

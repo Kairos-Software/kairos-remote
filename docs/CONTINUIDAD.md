@@ -4,15 +4,15 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 034 · Claude · 2026-12-28
+**Actualizado:** entrada 035 · Claude · 2026-12-28
 
 **Etapa: sesiones remotas «solo ver» Windows → Windows funcionando a través de la VPS (entrada 034).** En la VPS corren el panel actualizado y el relay (`kairosremote-relay`, TLS 1.3, puerto **8443**). Se probó una sesión completa entre dos instancias en esta PC, pasando por la VPS, con el historial y el inventario guardados en la base de producción. Falta probar entre dos PC distintas.
 
-**Publicación (entrada 034):** el panel y el relay están publicados. La guía real, con rutas, servicios, firewall y cómo volver atrás, está en [despliegue/README.md](../despliegue/README.md). Para actualizar: push a `main` y después el paso 2 de esa guía.
+**Publicación (entradas 034 y 035):** el panel y el relay están publicados, y **Descargas ofrece la app de Windows 0.1.0** (ZIP de 32 y 64 bits para producción) y el APK de prueba. La guía real, con rutas, servicios, firewall y cómo volver atrás, está en [despliegue/README.md](../despliegue/README.md). Para actualizar: push a `main` y después el paso 2 de esa guía.
 
 **Estructura (entrada 028, igual que kairos-tv):** el mapa está en [README.md](../README.md) y cada carpeta tiene su `README.md`. Django está en la raíz (`manage.py`, `proyecto/`, `dispositivos/`, `api/`, `usuarios/`, `relay/`, `templates/`, `static/`). El resto vive en `motor/`, `app_windows/`, `app_movil/`, `scripts/`, `despliegue/`, `docs/`, `diseno_kairos_remote/` y `archivo/`. Las variables de entorno se documentan en `.env.example`.
 
-**Funciona y está probado** (`scripts\probar-todo.ps1`, TODO OK en 22 verificaciones, 101 pruebas Django):
+**Funciona y está probado** (`scripts\probar-todo.ps1`, TODO OK en 22 verificaciones, 102 pruebas Django):
 - **Sesiones remotas (entrada 031):**
   - **Relay** (`relay/`): conexión permanente con HELLO, WELCOME y PING. Pedido por ID con el nombre del técnico verificado por el relay, aceptación o rechazo, vencimiento a los 60 s, video solo tras aceptar, cierre desde cualquier lado y corte de red. Incluye límites contra abusos.
   - **App de Windows** (`app_windows/src/sesion.cpp`, `sesion_ui.inc`): «Conectar» o «Cancelar solicitud», aviso flotante Aceptar o Rechazar, barra roja «Compartiendo tu pantalla» con Finalizar y visor maximizado con «Solo ver» y Finalizar. Captura GDI y VP8 a 10 cuadros por segundo. Se reconecta sola.
@@ -46,7 +46,7 @@
 
 **Próximo paso:** elegir con el propietario:
 1. Probar entre dos PC distintas (y redes distintas) con la app vista-x86 contra producción.
-2. Publicar la app de Windows en Descargas (ZIP o instalador apuntando a producción) para instalarla en los equipos de los clientes.
+2. Decidir si Descargas es pública (Configuración → «Permitir descargas públicas»). Hoy solo descargan los usuarios que ingresaron.
 3. Control de teclado y mouse con permiso aparte (SendInput), con su indicador.
 4. Agregar ISRG Root YE y YR a las raíces de la app, antes de que Let's Encrypt deje de cruzar con X2.
 5. Probar en máquinas virtuales con Vista SP2 y 7 SP1, y el APK en un teléfono.
@@ -926,4 +926,66 @@ Límites, riesgos o pendientes:
 - La app publicada en Descargas todavía no se actualizó: los equipos de los clientes necesitan esta versión para tener sesiones.
 - Reiniciar el relay corta las sesiones en curso; las apps se reconectan solas.
 - Siguen las observaciones ajenas de la 033 (certificados vencidos de otros dominios, y PostgreSQL y Webmin abiertos a Internet).
+Próximo paso: el indicado en Estado actual.
+
+## 035 · Claude · App de Windows publicada en Descargas
+Pedido del usuario: «Publicar en Descargas».
+Decisiones del propietario: publicar. Las descargas siguen privadas (solo para quien ingresa al panel) hasta que el propietario active «Permitir descargas públicas».
+Cambios y archivos:
+- `dispositivos/management_views.py`:
+  - Antes, producción bloqueaba todos los paquetes de Windows porque los ZIP de laboratorio apuntan a la PC de desarrollo.
+  - Ahora sirve solo `KairosRemote-windows-<arq>.zip` (de producción) y nunca `-prueba-`.
+  - Muestra la versión si hay un `.version` válido.
+- `descargas_cuerpo.html`:
+  - «Portátil · Windows Vista SP2 a 11» y el chip «Versión».
+  - Instrucciones nuevas: extraer y abrir `KairosRemote.exe`, aviso de SmartScreen por la falta de firma digital, y qué hace la sesión «solo ver».
+  - Se quitó «La asistencia remota todavía no está habilitada».
+- `scripts/empaquetar_produccion.py` (nuevo): ZIP con la carpeta `KairosRemote/` (`.exe`, `.dll` y `LEEME.txt`), más `.sha256` y `.version` desde vista-x86 y vista-x64. Los deja en `%LOCALAPPDATA%\KairosRemote\publicar`.
+- `scripts/probar-todo.ps1`: `PGCTLTIMEOUT=300` (ver Pruebas).
+- Prueba `ProduccionDescargasTests`. Documentación en despliegue/README.md (sección «Publicar la app en Descargas»), scripts/README.md, docs/PANEL.md y docs/HERRAMIENTAS.md (problema conocido del PostgreSQL local).
+- **VPS:** código actualizado y reinicio solo de `gunicorn-kairosremote`. En `/proyectos-ks/kairos-remote/paquetes/` (640, grupo `kairosremote`) quedaron los dos ZIP y el APK, cada uno con su `.sha256` verificado con `sha256sum -c`.
+Paquetes publicados:
+| Paquete | Tamaño | SHA-256 |
+|---|---|---|
+| KairosRemote-windows-x86.zip (0.1.0) | 1206326 | `173f1cc115a8bb2362599a7b727449dce30195c2cd0a7fe638c6b2bcbfa194d6` |
+| KairosRemote-windows-x64.zip (0.1.0) | 1297056 | `29740d795f1b36b02b9e8db0a42a933ae830d0957659fe2d069bed8bdc1ae1e2` |
+| KairosRemote-prueba-android.apk | 1094166 | `7941f6c186fc01804a7ca5bb1983b7b250d7df8cefb5e3fffb311790b89778b2` |
+Pruebas ejecutadas y resultado real:
+- `verificar-windows.ps1 -Minimo vista` sobre los `.exe` y `.dll` de vista-x86 y vista-x64: «OK: compatibles con la carga en vista».
+- El `.exe` de 32 bits es el mismo que se usó en la prueba de punta a punta contra la VPS en la entrada 034.
+- probar-todo:
+  - Dos intentos: FALLA en «Registro central de laboratorio». `pg_ctl` no detuvo el PostgreSQL embebido a tiempo: cada renombrado de WAL tardó unos 11 s por «Permission denied», unos 88 s en total frente a los 60 s de `pg_ctl`. El síntoma aparece en `postgres.log` desde el 2026-12-26 y empeora a medida que se acumulan WAL que no se pueden reciclar.
+  - Antes, el PostgreSQL de desarrollo del panel había quedado en recuperación con el mismo síntoma; lo reinicié con `pg_local.py`.
+  - Arreglo: `probar-todo.ps1` define `PGCTLTIMEOUT=300`, que `pg_local.py` y el laboratorio heredan. Con eso:
+```
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+  - Django: 102 pruebas correctas.
+- Producción, desde afuera: `/descargas/` muestra los tres paquetes con versión y SHA-256 (con sesión iniciada), y `/salud/` está ok.
+Límites, riesgos o pendientes:
+- Sin firma Authenticode: Windows SmartScreen va a advertir al abrir el `.exe`. La firma requiere un certificado de firma de código (decisión y costo del propietario).
+- El APK tiene firma de prueba y no se probó en un teléfono.
+- Hay que actualizar los paquetes cada vez que cambie la app (`empaquetar_produccion.py` y los pasos de despliegue/README.md).
 Próximo paso: el indicado en Estado actual.

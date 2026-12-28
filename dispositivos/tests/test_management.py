@@ -53,6 +53,34 @@ class ManagementTests(TestCase):
             self.assertEqual(self.client.get('/descargas/unknown/').status_code,404)
 
 
+class ProduccionDescargasTests(TestCase):
+    """Producción sirve solo los ZIP de producción; nunca los de laboratorio, que apuntan a la PC local."""
+
+    def test_solo_paquetes_de_produccion(self):
+        ServerConfig.objects.create(pk=1, downloads_enabled=True)
+        with TemporaryDirectory() as d, override_settings(BASE_DIR=Path(d) / 'codigo', PRODUCCION=True):
+            carpeta = Path(d) / 'paquetes'
+            carpeta.mkdir()
+            laboratorio = carpeta / 'KairosRemote-prueba-x86.zip'
+            laboratorio.write_bytes(b'lab')
+            laboratorio.with_suffix('.sha256').write_text(sha256(b'lab').hexdigest())
+            self.assertEqual(self.client.get('/descargas/x86/').status_code, 404)
+            prod = carpeta / 'KairosRemote-windows-x86.zip'
+            prod.write_bytes(b'prod')
+            prod.with_suffix('.sha256').write_text(sha256(b'prod').hexdigest() + '\n')
+            prod.with_suffix('.version').write_text('0.1.0')
+            r = self.client.get('/descargas/x86/')
+            self.assertEqual(r.content, b'prod')
+            self.assertIn('KairosRemote-windows-x86.zip', r['Content-Disposition'])
+            pagina = self.client.get('/descargas/')
+            self.assertContains(pagina, 'Versión 0.1.0')
+            self.assertContains(pagina, 'Windows Vista SP2 a 11')
+            self.assertContains(pagina, 'KairosRemote.exe')
+            prod.with_suffix('.version').write_text('../../etc')  # versión rara: no se muestra
+            self.assertNotContains(self.client.get('/descargas/'), 'Versión ../')
+            self.assertEqual(self.client.get('/descargas/x64/').status_code, 404)  # sin paquete
+
+
 class DraftTests(TestCase):
     def test_drafts(self):
         from io import BytesIO

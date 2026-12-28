@@ -60,10 +60,19 @@ def server_config(request):
         host=request.build_absolute_uri('/api/v1/'), timeout=settings.KAIROS['ONLINE_SEGUNDOS']))
 
 
+def package_name(arch):
+    """Producción solo sirve los ZIP de Windows armados para producción (scripts/empaquetar_produccion.py),
+    que se conectan a kairosremote.grupokairosarg.com. Los de laboratorio (-prueba-) apuntan a la PC de
+    desarrollo y nunca se sirven en producción."""
+    if arch == 'android':
+        return 'KairosRemote-prueba-android.apk'
+    return f'KairosRemote-windows-{arch}.zip' if settings.PRODUCCION else f'KairosRemote-prueba-{arch}.zip'
+
+
 def package(arch):
-    if (settings.PRODUCCION and arch != 'android') or arch not in (*PLATFORMS, 'android'):
+    if arch not in (*PLATFORMS, 'android'):
         raise Http404
-    name = 'KairosRemote-prueba-android.apk' if arch == 'android' else f'KairosRemote-prueba-{arch}.zip'
+    name = package_name(arch)
     folder = settings.BASE_DIR.parent / 'paquetes' if settings.PRODUCCION else settings.CASA_LOCAL / 'paquetes'
     path = folder / name
     try:
@@ -76,12 +85,23 @@ def package(arch):
     return name, data, digest
 
 
+def package_version(arch):
+    """Versión escrita por el script de empaquetado junto al paquete (archivo .version), si está."""
+    folder = settings.BASE_DIR.parent / 'paquetes' if settings.PRODUCCION else settings.CASA_LOCAL / 'paquetes'
+    try:
+        texto = (folder / package_name(arch)).with_suffix('.version').read_text(encoding='ascii').strip()
+    except (OSError, UnicodeDecodeError):
+        return ''
+    return texto if len(texto) <= 32 and all(c.isdigit() or c == '.' for c in texto) else ''
+
+
 def catalog():
     rows = []
     for arch, title in {**PLATFORMS, 'android': 'Android 7 o posterior'}.items():
         try:
             _, data, digest = package(arch)
-            rows.append(dict(arch=arch, title=title, size=len(data), digest=digest))
+            rows.append(dict(arch=arch, title=title, size=len(data), digest=digest, version=package_version(arch),
+                             produccion=settings.PRODUCCION))
         except Http404:
             rows.append(dict(arch=arch, title=title))
     return rows

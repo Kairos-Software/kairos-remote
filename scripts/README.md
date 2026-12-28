@@ -15,7 +15,8 @@ Los `.ps1` se escriben en ASCII y con fin de línea CRLF, para que funcionen en 
 | `crear_base_local.py` | Crea la base de desarrollo en el PostgreSQL instalado como servicio, según `.env.desarrollo` |
 | `prueba_windows.py` | Levanta el panel de prueba en el puerto 8771 (lo usa «Abrir Panel Kairos.cmd») |
 | `simular_dispositivo.py` | Simula un equipo que se da de alta y envía señales, sin compilar la app |
-| `empaquetar_prueba.py` | Arma los ZIP de prueba de Windows para la sección Descargas |
+| `empaquetar_prueba.py` | Arma los ZIP de **laboratorio** de Windows (apuntan a esta PC). Producción nunca los sirve |
+| `empaquetar_produccion.py` | Arma los ZIP de **producción** (`KairosRemote-windows-x86/x64.zip`, con `.sha256` y `.version`) desde los binarios vista-x86 y vista-x64 (entrada 035). Ver despliegue/README.md |
 | `verificar_prueba.py` | Comprueba que el panel de prueba responda |
 | `Abrir Panel Kairos.cmd` | Atajo: abre el panel de prueba en el navegador |
 | `Probar Kairos Windows.cmd` | Atajo: abre la app de Windows (vista-x86) apuntando al panel de prueba |

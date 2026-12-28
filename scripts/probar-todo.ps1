@@ -12,6 +12,9 @@ $cmakeBin = 'D:\BuildTools\VS2022\Common7\IDE\CommonExtensions\Microsoft\CMake\C
 $bash = 'C:\Program Files\Git\bin\bash.exe'
 $resumen = @()
 $env:MSBUILDDISABLENODEREUSE = '1'   # sin nodos residuales que bloqueen al instalador de VS
+# pg_ctl espera 60 s por defecto. En esta PC Windows bloquea los WAL viejos y cada uno demora ~11 s en
+# apagarse (docs/HERRAMIENTAS.md): con mas tiempo el apagado termina bien.
+$env:PGCTLTIMEOUT = '300'
 
 function Ejecutar([string]$titulo, [scriptblock]$bloque) {
   Write-Host ''

@@ -17,10 +17,10 @@
   <section class="tarjeta item paquete">
     <div class="cab">
       <span class="icono-caja {% if pkg.arch == 'android' %}verde{% else %}azul{% endif %}"><svg class="ico"><use href="#{% if pkg.arch == 'android' %}i-movil{% else %}i-equipo{% endif %}"/></svg></span>
-      <div><b>{{ pkg.title }}</b><small class="tenue">{% if pkg.arch == "android" %}APK · Firma de prueba{% else %}Portátil · Prueba local{% endif %}</small></div>
+      <div><b>{{ pkg.title }}</b><small class="tenue">{% if pkg.arch == "android" %}APK · Firma de prueba{% elif pkg.produccion %}Portátil · Windows Vista SP2 a 11{% else %}Portátil · Prueba local{% endif %}</small></div>
     </div>
     {% if pkg.digest %}
-      <div class="chips"><span class="chip">{{ pkg.size|filesizeformat }}</span><span class="chip" style="color:var(--ambar)">Sin firma de publicación</span></div>
+      <div class="chips">{% if pkg.version %}<span class="chip acento">Versión {{ pkg.version }}</span>{% endif %}<span class="chip">{{ pkg.size|filesizeformat }}</span><span class="chip" style="color:var(--ambar)">Sin firma digital</span></div>
       <details><summary>Verificar SHA-256</summary><code>{{ pkg.digest }}</code></details>
       <div class="pie">
         {% if enabled %}<a class="boton ancho" href="{% url 'download' pkg.arch %}"><svg class="ico s"><use href="#i-descarga"/></svg>Descargar {% if pkg.arch == "android" %}APK{% else %}ZIP{% endif %}</a>
@@ -36,9 +36,10 @@
 <section class="tarjeta">
   <div class="tarjeta-titulo" style="margin-bottom:10px"><span class="icono-caja"><svg class="ico"><use href="#i-info"/></svg></span><div><h2>Antes de instalar</h2></div></div>
   <div class="permisos-lista" style="font-size:14px;gap:8px">
-    <div><svg class="ico"><use href="#i-check"/></svg>Windows: extraé el ZIP completo y abrí <b>&nbsp;Iniciar.cmd</b>. Funciona desde Windows Vista SP2, en 32 y 64 bits.</div>
-    <div><svg class="ico"><use href="#i-check"/></svg>Android 7 o posterior: el panel debe estar publicado por HTTPS en kairosremote.grupokairosarg.com.</div>
-    <div><svg class="ico"><use href="#i-check"/></svg>Esta versión registra el dispositivo y muestra su estado. La asistencia remota todavía no está habilitada.</div>
+    <div><svg class="ico"><use href="#i-check"/></svg>Windows: extraé el ZIP completo en una carpeta y abrí <b>&nbsp;KairosRemote.exe</b>. Funciona desde Windows Vista SP2 hasta Windows 11, en 32 y 64 bits. Elegí 32 bits si no sabés cuál corresponde: funciona en los dos.</div>
+    <div><svg class="ico"><use href="#i-check"/></svg>La app todavía no tiene firma digital: Windows puede mostrar «Windows protegió su PC». Tocá «Más información» y después «Ejecutar de todos modos». Verificá el SHA-256 si querés asegurarte de que el archivo es el original.</div>
+    <div><svg class="ico"><use href="#i-check"/></svg>Asistencia remota «solo ver»: el técnico escribe el ID del equipo y solo ve la pantalla después de que la persona acepta. No puede controlar el teclado ni el mouse. Cualquiera de los dos termina la sesión cuando quiere.</div>
+    <div><svg class="ico"><use href="#i-check"/></svg>Android 7 o posterior: registra el dispositivo y muestra su estado. Las sesiones en Android todavía no están disponibles.</div>
   </div>
   {% if support %}<p class="suave" style="margin-top:14px">Soporte · {{ support }}</p>{% endif %}
 </section>

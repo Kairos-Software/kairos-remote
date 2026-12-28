@@ -54,6 +54,27 @@ curl -s -H "Host: kairosremote.grupokairosarg.com" -H "X-Forwarded-Proto: https"
 
 `check --deploy` informa W005 y W021 (HSTS en subdominios y precarga): son intencionales, para no afectar a los otros sitios del dominio. Reiniciar el relay corta las sesiones en curso: las apps se reconectan solas.
 
+## Publicar la app en Descargas (entrada 035)
+
+Descargas lee `/proyectos-ks/kairos-remote/paquetes/`. En producción solo sirve `KairosRemote-windows-x86.zip`, `KairosRemote-windows-x64.zip` y `KairosRemote-prueba-android.apk`, cada uno con su `.sha256`. Si el hash no coincide, el paquete no se ofrece. El `.version` es opcional y se muestra como «Versión 0.1.0». Los ZIP de laboratorio (`-prueba-x86`, `-prueba-x64`) apuntan a la PC de desarrollo y producción nunca los sirve.
+
+En la PC, con probar-todo en TODO OK:
+
+```powershell
+& $py scripts\empaquetar_produccion.py        # deja los ZIP en %LOCALAPPDATA%\KairosRemote\publicar
+scp -i $HOME\.ssh\kairos_remote_vps "$env:LOCALAPPDATA\KairosRemote\publicar\KairosRemote-windows-*" root@85.209.92.238:/root/subida-paquetes/
+```
+
+En la VPS:
+
+```bash
+cd /root/subida-paquetes
+for z in KairosRemote-windows-*.zip; do echo "$(tr -d '\r\n' < "${z%.zip}.sha256")  $z" | sha256sum -c -; done
+install -m 640 -o root -g kairosremote KairosRemote-windows-* /proyectos-ks/kairos-remote/paquetes/
+```
+
+No hace falta reiniciar: el panel lee los archivos en cada visita. Las descargas públicas (sin ingresar) se activan en el panel, en Configuración → «Permitir descargas públicas».
+
 ## Relay de sesiones (instalado en la entrada 034)
 
 Variables agregadas al final de `.env.produccion`:
