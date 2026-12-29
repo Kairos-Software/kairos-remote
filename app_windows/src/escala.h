@@ -1,6 +1,6 @@
-// Escalado dinámico de la resolución de video (entrada 046). Si la red no da para la resolución
-// completa, el equipo asistido achica la imagen antes de codificar: un 75 % o un 50 % bien
-// comprimido se ve mejor que la imagen completa con bloques. El técnico la vuelve a agrandar.
+// Achicar la imagen antes de codificar (entrada 046). Desde la 048 ya no depende de la red (con poca tasa
+// el 50 % dejaba el texto ilegible para siempre): solo se usa con pantallas muy grandes (4K), para que cada
+// cuadro no tarde demasiado en codificarse. El técnico la vuelve a agrandar.
 #pragma once
 
 #include <algorithm>
@@ -82,42 +82,5 @@ inline bool achicar(const uint8_t* src, uint32_t w, uint32_t h, uint32_t stride,
     }
     return true;
 }
-
-// Elige el nivel con histéresis a partir de la tasa que el ajuste dinámico pudo sostener y la
-// elegida en Ajustes, para la resolución completa. Baja enseguida cuando la red no alcanza y sube
-// recién tras unos segundos estables, para no ir y venir.
-struct Selector {
-    unsigned nivel = 0;
-    uint32_t estables = 0;  // segundos seguidos en que alcanzaría para el nivel de arriba
-
-    // Llamar una vez por segundo. Devuelve true si cambió el nivel.
-    bool actualizar(uint32_t kbpsActual, uint32_t kbpsElegido, uint32_t w, uint32_t h) {
-        // Alrededor de 0,07 bits por píxel y cuadro a 30 FPS es el mínimo para texto legible en
-        // VP8 de pantalla: 1920x1080 necesita ~4,3 Mb/s; 1440x810 ~2,5; 960x540 ~1,1.
-        auto necesaria = [&](unsigned n) {
-            uint32_t ow, oh;
-            medida(w, h, n, ow, oh);
-            return static_cast<uint32_t>(static_cast<uint64_t>(ow) * oh * 30 * 7 / 100 / 1000);
-        };
-        const uint32_t disponible = std::min(kbpsActual, kbpsElegido);
-        unsigned objetivo = 0;
-        while (objetivo + 1 < kNiveles && disponible < necesaria(objetivo)) ++objetivo;
-        if (objetivo > nivel) {  // empeoró: bajar ya
-            nivel = objetivo;
-            estables = 0;
-            return true;
-        }
-        if (objetivo < nivel) {  // mejoró: subir de a un nivel tras 5 s estables
-            if (++estables >= 5) {
-                --nivel;
-                estables = 0;
-                return true;
-            }
-            return false;
-        }
-        estables = 0;
-        return false;
-    }
-};
 
 }  // namespace escala

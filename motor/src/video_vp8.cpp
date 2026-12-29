@@ -71,6 +71,8 @@ void i420_to_bgra(const vpx_image_t& src, uint8_t* dst, uint32_t stride) {
 
 }  // namespace
 
+constexpr unsigned kMaxQuantizer = 52;
+
 struct kr_encoder {
     vpx_codec_ctx_t codec{};
     vpx_image_t frame{};
@@ -116,8 +118,9 @@ extern "C" kr_status kr_encoder_open(uint32_t width, uint32_t height, uint32_t f
     cfg.rc_end_usage = VPX_CBR;
     cfg.g_lag_in_frames = 0;  // sin retardo: cada imagen produce su paquete enseguida
     cfg.g_error_resilient = VPX_ERROR_RESILIENT_DEFAULT;
-    cfg.kf_mode = VPX_KF_AUTO;
-    cfg.kf_max_dist = fps * 10;
+    // Entrada 048: fotogramas clave solo a pedido (al empezar, al cambiar el tamaño o para recuperar).
+    // Los automáticos (cada 10 s de cuadros) borraban la nitidez ganada al refinar una pantalla quieta.
+    cfg.kf_mode = VPX_KF_DISABLED;
     cfg.rc_dropframe_thresh = 0;
     // Entrada 041: búfer de tasa de tiempo real (los valores por omisión permiten segundos de
     // exceso, que se vuelven atraso). Mismo criterio que las videollamadas.
@@ -129,7 +132,7 @@ extern "C" kr_status kr_encoder_open(uint32_t width, uint32_t height, uint32_t f
     // Entrada 045: texto nítido. Cuantizador máximo acotado (sin bloques gruesos) y mínimo bajo para que
     // los cuadros de refinamiento de una pantalla quieta lleguen casi sin pérdida.
     cfg.rc_min_quantizer = 2;
-    cfg.rc_max_quantizer = 52;
+    cfg.rc_max_quantizer = kMaxQuantizer;
     const unsigned cores = std::thread::hardware_concurrency();
     cfg.g_threads = std::max(1u, std::min(cores == 0 ? 1u : cores, 4u));
 
@@ -204,6 +207,23 @@ extern "C" kr_status kr_encoder_set_bitrate(kr_encoder* e, uint32_t bitrate_kbps
     vpx_codec_enc_cfg_t cfg = e->cfg;
     cfg.rc_target_bitrate = bitrate_kbps;
     if (vpx_codec_enc_config_set(&e->codec, &cfg) != VPX_CODEC_OK) return KR_ERR_SYSTEM;
+    e->cfg = cfg;
+    return KR_OK;
+}
+
+extern "C" kr_status kr_encoder_set_quality(kr_encoder* e, uint32_t max_quantizer) {
+    if (e == nullptr || !e->codec_ready || (max_quantizer != 0 && (max_quantizer < 4 || max_quantizer > 63)))
+        return KR_ERR_ARGUMENT;
+    const unsigned q = max_quantizer ? max_quantizer : kMaxQuantizer;
+    if (e->cfg.rc_max_quantizer == q) return KR_OK;
+    vpx_codec_enc_cfg_t cfg = e->cfg;
+    cfg.rc_max_quantizer = q;
+    cfg.rc_min_quantizer = std::min(cfg.rc_min_quantizer, q);
+    if (vpx_codec_enc_config_set(&e->codec, &cfg) != VPX_CODEC_OK) return KR_ERR_SYSTEM;
+    // El modo de contenido de pantalla de VP8 vuelve a subir el cuantizador para pagar los cuadros grandes y
+    // pisaba el tope (medido en la entrada 048: pedido 10, usado 48, el texto seguía borroso). Se apaga solo
+    // durante el refinamiento; los cambios de imagen lo siguen usando.
+    vpx_codec_control(&e->codec, VP8E_SET_SCREEN_CONTENT_MODE, max_quantizer ? 0 : 1);
     e->cfg = cfg;
     return KR_OK;
 }

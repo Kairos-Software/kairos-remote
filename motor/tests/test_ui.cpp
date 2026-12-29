@@ -278,7 +278,107 @@ void testPaste() {
     CHECK(!parsePastedCode(L"123456789", 9, code) && !parsePastedCode(nullptr, 0, code));
 }
 
+void measurePage(const char* section, int w, int h, const Vista& view) {
+    render(w, h, L"medir", [&](HDC dc) {
+        LARGE_INTEGER freq, start, finish;
+        QueryPerformanceFrequency(&freq);
+        auto measure = [&](const char* operation, int count, auto draw) {
+            GdiFlush();
+            QueryPerformanceCounter(&start);
+            for (int i = 0; i < count; ++i) draw(i);
+            GdiFlush();
+            QueryPerformanceCounter(&finish);
+            std::printf("%s %dx%d %s: %.2f ms por dibujo\n", section, w, h, operation,
+                        (finish.QuadPart - start.QuadPart) * 1000. / freq.QuadPart / count);
+        };
+        measure("primer dibujo", 1, [&](int) { dibujar(dc, w, h, &view); });
+        measure("completo", 10, [&](int) { dibujar(dc, w, h, &view); });
+        if (w == 1920) {
+            const RectF button = page == 2 ? devices.rows.front().connect : requestBox;
+            measure("hover menu/boton", 12, [&](int i) {
+                const auto& box = i % 2 ? button : menu[1];
+                const int saved = SaveDC(dc);
+                HRGN region = CreateRectRgn(0, 0, 0, 0);
+                changeHover(hitTest(box.X + 2, box.Y + 2), [&](const RECT& r) {
+                    HRGN piece = CreateRectRgnIndirect(&r);
+                    CombineRgn(region, region, piece, RGN_OR);
+                    DeleteObject(piece);
+                });
+                CHECK(SelectClipRgn(dc, region) > NULLREGION);
+                DeleteObject(region);
+                dibujar(dc, w, h, &view);
+                RestoreDC(dc, saved);
+            });
+            hover = 0;
+        }
+    });
+}
+
+void testHover() {
+    hover = 0;
+    std::vector<RECT> dirty;
+    auto record = [&](const RECT& r) { dirty.push_back(r); };
+    changeHover(2, record);
+    CHECK(hover == 2 && dirty.size() == 1);
+    changeHover(2, record);
+    CHECK(dirty.size() == 1);
+    changeHover(16, record);
+    CHECK(dirty.size() == 3 && EqualRect(&dirty[0], &dirty[1]));
+    CHECK(dirty[1].right < dirty[2].left && dirty[2].left <= devices.own.X &&
+          dirty[2].right >= devices.own.GetRight());
+    changeHover(0, record);
+    CHECK(hover == 0 && dirty.size() == 4 && EqualRect(&dirty[2], &dirty[3]));
+    CHECK(hoverBox(-1).Width == 0 && hoverBox(9999).Width == 0);
+}
+
+void testMembership(Vista view) {
+    CHECK(!linkedToAccount(view.codigo));
+    CHECK(typedCode(L"123 456 789", view.codigo) == 0);
+    CHECK(typedCode(L"960833734", view.codigo) == 0);
+    CHECK(typedCode(L"960 834 755", view.codigo) == 960834755);
+    for (const auto* text : {L"", L"abc", L"012345678", L"12345678", L"9876543210", L"12345678a"})
+        CHECK(!typedCode(text, view.codigo));
+    DeviceResult refresh;
+    refresh.reply.http_status = 200;
+    refresh.devices = devices.list;
+    refresh.devices[0].online_seconds++;
+    devices.loading = true;
+    CHECK(!acceptList(refresh) && !devices.loading);
+    refresh.devices[0].online_seconds += 3600;
+    CHECK(acceptList(refresh));
+    view.codigo = devices.list[1].code;
+    CHECK(!linkedToAccount(view.codigo));
+    devices.list[1].linked = -1;
+    CHECK(!linkedToAccount(view.codigo));
+    devices.list[1].linked = 0;
+    for (const bool linked : {false, true}) {
+        devices.list[1].linked = linked ? 1 : 0;
+        CHECK(linkedToAccount(view.codigo) == linked);
+        const std::wstring suffix = linked ? L"-agregado" : L"-sin-agregar";
+        settingsOpen = false;
+        render(1366, 715, L"equipos-propio" + suffix, [&](HDC dc) { dibujar(dc, 1366, 715, &view); });
+        CHECK(devices.own.Width > 0 && devices.own.GetBottom() < devices.search.Y);
+        CHECK(hitTest(devices.own.X + 2, devices.own.Y + 2) == 16);
+        testHover();
+        settingsOpen = true;
+        selected = Account;
+        CHECK(showingDevices());
+        for (const auto size : {SIZE{360,380}, SIZE{800,600}, SIZE{1366,715}}) {
+            render(size.cx, size.cy, L"cuenta-" + std::to_wstring(size.cx) + suffix,
+                   [&](HDC dc) { dibujar(dc, size.cx, size.cy, &view); });
+            CHECK(fieldBox[1].Width > 0 && fieldBox[1].Y > fieldBox[0].GetBottom());
+            CHECK(fieldBox[1].GetRight() <= size.cx && fieldBox[1].GetBottom() <= size.cy);
+        }
+        selected = General;
+        CHECK(!showingDevices());
+    }
+    settingsOpen = false;
+    CHECK(showingDevices());
+    devices.list[1].linked = 0;
+}
+
 void testDevicePage() {
+
     CHECK(elapsedText(0) == L"menos de un minuto" && elapsedText(60) == L"1 minuto");
     CHECK(elapsedText(3599) == L"59 minutos" && elapsedText(3600) == L"1 hora");
     CHECK(elapsedText(10800) == L"3 horas" && elapsedText(86400) == L"1 día");
@@ -287,10 +387,11 @@ void testDevicePage() {
     CHECK(elapsedText(63072000) == L"2 años");
     Vista view;
     view.account = L"soporte.demo";
+    view.codigo = 123456789;
     view.estado = Estado::EnLinea;
     page = 2;
     settingsOpen = false;
-    devices.active = true;
+    devices.active = devices.loaded = true;
     devices.account = view.account;
     const char* names[] = {"CAJA-01", "Depósito central", "Tablet de recepción", "Mostrador", "Oficina norte"};
     const char* clients[] = {"Estudio Sur", "Mercado del Centro", "Farmacia Avenida", "Óptica Norte", "Librería Río"};
@@ -312,6 +413,8 @@ void testDevicePage() {
     }
     CHECK(matchesDevice(devices.list[1], L"depósito") && matchesDevice(devices.list[0], L"960 833"));
     CHECK(!matchesDevice(devices.list[0], L"lejos"));
+    if (GetEnvironmentVariableW(L"KR_MEDIR_INICIO", nullptr, 0))
+        measurePage("equipos", 1920, 1040, view);
     for (const SIZE size : {SIZE{1366,715}, SIZE{800,600}, SIZE{360,380}, SIZE{3840,2160}}) {
         const int w = size.cx, h = size.cy;
         render(w, h, L"equipos-" + std::to_wstring(w), [&](HDC dc) {
@@ -345,25 +448,41 @@ void testDevicePage() {
         CHECK(devices.first == devices.perPage);
         scrollDevices(g_principal, -1);
     }
+    testMembership(view);
     deviceDpi = 1.5f;
     render(800, 600, L"equipos-800-dpi150", [&](HDC dc) { dibujar(dc, 800, 600, &view); });
     CHECK(!devices.rows.empty() && devices.rows.back().box.GetBottom() <= devices.next.Y);
     deviceDpi = 0;
     devices.list.clear();
+    devices.loaded = false;
     devices.loading = true;
     render(800, 600, L"equipos-cargando", [&](HDC dc) { dibujar(dc, 800, 600, &view); });
     CHECK(devices.rows.empty() && devices.login.Width == 0);
+    CHECK(!devices.own.Width);
     devices.loading = false;
+    devices.loaded = true;
     render(800, 600, L"equipos-vacio", [&](HDC dc) { dibujar(dc, 800, 600, &view); });
     CHECK(devices.rows.empty() && devices.login.Width == 0);
-    devices.error = deviceError(kr_device_reply{});
+    CHECK(devices.own.Width > 0 && devices.search.Width > 0);
+    for (const wchar_t c : std::wstring(L"987654321")) SendMessageW(g_principal, WM_CHAR, c, 0);
+    for (const auto size : {SIZE{360,380}, SIZE{800,600}}) {
+        render(size.cx, size.cy, L"equipos-agregar-id-" + std::to_wstring(size.cx),
+               [&](HDC dc) { dibujar(dc, size.cx, size.cy, &view); });
+        CHECK(devices.addCode == 987654321 && devices.search.GetRight() < devices.add.X);
+        CHECK(hitTest(devices.add.X + 1, devices.add.Y + 1) == 15);
+    }
+    devices.query.clear();
+    DeviceResult failure;
+    CHECK(acceptList(failure) && !devices.loaded && !devices.error.empty());
     render(800, 600, L"equipos-error", [&](HDC dc) { dibujar(dc, 800, 600, &view); });
     CHECK(devices.rows.empty() && devices.login.Width == 0);
+    CHECK(!devices.own.Width);
     view.account.clear();
     render(800, 600, L"equipos-sin-cuenta", [&](HDC dc) { dibujar(dc, 800, 600, &view); });
     CHECK(devices.login.Width > 0 && devices.rows.empty());
     leaveDevices(g_principal);
     page = 0;
+    CHECK(!showingDevices());
 }
 }  // namespace
 
@@ -389,6 +508,7 @@ int main(int argc, char** argv) {
     g_config.url_texto = L"https://localhost";
     if (GetEnvironmentVariableW(L"KR_MEDIR_INICIO", nullptr, 0)) {  // medición manual del costo de cada tecla (entrada 043)
         for (const SIZE size : {SIZE{1920,1040}, SIZE{3840,2100}}) {
+            measurePage("inicio", size.cx, size.cy, Vista{});
             LARGE_INTEGER f, a0, a1;
             QueryPerformanceFrequency(&f);
             QueryPerformanceCounter(&a0);

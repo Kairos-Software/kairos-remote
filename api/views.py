@@ -2,9 +2,9 @@
 
     POST /api/v1/enroll     Alta automática en el primer arranque. Idempotente.
     POST /api/v1/heartbeat  Señal de presencia e inventario técnico (cada 30 s).
-    POST /api/v1/vincular   Verifica una cuenta y la vincula con la instalación.
+    POST /api/v1/vincular   Verifica una cuenta e inicia sesión con ella en la app (no agrega el equipo).
     POST /api/v1/desvincular  Quita el vínculo sin cambiar la identidad.
-    POST /api/v1/equipos    Lista los equipos activos de la cuenta vinculada.
+    POST /api/v1/equipos    Lista los equipos agregados a la cuenta con sesión iniciada.
     POST /api/v1/equipos/clave  Consulta o guarda la contraseña remota de la ficha.
     GET  /salud/            Estado del servicio y de la base (para Nginx o monitoreo).
 
@@ -190,7 +190,7 @@ def enroll(request):
     except (servicios.SinCodigoDisponible, DatabaseError):
         return _error(503, 'servicio_no_disponible')
     return _respuesta(201 if nuevo else 200, codigo=equipo.codigo, nuevo=nuevo,
-                      intervalo=ServerConfig.interval(), cuenta=equipo.cuenta.get_username() if equipo.cuenta_id else '')
+                      intervalo=ServerConfig.interval(), cuenta=equipo.sesion_cuenta.get_username() if equipo.sesion_cuenta_id else '')
 
 
 @csrf_exempt
@@ -215,7 +215,7 @@ def heartbeat(request):
     except DatabaseError:
         return _error(503, 'servicio_no_disponible')
     return _respuesta(200, codigo=equipo.codigo, intervalo=ServerConfig.interval(),
-                      cuenta=equipo.cuenta.get_username() if equipo.cuenta_id else '')
+                      cuenta=equipo.sesion_cuenta.get_username() if equipo.sesion_cuenta_id else '')
 
 
 @csrf_exempt
@@ -266,7 +266,8 @@ def _link(request, link):
             user = authenticate(username=data['usuario'], password=data['clave'])
             if not user or not user.is_active:
                 return _error(403, 'credenciales')
-        if not Equipo.objects.activos().filter(pk=equipo.pk).update(cuenta=user):
+        # Entrada 048: iniciar sesión ya no agrega el equipo a la cuenta («Agregar este equipo» en la app).
+        if not Equipo.objects.activos().filter(pk=equipo.pk).update(sesion_cuenta=user):
             return _error(403, 'equipo_dado_de_baja')
         result = dict(codigo=equipo.codigo, intervalo=ServerConfig.interval(),
                       cuenta=user.get_username() if user else '')
@@ -287,12 +288,12 @@ def equipos(request, password=False, link=False):
     # Completar la lectura acotada antes de comprobar el vínculo, que puede cambiar durante el envío.
     body = request.read(MAX_CUERPO + 1)
     try:
-        source = Equipo.objects.select_related('cuenta').only(
-            'cuenta__username', 'cuenta__is_active', 'cuenta__is_superuser', 'baja'
+        source = Equipo.objects.select_related('sesion_cuenta').only(
+            'codigo', 'sesion_cuenta__username', 'sesion_cuenta__is_active', 'sesion_cuenta__is_superuser', 'baja'
         ).filter(token_hash=servicios.hash_token(token)).first()
         if not source:
             return _error(401, 'token_invalido')
-        if source.baja or not source.cuenta_id or not source.cuenta.is_active:
+        if source.baja or not source.sesion_cuenta_id or not source.sesion_cuenta.is_active:
             return _error(403, 'sin_cuenta')
         if not servicios.permitir(f'equipos:{source.pk}', 30, 60):
             return _error(429, 'demasiadas_solicitudes')
@@ -327,7 +328,7 @@ def equipos(request, password=False, link=False):
 
 def _admin(source):
     """Entrada 045: solo un administrador (superusuario o del rol Administrador) llega a equipos ajenos."""
-    user = source.cuenta
+    user = source.sesion_cuenta
     return user.is_superuser or user.groups.filter(name='Administrador').exists()
 
 
@@ -335,9 +336,9 @@ def _account_devices(source, version=1, everything=False):
     now = timezone.now()
     devices = Equipo.objects.activos()
     if not everything:
-        devices = devices.filter(cuenta_id=source.cuenta_id)
+        devices = devices.filter(cuenta_id=source.sesion_cuenta_id)
     devices = devices.annotate(online=Q(ultima_senal__isnull=False, ultima_senal__gte=online_cutoff(now)),
-                               mine=Q(cuenta_id__isnull=False, cuenta_id=source.cuenta_id))  # sin NULL al ordenar
+                               mine=Q(cuenta_id__isnull=False, cuenta_id=source.sesion_cuenta_id))  # sin NULL
     order = ('-online', 'nombre_equipo', 'codigo') if version == 1 else ('-mine', '-online', 'nombre_equipo', 'codigo')
     # Reservar una plaza al solicitante incluso si hay más de 500 equipos.
     selected = devices.annotate(requester=Q(pk=source.pk)).order_by('-requester', *order).values('pk')[:500]
@@ -358,7 +359,7 @@ def _account_devices(source, version=1, everything=False):
                     ultima_senal_segundos=seconds(row.ultima_senal), bateria=row.bateria, cargando=row.cargando,
                     tiene_clave=row.has_password, version_kairos=row.version_kairos)
         if version == 2:
-            item['vinculado'] = row.cuenta_id == source.cuenta_id
+            item['vinculado'] = row.cuenta_id == source.sesion_cuenta_id
             item['cuenta'] = row.cuenta.get_username() if row.cuenta_id else ''
         result.append(item)
     return result
@@ -379,30 +380,28 @@ def _device_password(source, data):
     if set(data) != fields:
         return _error(400, 'json_invalido')
 
-    # Bloquear ambos vínculos en orden estable también ante consultas cruzadas. El personal del panel
-    # (view_equipo) llega a cualquier equipo activo, como en la ficha (entrada 044).
-    rows = Equipo.objects.activos()
-    if not _admin(source):
-        rows = rows.filter(cuenta_id=source.cuenta_id)
-    rows = rows.filter(Q(pk=source.pk) | Q(codigo=code)).order_by('pk').select_for_update().only(
+    # Bloquear ambos equipos en orden estable también ante consultas cruzadas. Un administrador llega a cualquier
+    # equipo activo (entrada 045); los demás, a los agregados a su cuenta y al propio (entrada 048).
+    user = source.sesion_cuenta
+    rows = Equipo.objects.activos().filter(Q(pk=source.pk) | Q(codigo=code)).order_by('pk').select_for_update().only(
         'codigo', 'remoto_cifrado', 'cuenta_id')
     devices = {row.codigo: row for row in rows}
     if not any(row.pk == source.pk for row in devices.values()):
         return _error(403, 'sin_cuenta')
     target = devices.get(code)
-    if target is None:
+    if target is None or not (target.pk == source.pk or target.cuenta_id == user.pk or _admin(source)):
         return _error(404, 'equipo_desconocido')
     permission = 'dispositivos.ver_contrasenas' if action == 'ver' else 'dispositivos.change_equipo'
-    if not source.cuenta.has_perm(permission):
+    if not user.has_perm(permission):
         return _error(403, 'sin_permiso')
     try:
         if action == 'ver':
             value = cipher().decrypt(bytes(target.remoto_cifrado)).decode() if target.remoto_cifrado else ''
-            audit_password(source.cuenta, target, 'remoto')
+            audit_password(user, target, 'remoto')
             return _respuesta(200, clave=value)
         target.remoto_cifrado = cipher().encrypt(value.encode()) if value else b''
         target.save(update_fields=['remoto_cifrado'])
-        audit_password(source.cuenta, target, 'remoto', 'Guardado' if value else 'Eliminación')
+        audit_password(user, target, 'remoto', 'Guardado' if value else 'Eliminación')
         return _respuesta(200)
     except (InvalidToken, ValueError):
         return _error(503, 'no_disponible')
@@ -411,7 +410,7 @@ def _device_password(source, data):
 @sensitive_variables()
 @transaction.atomic
 def _device_link(source, data):
-    """Vincular un equipo a la cuenta de quien pregunta, o desvincularlo (entrada 044)."""
+    """Agregar un equipo (también el propio) a la cuenta con sesión iniciada, o quitarlo (entradas 044 y 048)."""
     code, link = data.get('codigo'), data.get('vincular')
     if (set(data) != {'codigo', 'vincular'} or type(code) is not int or not 100000000 <= code <= 999999999
             or type(link) is not bool):
@@ -419,20 +418,21 @@ def _device_link(source, data):
     target = Equipo.objects.activos().filter(codigo=code).select_for_update().only('codigo', 'cuenta_id').first()
     if target is None:
         return _error(404, 'equipo_desconocido')
-    mine = target.cuenta_id == source.cuenta_id
+    user = source.sesion_cuenta
+    mine = target.cuenta_id == user.pk
     # Entrada 045: agregar por ID un equipo que todavía no es de ninguna cuenta; el de otra cuenta, solo un
     # administrador. Siempre con el permiso de modificar equipos.
-    if not source.cuenta.has_perm('dispositivos.change_equipo'):
+    if not user.has_perm('dispositivos.change_equipo'):
         return _error(403, 'sin_permiso')
     if link and target.cuenta_id and not mine and not _admin(source):
         return _error(409, 'vinculado_a_otra_cuenta')
     if link and not mine:
-        target.cuenta_id = source.cuenta_id
+        target.cuenta_id = user.pk
         target.save(update_fields=['cuenta'])
     elif not link and mine:
         target.cuenta_id = None
         target.save(update_fields=['cuenta'])
-    audit_link(source.cuenta, target, link)
+    audit_link(user, target, link)
     return _respuesta(200, codigo=code, vinculado=link)
 
 

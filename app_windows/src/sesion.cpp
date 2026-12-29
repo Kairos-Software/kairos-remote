@@ -12,6 +12,7 @@
 #include "tramas.h"
 #include "trabajador.h"
 #include "escala.h"
+#include "flujo.h"
 
 #include <process.h>
 
@@ -37,17 +38,22 @@ namespace {
 constexpr DWORD kEsperaWelcomeMs = 15000;
 constexpr int kMaxVideosEnCola = 1;
 constexpr DWORD kClaveCadaMs = 3000;  // fotograma clave periódico: el relay puede descartar video
-// Con flujo (entradas 041 y 044): se envía mientras el cuadro más viejo sin acuse tenga menos de
-// kLatenciaMaxMs y haya menos de kVentanaMax en vuelo. La ventana fija de 2 cuadros (041) frenaba
-// a 20 FPS con 100 ms de ida y vuelta por la VPS y la calidad bajaba sola: ahora la cantidad de
-// cuadros en vuelo se adapta a la red, pero el atraso sigue acotado.
+// Con flujo (entradas 041, 044 y 048): se envía mientras haya menos de kVentanaMax cuadros en vuelo y el
+// más viejo sin acuse no supere el plazo de la ruta (su retardo mínimo más un margen, flujo.h). La tasa la
+// ajusta flujo::ControlTasa con lo que la red entrega de verdad.
 constexpr uint64_t kVentanaMin = 2, kVentanaMax = 8;
-constexpr DWORD kLatenciaMaxMs = 220;
-constexpr DWORD kSinAcuseMs = 1500;     // sin acuse durante este tiempo se envía igual uno más
-constexpr DWORD kClaveFlujoMs = 20000;  // con flujo el relay casi nunca descarta
-constexpr uint32_t kKbpsMinimo = 1000;  // entrada 045: con menos el texto se vuelve ilegible
-constexpr unsigned kRefinamientos = 6;      // cuadros extra de una pantalla quieta (entrada 045)
-constexpr DWORD kQuietoMs = 120, kEntreRefinamientosMs = 90;
+constexpr DWORD kSinAcuseMs = 1500;       // sin acuse durante este tiempo se envía igual uno más
+constexpr DWORD kRecuperarMs = 4000;      // sin ningún acuse tanto tiempo: el relay pudo descartar, va un clave
+constexpr uint32_t kKbpsMinimo = 1000;    // entrada 045: con menos el texto se vuelve ilegible
+// Entrada 048: refinamiento de una pantalla quieta en tres pasos. El primero con la tasa normal; los otros
+// con el cuantizador acotado, así el texto queda nítido aunque la red sea lenta. Un cambio chico (el cursor
+// de texto que titila, un reloj) no reinicia el refinamiento: antes la imagen nunca llegaba a refinarse.
+constexpr unsigned kRefinamientos = 3;
+constexpr DWORD kRefinarMs[kRefinamientos] = {120, 350, 800};  // quieto desde hace
+constexpr uint32_t kRefinarCalidad[kRefinamientos] = {0, 24, 12};  // cuantizador máximo (0 = normal)
+constexpr uint32_t kCambioChicoFilas = 40;  // filas cambiadas que todavía cuentan como cambio chico
+// Pantallas muy grandes (4K): se codifica a lo sumo ~4,2 Mpx para que cada cuadro no tarde demasiado.
+constexpr uint64_t kAreaMaxima = 4200000;
 
 struct Salida {
     std::vector<uint8_t> datos;
@@ -73,6 +79,7 @@ struct Compartido {
     uint64_t acuse = 0;          // equipo asistido: último VIDEO confirmado (válido con hayAcuse)
     bool hayAcuse = false;
     DWORD acuseTick = 0;
+    DWORD acuseLlegada = 0;      // entrada 048: cuándo llegó el último acuse (para medir el retardo)
     kr_msg_cursor cursor{};      // técnico: último puntero del otro equipo
     bool hayCursor = false;
     bool cursorPending = false;
@@ -273,18 +280,22 @@ unsigned __stdcall hilo_captura(void*) {
     uint32_t w = 0, h = 0;
     uint64_t secuencia = 0;
     DWORD ultima_clave = 0, ultimo_envio = GetTickCount();
-    DWORD ultimo_cambio = 0, ultimo_refinamiento = 0;
-    // Entrada 046: resolución según lo que sostiene la red (100, 75 o 50 %); w y h son los de la captura.
-    escala::Selector selector;
+    DWORD ultimo_cambio = 0, ultimo_cualquiera = 0;
+    // Entrada 048: siempre la resolución completa (bajarla al 50 % con poca red dejaba el texto ilegible
+    // para siempre); solo las pantallas muy grandes se achican. w y h son los de la captura.
     unsigned nivel = 0;
     uint32_t ew = 0, eh = 0;  // tamaño que se codifica
     std::vector<uint8_t> reducida;
     unsigned refinamientos = 0;
+    uint32_t calidad = 0;     // cuantizador máximo vigente en el codificador (0 = normal)
     constexpr size_t kEnvios = 64;  // momento de envío de los últimos VIDEO, por secuencia
     DWORD envios[kEnvios] = {};
     bool forzar = true;
     uint32_t fps = 0, kbps = 0, kbpsActual = 0;
-    unsigned frenados = 0, libres = 0;
+    flujo::ControlTasa control;
+    uint64_t acuseVisto = 0;
+    bool hayAcuseVisto = false;
+    DWORD bloqueadoMs = 0;
     DWORD evaluacion = GetTickCount();
     std::vector<uint8_t> previous;
     LARGE_INTEGER frequency, tick;
@@ -302,25 +313,33 @@ unsigned __stdcall hilo_captura(void*) {
     if (!timer) timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
     while (InterlockedCompareExchange(&g->capturando, 1, 1) == 1 && WaitForSingleObject(g->parar, 0) == WAIT_TIMEOUT) {
         const DWORD t0 = GetTickCount();
-        bool room, frenado = false;
+        bool room, frenado = false, recuperar = false;
         SessionOptions options;
         {
             Bloqueo lock(&g->cs);
             room = g->videos < kMaxVideosEnCola;
+            if (flujo && g->hayAcuse && (!hayAcuseVisto || g->acuse > acuseVisto)) {
+                control.acuse(g->acuse, g->acuseLlegada);
+                acuseVisto = g->acuse;
+                hayAcuseVisto = true;
+            }
             if (flujo && room && secuencia > 0) {
                 // secuencia es la del próximo VIDEO; los enviados sin acuse son los posteriores al confirmado.
                 const uint64_t sinAcuse = g->hayAcuse ? secuencia - 1 - g->acuse : secuencia;
                 const uint64_t masViejo = g->hayAcuse ? g->acuse + 1 : 0;
                 const DWORD edad = sinAcuse ? t0 - envios[masViejo % kEnvios] : 0;
-                if (sinAcuse >= kVentanaMax || (sinAcuse >= kVentanaMin && edad >= kLatenciaMaxMs)) {
+                if (sinAcuse >= kVentanaMax || (sinAcuse >= kVentanaMin && edad >= control.plazoMs())) {
                     const DWORD desde = g->hayAcuse ? g->acuseTick : ultimo_envio;
                     room = t0 - desde >= kSinAcuseMs;
                     frenado = !room;
                     if (room) g->acuseTick = t0;  // un solo cuadro extra por plazo
+                    // Nada confirmado en mucho tiempo: el relay pudo descartar cuadros; el próximo va completo.
+                    recuperar = room && t0 - (g->hayAcuse ? g->acuseLlegada : ultimo_envio) >= kRecuperarMs;
                 }
             }
             options = g->config.options;
         }
+        if (recuperar) forzar = true;
         if (flujo && (cursorTick == 0 || t0 - cursorTick >= 15)) {
             kr_cursor_state cs{};
             if (kr_capturer_cursor(cap, &cs) == KR_OK && w > 1 && h > 1) {
@@ -358,26 +377,25 @@ unsigned __stdcall hilo_captura(void*) {
             fps = options.fps;
             kbps = options.kbps;
             kbpsActual = kbps;
+            control.iniciar(kbps, kKbpsMinimo, t0);
+            bloqueadoMs = 0;
+            evaluacion = t0;
         }
-        // Ajuste dinámico de calidad (entrada 041): si la red frena los cuadros, baja la tasa sin
-        // reiniciar el codificador; cuando vuelve a fluir, la sube de a poco hasta la elegida.
-        if (frenado) ++frenados;
+        // Entrada 048: la tasa sigue a lo que la red entrega (flujo.h), sin reiniciar el codificador.
+        if (frenado) bloqueadoMs += 1000 / (ritmo ? ritmo : fps);
         if (flujo && t0 - evaluacion >= 1000) {
-            uint32_t nueva = kbpsActual;
-            if (frenados > fps / 3) {
-                nueva = std::max<uint32_t>(kKbpsMinimo, kbpsActual * 7 / 10);
-                libres = 0;
-            } else if (++libres >= 3 && kbpsActual < kbps) {
-                nueva = std::min<uint32_t>(kbps, kbpsActual + std::max<uint32_t>(kbpsActual * 15 / 100, 100));
-                libres = 0;
-            }
+            const uint32_t nueva = control.evaluar(t0, bloqueadoMs);
             if (nueva != kbpsActual && (enc == nullptr || kr_encoder_set_bitrate(enc, nueva) == KR_OK)) kbpsActual = nueva;
-            if (w > 1 && h > 1 && selector.actualizar(kbpsActual, kbps, w, h)) nivel = selector.nivel;
-            frenados = 0;
+            bloqueadoMs = 0;
             evaluacion = t0;
         }
         kr_image img;
         if (room && kr_capturer_frame(cap, &img) == KR_OK) {
+            nivel = 0;
+            while (nivel + 1 < escala::kNiveles &&
+                   static_cast<uint64_t>(img.width) * img.height * escala::kNumerador[nivel] * escala::kNumerador[nivel] / 16 >
+                       kAreaMaxima)
+                ++nivel;
             uint32_t ow = img.width, oh = img.height;
             if (nivel) escala::medida(img.width, img.height, nivel, ow, oh);
             if (enc == nullptr || img.width != w || img.height != h || ow != ew || oh != eh) {
@@ -392,23 +410,37 @@ unsigned __stdcall hilo_captura(void*) {
                     break;
                 }
                 forzar = true;
+                calidad = 0;
             }
             // Ambas capturas entregan BGRA contiguo, incluido el cursor.
             const size_t bytes = static_cast<size_t>(img.stride) * h;
             // Entrada 045: cuando la imagen se queda quieta se envían unos cuadros más de la misma imagen: el
             // codificador aprovecha cada uno para mejorarla y el texto termina nítido. Antes quedaba para
             // siempre con la calidad del primer cuadro, que con movimiento es baja.
-            const bool cambio = forzar || previous.size() != bytes || std::memcmp(previous.data(), img.pixels, bytes);
-            if (cambio) {
+            bool cambio = forzar || previous.size() != bytes;
+            uint32_t filas = cambio ? h : 0;
+            if (!cambio) {
+                // Contar filas distintas (hasta pasar el umbral de cambio chico): el resto ya es igual.
+                const size_t fila = static_cast<size_t>(img.stride);
+                for (uint32_t y = 0; y < h && filas <= kCambioChicoFilas; ++y)
+                    if (std::memcmp(previous.data() + y * fila, img.pixels + y * fila, fila)) ++filas;
+                if (filas > kCambioChicoFilas) filas = h;
+                cambio = filas != 0;
+            }
+            if (cambio) ultimo_cualquiera = t0;
+            if (cambio && filas > kCambioChicoFilas) {
                 refinamientos = 0;
                 ultimo_cambio = t0;
+            } else if (cambio && refinamientos > 1) {
+                refinamientos = 1;  // lo recién escrito también se refina con el cuantizador acotado
             }
-            const bool refinar = !cambio && refinamientos < kRefinamientos && t0 - ultimo_cambio >= kQuietoMs &&
-                                 t0 - ultimo_refinamiento >= kEntreRefinamientosMs;
-            if (refinar) {
-                ++refinamientos;
-                ultimo_refinamiento = t0;
-            }
+            const bool refinar = !cambio && refinamientos < kRefinamientos &&
+                                 t0 - ultimo_cambio >= kRefinarMs[refinamientos] && t0 - ultimo_cualquiera >= 100;
+            // El cuantizador acotado vale solo para el cuadro de refinamiento; los cambios van con el normal.
+            const uint32_t quiere = refinar ? kRefinarCalidad[refinamientos] : 0;
+            if (refinar) ++refinamientos;
+            if ((cambio || refinar) && enc != nullptr && quiere != calidad && kr_encoder_set_quality(enc, quiere) == KR_OK)
+                calidad = quiere;
             kr_image fuente = img;
             if ((cambio || refinar) && (ew != w || eh != h)) {
                 if (!escala::achicar(img.pixels, w, h, img.stride, ew, eh, reducida)) continue;
@@ -416,15 +448,16 @@ unsigned __stdcall hilo_captura(void*) {
             }
             if (cambio || refinar) {
                 kr_packet pk;
-                const DWORD cadaClave = flujo ? kClaveFlujoMs : kClaveCadaMs;
-                if (kr_encoder_encode(enc, &fuente, forzar || t0 - ultima_clave >= cadaClave ? 1 : 0, &pk) == KR_OK &&
-                    pk.size > 0) {
+                // Con flujo el relay no descarta: sin fotogramas clave periódicos (borraban la nitidez).
+                const bool clave = forzar || (!flujo && t0 - ultima_clave >= kClaveCadaMs);
+                if (kr_encoder_encode(enc, &fuente, clave ? 1 : 0, &pk) == KR_OK && pk.size > 0) {
                     forzar = true;  // si falla el empaquetado, resincronizar
 
                     if (pk.keyframe) ultima_clave = t0;
                     kr_msg_video m{};
                     std::memcpy(m.session_id, sesion, sizeof sesion);
                     envios[secuencia % kEnvios] = t0;
+                    control.enviado(secuencia, t0, static_cast<uint32_t>(pk.size));
                     m.sequence = secuencia++;
                     m.width = ew;
                     m.height = eh;
@@ -561,6 +594,7 @@ struct Procesador {
         decoded.width = img.width;
         decoded.height = img.height;
         decoded.sequence = m.sequence;
+        decoded.bytes = static_cast<uint32_t>(m.size);
         decoded.pixels.assign(img.pixels, img.pixels + static_cast<size_t>(img.stride) * img.height);
         Bloqueo b(&g->cs_foto);
         std::swap(decoded, g->latest);
@@ -680,7 +714,7 @@ struct Procesador {
                     (!g->hayAcuse || m.sequence > g->acuse)) {
                     g->acuse = m.sequence;
                     g->hayAcuse = true;
-                    g->acuseTick = GetTickCount();
+                    g->acuseTick = g->acuseLlegada = GetTickCount();
                 }
                 return true;
             }

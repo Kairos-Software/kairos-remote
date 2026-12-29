@@ -4,7 +4,19 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 047 · Claude (con ChatGPT/Codex) · 2026-12-29
+**Actualizado:** entrada 048 · Claude (con ChatGPT/Codex) · 2026-12-29
+
+**Novedad 048 (Windows 0.5.6):**
+- **Imagen nítida y fluida.** Se encontraron y corrigieron las causas del pixelado, también en la misma red:
+  - el visor tardaba ~29 ms en achicar cada cuadro (HALFTONE) y ahora ~4,6 ms con un escalador propio;
+  - la tasa ya no se derrumba: sigue el retardo y lo que la red entrega (`flujo.h`);
+  - la resolución ya no baja al 50 % (solo se achican las pantallas 4K);
+  - sin fotogramas clave periódicos;
+  - el refinamiento de la pantalla quieta deja el texto nítido aunque la tasa sea baja: error medio de 7,98 a 2,02;
+  - el cursor de texto que titila ya no impide refinar.
+- **El visor muestra lo que llega:** resolución, Mbps y FPS en la barra.
+- **Cuenta:** iniciar sesión en la app ya no agrega el equipo a la cuenta. «Mis equipos» muestra solo los agregados. Hay un botón «Agregar este equipo a mi cuenta» en Mis equipos y en Ajustes → Cuenta, y «Agregar» junto al buscador. La migración `dispositivos.0011` dejó los equipos de producción sin agregar.
+- **Ventana principal más liviana (Codex):** Inicio se dibuja en 13 ms (antes 86) y pasar el mouse por un botón cuesta 1,6 ms (antes 82).
 
 **Novedad 047 (Windows 0.5.5):**
 - **Actualización automática:** la app instalada busca versión nueva a los 90 s y cada 6 h, la descarga con su token, verifica el SHA-256 y se reinicia cuando no hay sesión. En Ajustes → Acerca de están «Comprobar ahora» y «Solo actualizar a mano».
@@ -116,7 +128,7 @@
 - Instalación por usuario sin elevación (039).
 
 **Próximo paso:**
-1. Que el propietario pruebe la fluidez con dos PC en 0.5.0 (las dos deben actualizarse).
+1. Que el propietario pruebe la 0.5.6 con dos PC y pase una captura de la barra del visor (resolución, Mbps y FPS). Si con eso todavía no alcanza, el paso siguiente es la conexión directa en la misma red (LAN) y después UDP.
 2. Llevar el flujo a Android (VIDEO_ACK, CURSOR, codificador por hardware) y seguir la lista del propietario (entrada 041):
    - portapapeles de texto y archivos;
    - aviso al copiar el ID en el panel;
@@ -2019,3 +2031,85 @@ Despliegue (pedido del propietario):
 - Descargas sirve los `.exe` 0.5.5 (`a71bede2…` y `6308bd66…`), con los hashes descargados iguales a los locales.
 
 Próximo paso: el propietario instala la 0.5.5 a mano en cada PC (por última vez). Desde ahí se actualizan solas.
+
+## 048 · Claude (con ChatGPT/Codex) · Imagen nítida y fluida, «Agregar este equipo» y ventana liviana
+
+Pedido del usuario: con los dos equipos en la misma red wifi la imagen sigue pixelada y lenta; los equipos aparecen en la cuenta de cualquiera que inició sesión, sin botón para agregar el equipo; la app es pesada y lenta al navegar. Tener en cuenta lo averiguado (WebRTC, UDP, Coturn, FPS adaptativos). Actualizar main y la VPS.
+
+Decisiones del propietario: ninguna nueva. Se interpretó «registrar el equipo en la cuenta» como un paso explícito, separado de iniciar sesión.
+
+Diagnóstico (medido, no supuesto):
+- **Visor:** StretchDIBits con HALFTONE costaba 28,6 ms por cuadro al achicar 1920x1080 a 1728x972 en esta PC. El acuse sale después de dibujar, así que el equipo asistido creía que la red estaba saturada.
+- **Ajuste de tasa:** bajaba un 30 % cada vez que la ventana frenaba más de un tercio de las vueltas, hasta 1000 kb/s. Con esa tasa, la resolución dinámica (046) pasaba al 50 % y el texto quedaba borroso para siempre.
+- **Fotogramas clave automáticos:** VP8 metía uno cada 10 s de cuadros, más el periódico de 20 s, y cada uno borraba lo refinado.
+- **Refinamiento inútil:** el cursor de texto que titila contaba como cambio y reiniciaba el refinamiento.
+- **Límite de calidad ignorado:** el modo de contenido de pantalla de VP8 pisaba el cuantizador máximo (pedido 10, usado 48; se midió con libvpx directo).
+- **Red del usuario:** en la VPS, la conexión de subida del equipo asistido llegó a ~540 ms de retardo de recepción.
+- **Cuenta:** iniciar sesión en la app escribía `Equipo.cuenta`. Los 4 equipos de gustavo eran PC donde gustavo inició sesión; no hubo ninguna vinculación explícita en producción.
+- **Ventana principal:** Inicio se redibujaba entero (~80 ms) con cada cambio de hover.
+
+Cambios y archivos:
+- `app_windows/src/flujo.h` (nuevo): control de tasa con el retardo de cada cuadro, su mínimo y los bytes confirmados (ver PROTOCOLO.md). La ventana usa el plazo de la ruta. Sin acuses durante 4 s, el cuadro siguiente va como fotograma clave.
+- `app_windows/src/sesion.cpp`:
+  - resolución completa siempre, salvo más de 4,2 Mpx;
+  - refinamiento en 3 pasos (normal, cuantizador 24, cuantizador 12);
+  - un cambio de hasta 40 filas no reinicia el refinamiento;
+  - con flujo, sin fotogramas clave periódicos.
+- `app_windows/src/reescalar.h` (nuevo): escalador bilineal SSE2 con versión en C y promedio 2x2 para reducir a menos de 0,6.
+- `sesion_ui.inc`:
+  - el visor usa una sección DIB y un búfer persistente;
+  - un cuadro nuevo invalida solo la imagen;
+  - la barra muestra «ancho×alto · Mbps · FPS».
+- Otros archivos de la app y del motor:
+  - `sesion.h`: `ViewerFrame.bytes`;
+  - `escala.h`: sin el Selector;
+  - `trabajador.*`: `DeviceAction::Unlink`.
+- Motor:
+  - `kr_encoder_set_quality`, que apaga el modo de contenido de pantalla mientras dura el tope;
+  - `kf_mode = VPX_KF_DISABLED`;
+  - versión 0.5.6.
+- Panel y API:
+  - `Equipo.sesion_cuenta` y migración `dispositivos.0011`, que pasa los vínculos de inicio de sesión a sesión iniciada;
+  - `api/views.py`: autenticación con `sesion_cuenta`; el propio equipo se puede agregar y ver su contraseña;
+  - la ficha muestra «Sesión en la app»;
+  - `api/README.md`.
+- Codex (`principal.cpp`, `home.inc`, `equipos.inc`, `settings_ui.inc`, `preferences.inc`, `test_ui.cpp`):
+  - cachés de fondo, piezas, fuentes y mediciones de texto;
+  - hover con repintado parcial;
+  - «Agregar este equipo a mi cuenta» / «Quitar» en Mis equipos y Ajustes → Cuenta, botón «Agregar» junto al buscador y lista vacía.
+  - Claude reemplazó su baja por HTTPS propia por `DeviceAction::Unlink` del trabajador.
+
+Pruebas ejecutadas y resultado real:
+- **Django:** 201 pruebas OK, entre ellas `api/tests/test_cuenta_048.py` y la migración 0011 en `test_migracion_clientes`.
+- **Mediciones** (impresas por las pruebas, win7-x64):
+  - visor: achicar 1920x1080 a 1728x972 cuesta 4,6 ms (3,9 ms en vista-x86), antes 28,6 con HALFTONE;
+  - refinamiento a 1 Mb/s de texto 1280x720: error medio de 7,98 a 2,02;
+  - con 1 Mb/s la resolución queda en 1280 px (antes bajaba a 640);
+  - control de tasa: con 400 ms de cola baja de 8000 a 6800 kb/s y no se derrumba;
+  - Codex: Inicio 86 → 13 ms, Mis equipos 79 → 19 ms, hover 82 → 1,6 ms.
+- **VP8 1080p con una ventana que se mueve:** codificar 16 ms y decodificar 12 ms por cuadro.
+- **scripts\probar-todo.ps1:**
+```
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Android: compilar APK (app_movil\compilar.ps1)
+OK     Android: protocolo y cliente del relay (app_movil\pruebas\probar.ps1)
+OK     Motor vista-x64 configurar / compilar / pruebas / compatible con vista
+OK     Motor vista-x86 configurar / compilar / pruebas / compatible con vista
+OK     Motor win7-x64 configurar / compilar / pruebas / compatible con win7
+OK     Motor win7-x86 configurar / compilar / pruebas / compatible con win7
+TODO OK
+```
+
+Límites, riesgos o pendientes:
+- **Sin probar con dos PC reales ni en una red lenta real.** La barra del visor ahora muestra lo que llega para diagnosticar.
+- **Refinamiento pesado en redes lentas:** el último paso puede pesar 100-250 KB con mucho texto, hasta ~1 s en una red de 2 Mb/s, una sola vez con la pantalla quieta.
+- **Conexión directa en la misma red (LAN) y UDP/WebRTC no implementados:** siguen pasando por la VPS (TCP + TLS).
+- **Primer dibujo en frío** de la ventana: ~0,5 s (Codex; sin cambios).
+- **Android sin cambios.**
+
+Próximo paso: el propietario prueba la 0.5.6 con dos PC y manda una captura de la barra del visor.

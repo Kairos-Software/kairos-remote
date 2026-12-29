@@ -6,9 +6,9 @@ App de Django sin modelos propios (usa los de `dispositivos`). La consumen las a
 |---|---|
 | `POST /api/v1/enroll` | Alta automática: la app se registra y recibe su ID de 9 cifras. Es idempotente |
 | `POST /api/v1/heartbeat` | Señal de presencia cada 30 s, con el inventario del equipo |
-| `POST /api/v1/vincular` | Vincula una cuenta activa a la instalación |
+| `POST /api/v1/vincular` | Inicia sesión con una cuenta activa en la app (desde la 048 no agrega el equipo) |
 | `POST /api/v1/desvincular` | Quita el vínculo y conserva el ID |
-| `POST /api/v1/equipos` | Lista los equipos activos de la cuenta vinculada |
+| `POST /api/v1/equipos` | Lista los equipos agregados a la cuenta con sesión iniciada |
 | `POST /api/v1/equipos/clave` | Consulta, guarda o borra la contraseña remota de la ficha |
 | `POST /api/v1/equipos/vincular` | Vincula un equipo a la cuenta o lo desvincula (entrada 044) |
 | `GET /salud/` | Estado del servicio |
@@ -28,6 +28,14 @@ El inventario de ambas rutas admite `bateria` (entero de 0 a 100) y `cargando` (
 - `POST /api/v1/vincular` recibe JSON `{"usuario":"ana","clave":"clave-de-prueba"}`. Los dos textos son obligatorios y admiten hasta 150 y 128 caracteres respectivamente. Con credenciales válidas responde `200 {"codigo":123456789,"intervalo":30,"cuenta":"ana","nombre":"Ana Pérez"}`. Si la cuenta no tiene nombre completo, `nombre` contiene el usuario. La clave no se guarda ni se registra.
 - `POST /api/v1/desvincular` acepta `{}` o cuerpo vacío y responde `200 {"codigo":123456789,"intervalo":30,"cuenta":""}`.
 - Errores de estas rutas — `400` por JSON o datos inválidos, `401` si el token es inválido o desconocido, `403` por equipo de baja, `413` si supera 16 KiB y `503` si no hay servicio. Vincular devuelve `403 {"error":"credenciales"}` para usuario o clave incorrectos y cuenta inactiva, y `429` al superar 10 intentos por IP o por equipo en una ventana de 10 minutos.
+
+## Sesión iniciada y equipos agregados (entrada 048)
+
+Cada equipo guarda dos cosas distintas:
+- `sesion_cuenta`: el usuario con el que se inició sesión en la app de ese equipo (`/api/v1/vincular`). Autoriza las rutas `equipos*` y es el `cuenta` que devuelven `enroll`, `heartbeat` y `vincular`.
+- `cuenta`: a qué usuario se **agregó** el equipo («Mis equipos»). Solo cambia con `/api/v1/equipos/vincular`, que acepta también el ID del propio equipo («Agregar este equipo a mi cuenta»).
+
+Iniciar sesión ya no agrega el equipo. La migración `dispositivos.0011` pasó los vínculos que se habían creado al iniciar sesión a `sesion_cuenta` y dejó los equipos sin agregar: en producción no había ninguna vinculación explícita. La contraseña guardada se puede ver del propio equipo, de los agregados y, para un administrador, de cualquiera.
 
 ## Equipos de la cuenta · 042
 

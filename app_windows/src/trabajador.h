@@ -52,7 +52,7 @@ void set_auto_update(bool enabled);
 bool change_account(const char* user, const char* password);
 
 // Una sola entrega por pedido. La contraseña no forma parte de las copias de Vista.
-enum class DeviceAction { List, Connect, Reveal, Save, Link, ListAll };  // Link: 044; ListAll: 045 (administradores)
+enum class DeviceAction { List, Connect, Reveal, Save, Link, ListAll, Unlink };  // Link: 044; ListAll: 045; Unlink: 048
 struct DeviceResult {
     DeviceAction action = DeviceAction::List;
     uint32_t code = 0;

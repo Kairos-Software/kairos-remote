@@ -4,6 +4,8 @@
 #include "installation.h"
 #include "control.h"
 #include "escala.h"
+#include "flujo.h"
+#include "reescalar.h"
 #include "teclado_android.h"
 #include "identidad.h"
 #include "trabajador.h"
@@ -155,7 +157,98 @@ void test_events() {
     CHECK(build_inputs(m, events) == 1 && static_cast<LONG>(events[0].mi.mouseData) == -120);
 }
 
-// Entrada 046: escalado dinámico de la resolución.
+// Entrada 048: control de tasa con los acuses (flujo.h).
+void test_control_tasa() {
+    flujo::ControlTasa c;
+    c.iniciar(8000, 1000, 0);
+    CHECK(c.actual() == 8000 && c.plazoMs() == 220);
+    // Red sana: 60 ms de ida y vuelta, 30 cuadros de 20 KB por segundo (4,8 Mb/s): no baja.
+    uint32_t t = 0;
+    uint64_t seq = 0;
+    for (int i = 0; i < 30; ++i, t += 33) {
+        c.enviado(seq, t, 20000);
+        c.acuse(seq++, t + 60);
+    }
+    CHECK(c.evaluar(1000, 0) == 8000 && c.minimo() == 60 && c.cola() == 0 && c.entregado() >= 4700);
+    CHECK(c.plazoMs() == 280);
+    // Visor lento o red saturada: el retardo sube a 460 ms (cola de 400) y llegan ~2 Mb/s: baja a lo entregado.
+    t = 1000;
+    for (int i = 0; i < 12; ++i, t += 83) {
+        c.enviado(seq, t, 20000);
+        c.acuse(seq++, t + 460);
+    }
+    const uint32_t bajada = c.evaluar(2000, 600);
+    std::printf("control de tasa: entregado %u kbps, cola %u ms, nueva %u kbps\n", c.entregado(), c.cola(), bajada);
+    CHECK(c.cola() == 400 && bajada < 8000 && bajada >= 6800);  // nunca se derrumba de golpe: -15 % como mucho
+    // Sigue saturada: va bajando, pero no por debajo del piso ni de lo entregado con margen.
+    uint32_t tasa = bajada;
+    for (int k = 0; k < 20; ++k) {
+        t = 2000 + 1000 * k;
+        for (int i = 0; i < 12; ++i, t += 83) {
+            c.enviado(seq, t, 20000);
+            c.acuse(seq++, t + 460);
+        }
+        tasa = c.evaluar(3000 + 1000 * k, 600);
+    }
+    CHECK(tasa >= 1000 && tasa <= 2400);
+    // Vuelve a fluir: sube de a poco hasta la elegida.
+    uint32_t antes = tasa;
+    for (int k = 0; k < 40; ++k) {
+        t = 23000 + 1000 * k;
+        for (int i = 0; i < 30; ++i, t += 33) {
+            c.enviado(seq, t, 5000);
+            c.acuse(seq++, t + 60);
+        }
+        const uint32_t ahora = c.evaluar(24000 + 1000 * k, 0);
+        CHECK(ahora >= antes);
+        antes = ahora;
+    }
+    CHECK(antes == 8000);
+    // Acuses repetidos, viejos o de algo nunca enviado no cuentan.
+    c.acuse(seq + 10, t);
+    c.acuse(3, t);
+    CHECK(c.evaluar(t + 1000, 0) == 8000 && c.entregado() == 0);
+    // Sin ningún acuse (pantalla quieta): no cambia.
+    CHECK(c.evaluar(t + 2000, 0) == 8000);
+}
+
+// Entrada 048: escalador del visor (bilineal, SSE2 y C iguales).
+void test_reescalar() {
+    reescalar::Escalador e, c;
+    std::vector<uint8_t> src(1920u * 1080u * 4u), a(1728u * 972u * 4u), b(a.size());
+    for (uint32_t y = 0; y < 1080; ++y)
+        for (uint32_t x = 0; x < 1920; ++x)
+            for (int k = 0; k < 4; ++k)
+                src[(static_cast<size_t>(y) * 1920 + x) * 4 + k] = static_cast<uint8_t>(k == 3 ? 255 : ((x / 3 + y / 5 + k) % 7) * 36);
+    CHECK(e.achicar(src.data(), 1920, 1080, 7680, 1728, 972, a.data()));
+    CHECK(c.achicar(src.data(), 1920, 1080, 7680, 1728, 972, b.data(), true));
+    CHECK(a == b);
+    bool opaco = true;
+    for (size_t i = 3; i < a.size(); i += 4) opaco = opaco && a[i] == 255;
+    CHECK(opaco);
+    LARGE_INTEGER f, a0, a1;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&a0);
+    for (int i = 0; i < 10; ++i) CHECK(e.achicar(src.data(), 1920, 1080, 7680, 1728, 972, a.data()));
+    QueryPerformanceCounter(&a1);
+    std::printf("visor: achicar 1920x1080 a 1728x972 %.1f ms por cuadro\n", (a1.QuadPart - a0.QuadPart) * 100.0 / f.QuadPart);
+    // Un color parejo sigue parejo; reducir a menos de la mitad pasa por el promedio 2x2.
+    std::vector<uint8_t> gris(64 * 40 * 4, 77), chico(20 * 12 * 4);
+    CHECK(e.achicar(gris.data(), 64, 40, 256, 20, 12, chico.data()));
+    bool parejo = true;
+    for (auto v : chico) parejo = parejo && v == 77;
+    CHECK(parejo);
+    // Igual tamaño: copia exacta.
+    std::vector<uint8_t> igual(src.size());
+    CHECK(e.achicar(src.data(), 1920, 1080, 7680, 1920, 1080, igual.data()) && igual == src);
+    // Inválidos.
+    CHECK(!e.achicar(nullptr, 8, 8, 32, 4, 4, chico.data()));
+    CHECK(!e.achicar(gris.data(), 64, 40, 255, 20, 12, chico.data()));  // stride corto
+    CHECK(!e.achicar(gris.data(), 64, 40, 256, 65, 12, chico.data()));  // agrandar no
+    CHECK(!e.achicar(gris.data(), 64, 40, 256, 0, 12, chico.data()));
+}
+
+// Entrada 046: escalado de la resolución (desde la 048 solo para pantallas muy grandes).
 void test_escala() {
     uint32_t ow = 0, oh = 0;
     escala::medida(1920, 1080, 0, ow, oh);
@@ -208,15 +301,6 @@ void test_escala() {
         std::printf("achicar 1920x1080: %.1f ms al 75 %%, %.1f ms al 50 %%\n", ms75,
                     (a1.QuadPart - a0.QuadPart) * 1000.0 / f.QuadPart);
     }
-    // Selector: baja enseguida cuando la red no alcanza y sube tras 5 s estables, de a un nivel.
-    escala::Selector sel;
-    CHECK(!sel.actualizar(8000, 8000, 1920, 1080) && sel.nivel == 0);  // 8 Mb/s: 1080p completo
-    CHECK(sel.actualizar(2600, 8000, 1920, 1080) && sel.nivel == 1);   // ~2,6 Mb/s: 75 %
-    CHECK(sel.actualizar(1000, 8000, 1920, 1080) && sel.nivel == 2);   // 1 Mb/s: 50 %
-    for (int i = 0; i < 4; ++i) CHECK(!sel.actualizar(8000, 8000, 1920, 1080) && sel.nivel == 2);
-    CHECK(sel.actualizar(8000, 8000, 1920, 1080) && sel.nivel == 1);   // 5 s estables: sube uno
-    CHECK(!sel.actualizar(3000, 8000, 1920, 1080) && sel.nivel == 1);  // alcanza para 75 %: se queda
-    CHECK(sel.actualizar(8000, 3000, 1920, 1080) == false && sel.nivel == 1);  // «Ahorro» elegido manda
 }
 
 void test_attempts() {
@@ -284,9 +368,10 @@ bool read_frame(DWORD timeout_ms, uint8_t& type, std::vector<uint8_t>& body) {
     return true;
 }
 
-// Entrada 046: con poca tasa elegida, el equipo asistido pasa a 50 % de resolución al primer segundo.
+// Entrada 048: con poca tasa elegida la resolución ya no baja (en la 046 pasaba al 50 % y el texto quedaba
+// ilegible): siempre la completa en pantallas normales.
 void test_flow_scaling(kr_msg_session_request request) {
-    CHECK(update_session_options({true, 30, 1000}));  // 1 Mb/s: 1280x720 no alcanza, 640x360 sí
+    CHECK(update_session_options({true, 30, 1000}));
     request.features = KR_FEATURE_FLOW;
     request.session_id[0] ^= 0x46;
     transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);
@@ -300,20 +385,21 @@ void test_flow_scaling(kr_msg_session_request request) {
     std::vector<uint8_t> body;
     uint32_t first = 0, smallest = 0;
     const DWORD inicio = GetTickCount();
-    while (GetTickCount() - inicio < 2500 && read_frame(600, type, body)) {
+    unsigned cuadros = 0;
+    while (GetTickCount() - inicio < 1800 && read_frame(600, type, body)) {
         if (type != KR_FRAME_VIDEO) continue;
         kr_msg_video v{};
         CHECK(kr_msg_decode_video(body.data(), body.size(), &v) == KR_OK);
         if (!first) first = v.width;
         if (!smallest || v.width < smallest) smallest = v.width;
+        ++cuadros;
         kr_msg_video_ack acuse{};
         std::memcpy(acuse.session_id, request.session_id, 16);
         acuse.sequence = v.sequence;
         transmit(KR_FRAME_VIDEO_ACK, acuse, kr_msg_encode_video_ack);
-        if (smallest == 640) break;
     }
-    std::printf("escalado: primer cuadro %u px, después %u px\n", first, smallest);
-    CHECK(first == 1280 && smallest == 640);
+    std::printf("resolución con 1 Mb/s: primer cuadro %u px, mínimo %u px en %u cuadros\n", first, smallest, cuadros);
+    CHECK(first == 1280 && smallest == 1280 && cuadros >= 10);
     InterlockedExchange(&movingCapture, 0);
     terminar_sesion();
     for (;;) {
@@ -652,7 +738,7 @@ void test_sessions() {
             ++refinados;
         }
         std::printf("pantalla quieta: %u cuadros de refinamiento\n", refinados);
-        CHECK(refinados >= 1 && refinados <= 6);
+        CHECK(refinados >= 1 && refinados <= 3);  // entrada 048: tres pasos
         u_long queued = 0;
         CHECK(ioctlsocket(peer, FIONREAD, &queued) == 0 && queued == 0);
         CHECK(update_session_options({true, 15, 1800}));
@@ -697,6 +783,8 @@ int main(int argc, char** argv) {
           L"\"C:\\Kairos Remote\\app.exe\" /segundo-plano");
     test_events();
     test_escala();
+    test_control_tasa();
+    test_reescalar();
     test_attempts();
     test_sessions();
     WSACleanup();

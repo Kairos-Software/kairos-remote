@@ -32,7 +32,7 @@ Group groups[] = {
     {L"Pantalla", {
         {L"quality", L"Calidad", L"Tasa de video al compartir esta pantalla.", {L"Equilibrada · 8 Mbps", L"Alta · 14 Mbps", L"Ahorro · 3 Mbps"}, 0},
         {L"captureFps", L"Cuadros por segundo", L"Máximo al compartir. Las imágenes repetidas se omiten.", {L"30 FPS", L"20 FPS", L"15 FPS", L"60 FPS", L"Automático · hasta 60"}, 0}}},
-    {L"Cuenta", {{L"account", L"Cuenta del panel", L"Vinculá este equipo con tu usuario.", {L"Iniciar sesión"}, 0}}},
+    {L"Cuenta", {{L"account", L"Cuenta del panel", L"Iniciá sesión para ver Mis equipos.", {L"Iniciar sesión"}, 0}}},
     // Entrada 047: actualizaciones. Por omisión se instalan solas cuando no hay una sesión.
     {L"Acerca de", {
         SWITCH("manualUpdate", "Solo actualizar a mano", "Al apagarlo, las versiones nuevas se instalan solas."),
@@ -196,10 +196,16 @@ bool confirmPreferences() {
     return true;
 }
 
+void changeOwnDevice(HWND window);
+
 void changePreference(int i) {
     if (i == applyFocus) { applyPreferences(); return; }
     if (i == discardFocus) { discardPreferences(); return; }
     if (i < 0 || i >= 4) return;
+    if (selected == Account && i == 1) {
+        if (fieldBox[1].Width > 0) changeOwnDevice(g_principal);
+        return;
+    }
     Option& field = groups[selected].fields[i];
     if (!field.key) return;
     settingsMessage.clear();

@@ -6,7 +6,6 @@
 RectF passwordBox;
 RectF menu[4], requestBox, entryBox, recentBox;
 std::wstring target, feedback;
-int page = 0;
 bool editing = false;
 int hover = 0;  // 1-4 menú, 5 copiar, 6 ID remoto, 7 conectar, 8 ver recientes
 Image* icono = nullptr;
@@ -14,9 +13,38 @@ IStream* datosIcono = nullptr;
 
 const uint32_t kVerde = 0x19e3a0, kRojo = 0xff3b5c, kAmbar = 0xffae1a, kAzul = 0x1f7bff;
 
-const Inventario& equipoLocal() {
-    static const Inventario inv = leer_inventario();
-    return inv;
+// La vista no necesita el inventario completo (discos, volúmenes y usuarios).
+std::wstring localName() {
+    if (!savedName.empty()) return savedName;
+    return systemName.empty() ? windowsDeviceName() : systemName;
+}
+
+std::wstring systemDescription() {
+    OSVERSIONINFOEXW v{};
+    v.dwOSVersionInfoSize = sizeof v;
+    using VersionFn = LONG (WINAPI*)(OSVERSIONINFOEXW*);
+    auto version = reinterpret_cast<VersionFn>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
+    std::wstring result = L"Windows";
+    if (version && version(&v) == 0) {
+        if (v.wProductType != VER_NT_WORKSTATION) result += L" Server";
+        else if (v.dwMajorVersion == 10) result += v.dwBuildNumber >= 22000 ? L" 11" : L" 10";
+        else if (v.dwMajorVersion == 6 && v.dwMinorVersion < 4) {
+            const wchar_t* names[] = {L" Vista", L" 7", L" 8", L" 8.1"};
+            result += names[v.dwMinorVersion];
+        }
+        if (v.wServicePackMajor) result += L" SP" + std::to_wstring(v.wServicePackMajor);
+        result += L" (" + std::to_wstring(v.dwMajorVersion) + L"." + std::to_wstring(v.dwMinorVersion) +
+                  L"." + std::to_wstring(v.dwBuildNumber) + L")";
+    }
+    SYSTEM_INFO si{};
+    GetNativeSystemInfo(&si);
+    switch (si.wProcessorArchitecture) {
+        case PROCESSOR_ARCHITECTURE_AMD64: return result + L" · x64";
+        case PROCESSOR_ARCHITECTURE_INTEL: return result + L" · x86";
+        case PROCESSOR_ARCHITECTURE_ARM: return result + L" · arm";
+        case 12: return result + L" · arm64";
+        default: return result;
+    }
 }
 
 // Letras separadas para rótulos en mayúsculas (espacio fino entre caracteres).
@@ -246,16 +274,14 @@ void botonMarca(Graphics& g, RectF r, const std::wstring& t, Ico tipo, bool prin
         dibujarIcono(g, tipo, r.X + (r.Width - icon) / 2, r.Y + (r.Height - icon) / 2, icon, letra, 2.f);
         return;
     }
-    Font f(L"Segoe UI", tam, FontStyleBold, UnitPixel);
-    StringFormat fmt(StringFormat::GenericTypographic());
-    RectF medida;
-    g.MeasureString(t.c_str(), -1, &f, PointF(0, 0), &fmt, &medida);
+    const auto medida = measureText(g, t, L"Segoe UI", FontStyleBold, tam, true);
     const REAL ic = tam * 1.25f, sep = tam * .55f;
     const REAL total = medida.Width + ic + sep;
     const REAL x0 = r.X + (r.Width - total) / 2;
     dibujarIcono(g, tipo, x0, r.Y + (r.Height - ic) / 2, ic, letra, 2.f);
     SolidBrush b(rgb(letra));
-    g.DrawString(t.c_str(), -1, &f, PointF(x0 + ic + sep, r.Y + (r.Height - medida.Height) / 2), &fmt, &b);
+    g.DrawString(t.c_str(), -1, uiFont(L"Segoe UI", FontStyleBold, tam),
+                 PointF(x0 + ic + sep, r.Y + (r.Height - medida.Height) / 2), StringFormat::GenericTypographic(), &b);
 }
 
 // Anillo del logotipo: cuatro arcos (verde, rojo, ámbar, azul) con brillo y el ícono al centro.
@@ -297,7 +323,9 @@ void anilloMarca(Graphics& g, REAL cx, REAL cy, REAL d, bool simple) {
 // Mosaico de información con ícono, rótulo, valor y detalle.
 void mosaico(Graphics& g, RectF r, Ico tipo, uint32_t color, const std::wstring& rotulo, const std::wstring& valor,
              uint32_t colorValor, const std::wstring& detalle, REAL u) {
-    tarjetaVidrio(g, r, 14.f * u, color);
+    cachedPiece(g, 3 + static_cast<int>(tipo), r, color, [&](Graphics& layer) {
+        tarjetaVidrio(layer, r, 14.f * u, color);
+    });
     const REAL ic = std::min(r.Height * .52f, 40.f * u);
     const REAL px = r.X + 16.f * u;
     cajaIcono(g, RectF(px, r.Y + (r.Height - ic) / 2, ic, ic), tipo, color);
@@ -330,14 +358,46 @@ std::wstring sinEsquema(const std::wstring& url) {
 
 // ---- Pantalla ----------------------------------------------------------------------
 
-void paintDevices(Graphics& g, RectF area, REAL scale, const Vista& view);
+void paintDevices(Graphics& g, RectF area, REAL scale, const Vista& view, HDC dc);
 int deviceHit(REAL x, REAL y);
 
-void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& p) {
+struct HomeLayout {
+    bool rail;
+    REAL u, lado, pad, x0, ancho, y0;
+    bool angosto;
+    REAL tTitulo, hEnc;
+    RectF wave;
+
+    HomeLayout(REAL w, REAL h) {
+        rail = w < 900;
+        u = std::clamp(std::min(w / 1440.f, h / 860.f) * 1.08f, .72f, 2.4f);
+        lado = rail ? std::max(60.f, 64.f * u) : std::clamp(236.f * u, 212.f, 340.f);
+        pad = std::max(16.f, 34.f * u);
+        x0 = lado + pad;
+        ancho = page == 2 ? w - x0 - pad : std::min(w - x0 - pad, 1520.f * u);
+        y0 = std::max(14.f, 26.f * u);
+        angosto = ancho < 700;
+        tTitulo = angosto ? 24.f * u : 32.f * u;
+        hEnc = angosto ? tTitulo * 2.6f : tTitulo * 3.3f;
+        wave = RectF(x0 + ancho * .42f, 0, w - x0 - ancho * .42f, y0 + hEnc + 10.f * u);
+    }
+};
+
+RECT paintBounds(RectF box, REAL margin = 5.f) {
+    box.Inflate(margin, margin);
+    return {static_cast<LONG>(std::floor(box.X)), static_cast<LONG>(std::floor(box.Y)),
+            static_cast<LONG>(std::ceil(box.GetRight())), static_cast<LONG>(std::ceil(box.GetBottom()))};
+}
+
+bool needsPaint(HDC dc, RectF box) {
+    const RECT bounds = paintBounds(box);
+    return RectVisible(dc, &bounds) != FALSE;
+}
+
+void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& p, const HomeLayout& layout, HDC dc) {
     const uint32_t a = accent();
-    const bool simple = groups[1].fields[2].value != 0;
-    const bool rail = w < 900;  // menú angosto solo con íconos
-    const REAL u = std::max(.72f, std::min(2.4f, std::min(w / 1440.f, h / 860.f) * 1.08f));
+    const bool simple = groups[Appearance].fields[2].value != 0;
+    const auto& [rail, u, lado, pad, x0, ancho, y0, angosto, tTitulo, hEnc, wave] = layout;
     auto etiqueta = [&](RectF r, const std::wstring& t, REAL tam, uint32_t color, bool negrita = false,
                         StringAlignment al = StringAlignmentNear) {
         const INT estilo = negrita ? FontStyleBold : FontStyleRegular;
@@ -345,96 +405,85 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
     };
 
     // Menú lateral.
-    const REAL lado = rail ? std::max(60.f, 64.f * u) : std::min(340.f, std::max(212.f, 236.f * u));
-    {
-        RectF zona(0, 0, lado, h);
-        LinearGradientBrush fondo(zona, rgb(0x081429, 245), rgb(0x040b18, 245), LinearGradientModeVertical);
-        g.FillRectangle(&fondo, zona);
-        Pen linea(rgb(0x78beff, 30), 1.f);
-        g.DrawLine(&linea, lado - .5f, 0.f, lado - .5f, h);
-    }
-    REAL ym = 26.f * u;
-    if (!rail && logo && logo->GetLastStatus() == Ok) {
-        const REAL lw = lado - 44.f * u, lh = lw * 240.f / 984.f;
-        g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-        g.DrawImage(logo, RectF(22.f * u, ym, lw, lh));
-        ym += lh + 30.f * u;
-    } else if (icono && icono->GetLastStatus() == Ok) {
-        const REAL t = lado * .6f;
-        g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-        g.DrawImage(icono, RectF((lado - t) / 2, ym, t, t));
-        ym += t + 22.f * u;
-    }
-    if (!rail) {
-        etiqueta(RectF(26.f * u, ym, lado - 40.f * u, 18.f * u), espaciado(L"MENÚ"), 10.5f * u, 0x8199b8, true);
-        ym += 26.f * u;
-    }
-    const wchar_t* nombres[] = {L"Inicio", L"Recientes", L"Mis equipos", L"Ajustes"};
-    const Ico iconos[] = {IcoInicio, IcoRecientes, IcoEquipo, IcoAjustes};
-    const REAL alto = std::max(40.f, 46.f * u), mx = rail ? 8.f : 14.f * u;
-    for (int i = 0; i < 4; ++i) {
-        menu[i] = RectF(mx, ym + i * (alto + 6.f * u), lado - mx * 2, alto);
-        const bool activo = i == page, encima = hover == i + 1;
-        if (activo || encima) {
-            GraphicsPath path;
-            redondeado(path, menu[i].X, menu[i].Y, menu[i].Width, menu[i].Height, 12.f * std::min(u, 1.4f));
-            if (activo) {
-                LinearGradientBrush f(menu[i], rgb(a, 44), rgb(kAzul, 6), LinearGradientModeHorizontal);
-                g.FillPath(&f, &path);
-                Pen b(rgb(a, 55), 1.f);
-                g.DrawPath(&b, &path);
-                SolidBrush barra(rgb(a));
-                SolidBrush resplandor(rgb(a, 60));
-                g.FillRectangle(&resplandor, 0.f, menu[i].Y + 8, 6.f, menu[i].Height - 16);
-                g.FillRectangle(&barra, 0.f, menu[i].Y + 9, 3.f, menu[i].Height - 18);
-            } else {
-                SolidBrush f(rgb(0x78beff, 16));
-                g.FillPath(&f, &path);
+    if (needsPaint(dc, RectF(0, 0, lado, h))) {
+        REAL ym = 26.f * u;
+        const bool brand = !rail && logo && logo->GetLastStatus() == Ok;
+        const bool symbol = !brand && icono && icono->GetLastStatus() == Ok;
+        const REAL lw = brand ? lado - 44.f * u : lado * .6f;
+        const REAL lh = brand ? lw * 240.f / 984.f : lw;
+        cachedPiece(g, 0, RectF(0, 0, lado, h), brand ? 1 : symbol ? 2 : 0, [&](Graphics& layer) {
+            RectF zona(0, 0, lado, h);
+            LinearGradientBrush fondo(zona, rgb(0x081429, 245), rgb(0x040b18, 245), LinearGradientModeVertical);
+            layer.FillRectangle(&fondo, zona);
+            Pen linea(rgb(0x78beff, 30), 1.f);
+            layer.DrawLine(&linea, lado - .5f, 0.f, lado - .5f, h);
+            if (brand || symbol) {
+                layer.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+                layer.DrawImage(brand ? logo : icono, RectF(brand ? 22.f * u : (lado - lw) / 2, ym, lw, lh));
             }
+        });
+        if (brand || symbol) ym += lh + (brand ? 30.f : 22.f) * u;
+        if (!rail) {
+            etiqueta(RectF(26.f * u, ym, lado - 40.f * u, 18.f * u), espaciado(L"MENÚ"), 10.5f * u, 0x8199b8, true);
+            ym += 26.f * u;
         }
-        const REAL ic = 21.f * std::min(u, 1.6f);
-        const REAL ix = rail ? menu[i].X + (menu[i].Width - ic) / 2 : menu[i].X + 14.f * u;
-        dibujarIcono(g, iconos[i], ix, menu[i].Y + (alto - ic) / 2, ic, activo ? a : 0xbacde4);
-        if (!rail)
-            etiqueta(RectF(ix + ic + 13.f * u, menu[i].Y, menu[i].Width - ic - 34.f * u, alto), nombres[i], 14.5f * u,
-                     activo ? kTexto : 0xbacde4, activo);
+        const wchar_t* nombres[] = {L"Inicio", L"Recientes", L"Mis equipos", L"Ajustes"};
+        const Ico iconos[] = {IcoInicio, IcoRecientes, IcoEquipo, IcoAjustes};
+        const REAL alto = std::max(40.f, 46.f * u), mx = rail ? 8.f : 14.f * u;
+        for (int i = 0; i < 4; ++i) {
+            menu[i] = RectF(mx, ym + i * (alto + 6.f * u), lado - mx * 2, alto);
+            if (!needsPaint(dc, RectF(0, menu[i].Y, lado, alto))) continue;
+            const bool activo = i == page, encima = hover == i + 1;
+            if (activo || encima) {
+                GraphicsPath path;
+                redondeado(path, menu[i].X, menu[i].Y, menu[i].Width, menu[i].Height, 12.f * std::min(u, 1.4f));
+                if (activo) {
+                    LinearGradientBrush f(menu[i], rgb(a, 44), rgb(kAzul, 6), LinearGradientModeHorizontal);
+                    g.FillPath(&f, &path);
+                    Pen b(rgb(a, 55), 1.f);
+                    g.DrawPath(&b, &path);
+                    SolidBrush barra(rgb(a));
+                    SolidBrush resplandor(rgb(a, 60));
+                    g.FillRectangle(&resplandor, 0.f, menu[i].Y + 8, 6.f, menu[i].Height - 16);
+                    g.FillRectangle(&barra, 0.f, menu[i].Y + 9, 3.f, menu[i].Height - 18);
+                } else {
+                    SolidBrush f(rgb(0x78beff, 16));
+                    g.FillPath(&f, &path);
+                }
+            }
+            const REAL ic = 21.f * std::min(u, 1.6f);
+            const REAL ix = rail ? menu[i].X + (menu[i].Width - ic) / 2 : menu[i].X + 14.f * u;
+            dibujarIcono(g, iconos[i], ix, menu[i].Y + (alto - ic) / 2, ic, activo ? a : 0xbacde4);
+            if (!rail)
+                etiqueta(RectF(ix + ic + 13.f * u, menu[i].Y, menu[i].Width - ic - 34.f * u, alto), nombres[i], 14.5f * u,
+                         activo ? kTexto : 0xbacde4, activo);
+        }
+        // Pie del menú: estado de la conexión y versión.
+        if (!rail && h > 560 && needsPaint(dc, RectF(0, h - 120 * u, lado, 120 * u))) {
+            const REAL ch = 70.f * u;
+            RectF tarjeta(14.f * u, h - ch - 46.f * u, lado - 28.f * u, ch);
+            tarjetaVidrio(g, tarjeta, 14.f * u, colorEstado(v.estado));
+            const uint32_t c = colorEstado(v.estado);
+            const REAL pt = 9.f * u, px = tarjeta.X + 16.f * u, py = tarjeta.Y + ch * .36f - pt / 2;
+            SolidBrush halo(rgb(c, 60)), punto(rgb(c));
+            g.FillEllipse(&halo, px - pt * .6f, py - pt * .6f, pt * 2.2f, pt * 2.2f);
+            g.FillEllipse(&punto, px, py, pt, pt);
+            etiqueta(RectF(px + pt + 10.f * u, tarjeta.Y + ch * .12f, tarjeta.Width - 44.f * u, ch * .46f), p.chip.texto,
+                     14.f * u, kTexto, true);
+            etiqueta(RectF(px, tarjeta.Y + ch * .54f, tarjeta.Width - 30.f * u, ch * .34f), sinEsquema(g_config.url_texto),
+                     11.5f * u, 0x8199b8);
+            const std::string ver = kr_version();
+            etiqueta(RectF(22.f * u, h - 38.f * u, lado - 40.f * u, 24.f * u),
+                     L"Kairos Remote " + std::wstring(ver.begin(), ver.end()) + L"  ·  " +
+                         std::to_wstring(sizeof(void*) * 8) + L" bits",
+                     11.5f * u, 0x6e85a3);
+        }
     }
-    // Pie del menú: estado de la conexión y versión.
-    if (!rail && h > 560) {
-        const REAL ch = 70.f * u;
-        RectF tarjeta(14.f * u, h - ch - 46.f * u, lado - 28.f * u, ch);
-        tarjetaVidrio(g, tarjeta, 14.f * u, colorEstado(v.estado));
-        const uint32_t c = colorEstado(v.estado);
-        const REAL pt = 9.f * u, px = tarjeta.X + 16.f * u, py = tarjeta.Y + ch * .36f - pt / 2;
-        SolidBrush halo(rgb(c, 60)), punto(rgb(c));
-        g.FillEllipse(&halo, px - pt * .6f, py - pt * .6f, pt * 2.2f, pt * 2.2f);
-        g.FillEllipse(&punto, px, py, pt, pt);
-        etiqueta(RectF(px + pt + 10.f * u, tarjeta.Y + ch * .12f, tarjeta.Width - 44.f * u, ch * .46f), p.chip.texto,
-                 14.f * u, kTexto, true);
-        etiqueta(RectF(px, tarjeta.Y + ch * .54f, tarjeta.Width - 30.f * u, ch * .34f), sinEsquema(g_config.url_texto),
-                 11.5f * u, 0x8199b8);
-        const std::string ver = kr_version();
-        etiqueta(RectF(22.f * u, h - 38.f * u, lado - 40.f * u, 24.f * u),
-                 L"Kairos Remote " + std::wstring(ver.begin(), ver.end()) + L"  ·  " +
-                     std::to_wstring(sizeof(void*) * 8) + L" bits",
-                 11.5f * u, 0x6e85a3);
-    }
-
-    // Contenido.
-    const REAL pad = std::max(16.f, 34.f * u);
-    const REAL x0 = lado + pad;
-    const REAL ancho = page == 2 ? w - x0 - pad : std::min(w - x0 - pad, 1520.f * u);
-    const REAL y0 = std::max(14.f, 26.f * u);
-    const bool angosto = ancho < 700;
-
-    // Encabezado con ondas decorativas y chip de estado.
-    const REAL tTitulo = angosto ? 24.f * u : 32.f * u;
-    const REAL hEnc = angosto ? tTitulo * 2.6f : tTitulo * 3.3f;
-    if (!simple && !angosto)
-        paintSignal(g, RectF(x0 + ancho * .42f, 0, w - x0 - ancho * .42f, y0 + hEnc + 10.f * u), a);
+    if (!needsPaint(dc, RectF(lado, 0, w - lado, h))) return;
+    // Encabezado con chip de estado.
     const wchar_t* titulos[] = {L"Asistencia remota", L"Recientes", L"Mis equipos", L"Ajustes"};
     const wchar_t* cejas[] = {L"CENTRO DE CONEXIÓN", L"HISTORIAL", L"MI CUENTA", L"CONFIGURACIÓN"};
-    {
+    if (needsPaint(dc, RectF(x0, 0, ancho, y0 + hEnc))) {
         SolidBrush linea(rgb(a));
         const REAL cy = y0 + 9.f * u;
         g.FillRectangle(&linea, x0, cy - 1.f, 18.f * u, 2.f);
@@ -448,9 +497,7 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
                      14.5f * u, 0x93abc8);
         // Chip de estado arriba a la derecha.
         const REAL tc = 13.f * std::min(u, 1.6f);
-        Font f(L"Segoe UI", tc, FontStyleBold, UnitPixel);
-        RectF medida;
-        g.MeasureString(p.chip.texto, -1, &f, PointF(0, 0), &medida);
+        const auto medida = measureText(g, p.chip.texto, L"Segoe UI", FontStyleBold, tc);
         const REAL pt = tc * .55f, rel = tc * 1.1f;
         const REAL cw = medida.Width + pt + rel * 2.2f, chh = tc * 2.4f;
         const REAL cx = x0 + ancho - cw, cyc = y0 + 4.f * u;
@@ -469,12 +516,12 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
                   StringAlignmentNear);
         }
     }
-    boton = requestBox = entryBox = recentBox = RectF();
+    if (page) boton = requestBox = entryBox = recentBox = RectF();
     const REAL top = y0 + hEnc + 6.f * u;
     const REAL gap = std::max(12.f, 20.f * u);
 
     if (page == 2) {
-        paintDevices(g, RectF(x0, top, ancho, h - top - 14 * u), u, v);
+        paintDevices(g, RectF(x0, top, ancho, h - top - 14 * u), u, v, dc);
         return;
     }
     if (page == 1) {
@@ -505,9 +552,21 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
     const bool shortCard = cardH < 195.f;
     const REAL ip = shortCard ? 10.f : std::max(16.f, 28.f * u);
 
+    // El halo del anillo puede llegar hasta la tarjeta contigua.
+    const REAL zonaAnillo = std::min(cardH * .72f, rec.Width * .34f);
+    const bool conAnillo = zonaAnillo > 110 && rec.Width > 460;
+    const RectF cards(rec.X, rec.Y, ancho, dar.GetBottom() - rec.Y);
+    if (needsPaint(dc, cards)) {
+        cachedPiece(g, 1, cards, editing, [&](Graphics& layer) {
+            tarjetaVidrio(layer, rec, radio, a);
+            if (conAnillo)
+                anilloMarca(layer, rec.X + rec.Width - ip - zonaAnillo / 2, rec.Y + cardH * .56f, zonaAnillo, simple);
+            tarjetaVidrio(layer, dar, radio, 0x78afff, editing);
+        });
+    }
+
     // ---- Recibir asistencia ----
-    tarjetaVidrio(g, rec, radio, a);
-    {
+    if (needsPaint(dc, rec)) {
         const REAL ic = shortCard ? 26.f : std::max(34.f, std::min(46.f * u, cardH * .17f));
         cajaIcono(g, RectF(rec.X + ip, rec.Y + ip, ic, ic), IcoRecibir, a);
         const REAL tx = rec.X + ip + ic + 14.f * u;
@@ -515,11 +574,6 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
                  kTexto, true);
         etiqueta(RectF(tx, rec.Y + ip + ic * .55f, rec.Width - (tx - rec.X) - ip, ic * .48f),
                  L"Compartí este ID con tu técnico de confianza.", 13.5f * u, 0x93abc8);
-        // Anillo del logo a la derecha (si entra).
-        const REAL zonaAnillo = std::min(cardH * .72f, rec.Width * .34f);
-        const bool conAnillo = zonaAnillo > 110 && rec.Width > 460;
-        if (conAnillo)
-            anilloMarca(g, rec.X + rec.Width - ip - zonaAnillo / 2, rec.Y + cardH * .56f, zonaAnillo, simple);
         const REAL izq = rec.X + ip;
         const REAL disponible = rec.Width - ip * 2 - (conAnillo ? zonaAnillo + 16.f * u : 0.f);
         const REAL yId = rec.Y + ip + ic + (shortCard ? 2.f : std::max(10.f, cardH * .09f));
@@ -555,8 +609,7 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
     }
 
     // ---- Dar asistencia ----
-    tarjetaVidrio(g, dar, radio, 0x78afff, editing);
-    {
+    if (needsPaint(dc, dar)) {
         const REAL ic = shortCard ? 26.f : std::max(34.f, std::min(46.f * u, cardH * .17f));
         cajaIcono(g, RectF(dar.X + ip, dar.Y + ip, ic, ic), IcoDar, 0x78afff);
         const REAL tx = dar.X + ip + ic + 14.f * u;
@@ -621,9 +674,9 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
     // ---- Franja de información ----
     if (hMos > 0) {
         const REAL ym2 = top + cardH + gap;
-        if (ym2 + hMos <= h - 8) {
+        if (ym2 + hMos <= h - 8 && needsPaint(dc, RectF(x0, ym2, ancho, hMos))) {
             const REAL mw = (ancho - gap * 2) / 3;
-            const Inventario& eq = equipoLocal();
+            static const auto system = systemDescription();
             const uint32_t ce = colorEstado(v.estado);
             mosaico(g, RectF(x0, ym2, mw, hMos), IcoServidor, ce, espaciado(L"PANEL DE SOPORTE"), p.chip.texto, ce,
                     sinEsquema(g_config.url_texto), u);
@@ -632,18 +685,9 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
                     espaciado(L"CONEXIÓN"), cifrado ? L"Cifrada con TLS 1.3" : L"Local sin cifrar",
                     cifrado ? kTexto : kAmbar,
                     cifrado ? L"Certificado del panel verificado" : L"Solo para pruebas en este equipo", u);
-            std::wstring nombre(eq.nombre_equipo.begin(), eq.nombre_equipo.end());
-            {
-                const int n = MultiByteToWideChar(CP_UTF8, 0, eq.nombre_equipo.c_str(), -1, nullptr, 0);
-                if (n > 1) {
-                    nombre.assign(static_cast<size_t>(n - 1), L'\0');
-                    MultiByteToWideChar(CP_UTF8, 0, eq.nombre_equipo.c_str(), -1, &nombre[0], n);
-                }
-            }
-            const std::wstring so(eq.version_sistema.begin(), eq.version_sistema.end());
-            const std::wstring arq(eq.arquitectura.begin(), eq.arquitectura.end());
+            const auto nombre = localName();
             mosaico(g, RectF(x0 + (mw + gap) * 2, ym2, mw, hMos), IcoEquipo, a, espaciado(L"ESTE EQUIPO"),
-                    nombre.empty() ? L"Windows" : nombre, kTexto, so + (arq.empty() ? L"" : L" · " + arq), u);
+                    nombre.empty() ? L"Windows" : nombre, kTexto, system, u);
         }
     }
 }

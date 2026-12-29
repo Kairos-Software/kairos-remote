@@ -29,6 +29,14 @@ class UpgradeTests(TestCase):
             MigrationExecutor(connection).migrate([('dispositivos', '0009_presencia_y_liberacion_ids')])
             cursor.execute('SELECT count(*) FROM dispositivos_codigos_retirados')
             self.assertEqual(cursor.fetchone()[0], 0)
+            # Entrada 048: el vínculo creado al iniciar sesión pasa a «sesión iniciada» y el equipo queda sin agregar.
+            step = [('dispositivos', '0010_secciones_panel')]
+            MigrationExecutor(connection).migrate(step)
+            state = MigrationExecutor(connection).loader.project_state(step).apps
+            user = state.get_model('auth', 'User').objects.create(username='ensayo')
+            state.get_model('dispositivos', 'Equipo').objects.update(cuenta=user)
+            MigrationExecutor(connection).migrate([('dispositivos', '0011_sesion_cuenta')])
+            self.assertEqual(list(Equipo.objects.values_list('cuenta_id', 'sesion_cuenta_id')), [(None, user.pk)])
             client = Equipo.objects.get().cliente
             # Incluso una reserva residual ya no debe impedir el alta.
             cursor.execute('INSERT INTO dispositivos_codigos_retirados VALUES (321123457)')

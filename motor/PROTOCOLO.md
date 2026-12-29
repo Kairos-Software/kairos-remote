@@ -110,15 +110,18 @@ Vectores de prueba (PBKDF2, 100000 iteraciones, 32 bytes):
 
 **Negociación.** `SessionRequest.features` (campo 6) dice qué funciones nuevas entiende el técnico y `SessionAccept.features` (campo 4) cuáles acepta el receptor. Hoy hay una sola: `FEATURE_FLOW = 1`. Los bits desconocidos se descartan y no son error. El relay reenvía la solicitud con `pedidas & conocidas` y la aceptación con `pedidas & aceptadas & conocidas`, y guarda ese valor en la sesión. **Nunca** reenvía VIDEO_ACK ni CURSOR en una sesión sin `FEATURE_FLOW`: las apps 0.4.x (Windows y Android) cortan la conexión ante un tipo de trama que no conocen.
 
-**VIDEO_ACK (técnico → receptor).** Después de dibujar un cuadro, el técnico envía su `sequence`. Es acumulativo. El receptor sigue enviando mientras el VIDEO más viejo sin acuse tenga **menos de 220 ms** y haya menos de **8 en vuelo**; con 2 o menos siempre envía. Si pasa 1,5 s sin acuse envía uno más, para no quedar trabado. (En la entrada 041 eran 2 cuadros fijos: con 100 ms de ida y vuelta por la VPS limitaba a 20 FPS y la calidad bajaba sola; entrada 044.) Así la imagen nunca se atrasa más que la red: si no da abasto, bajan los cuadros por segundo en vez de acumularse segundos de video en el relay o en TCP. Con el flujo, el fotograma clave periódico pasa de 3 s a 20 s.
+**VIDEO_ACK (técnico → receptor).** Después de dibujar un cuadro, el técnico envía su `sequence`. Es acumulativo. El receptor sigue enviando mientras haya menos de **8 en vuelo** y el VIDEO más viejo sin acuse no supere el **plazo de la ruta**: su retardo mínimo medido más 220 ms (entre 220 y 900 ms; entrada 048). Con 2 o menos siempre envía. Si pasa 1,5 s sin acuse envía uno más, para no quedar trabado; si pasan **4 s** sin ningún acuse, ese cuadro va como fotograma clave, por si el relay descartó alguno. Así la imagen nunca se atrasa más que la red: si no da abasto, bajan los cuadros por segundo en vez de acumularse segundos de video en el relay o en TCP. Con el flujo **no hay fotogramas clave periódicos** (entrada 048: cada 20 s borraban la nitidez de una pantalla quieta).
 
-**Ajuste de calidad.** Con el flujo, el receptor mide cada segundo cuántas veces tuvo que esperar un acuse. Si fueron más de un tercio de los cuadros por segundo, baja la tasa de bits un 30 % (mínimo 500 kb/s) sin reiniciar el codificador. Tras 3 segundos fluidos la sube de a poco, hasta la que eligió la persona en Ajustes.
+**Ajuste de calidad (entrada 048, `app_windows/src/flujo.h`).** Con los acuses, el receptor mide el retardo de cada cuadro (envío → acuse), su mínimo reciente y los bytes confirmados por segundo. Cada segundo:
+- **Baja** si hay cola: retardo medio más de 180 ms por encima del mínimo, o la ventana frenó más de medio segundo con más de 70 ms de cola. Baja a lo que la red ya entrega (con 10 % de margen), pero como mucho un 15 % por vez y nunca por debajo de 1000 kb/s.
+- **Sube** cuando no hay cola: tras 2 segundos, un 10 % (al menos 250 kb/s), hasta la elegida en Ajustes.
+- El mínimo se renueva cada 10 s, como mucho 20 ms por vez: una cola larga no pasa a parecer normal.
 
-**Resolución dinámica (entrada 046).** El receptor puede cambiar el ancho y el alto del VIDEO en medio de la sesión: 100 %, 75 % o 50 % de su pantalla.
-- **Cuándo cambia:** según la tasa que el ajuste de calidad logra sostener. Hace falta alrededor de 0,07 bits por píxel y cuadro a 30 FPS para que el texto se lea.
-- **Ritmo:** baja enseguida y sube de a un nivel tras 5 s estables.
-- **Cada cambio** empieza con un fotograma clave.
-- **Coordenadas:** INPUT y CURSOR siguen en 0..65535 sobre la imagen, así que el control no cambia.
+(Hasta la 047 se bajaba un 30 % cada vez que la ventana frenaba más de un tercio de las vueltas: un visor lento —HALFTONE costaba ~29 ms por cuadro— o un cuadro grande alcanzaban para llegar al mínimo y al 50 % de resolución, también en una misma red.)
+
+**Resolución.** Desde la entrada 048 el receptor manda siempre su resolución completa, salvo pantallas de más de ~4,2 Mpx (4K), que se achican al 75 % o al 50 % para que cada cuadro no tarde demasiado. El técnico acepta cualquier tamaño en medio de la sesión (entrada 046): cada cambio empieza con un fotograma clave y INPUT y CURSOR siguen en 0..65535 sobre la imagen.
+
+**Refinamiento (entradas 045 y 048).** Cuando la imagen se queda quieta, el receptor reenvía la misma imagen tres veces: a los 120 ms con la calidad normal y a los 350 y 800 ms con el cuantizador acotado (24 y 12), así el texto queda nítido aunque la red sea lenta. Un cambio chico (hasta 40 filas: el cursor de texto, un reloj, lo que se escribe) no reinicia el refinamiento; lo cambiado se vuelve a refinar enseguida.
 
 **CURSOR (receptor → técnico).** Con el flujo, el receptor deja de dibujar el puntero dentro de la imagen y manda su forma y posición (0 a 65535 sobre el ancho y el alto de la imagen) cada vez que cambian, revisando cada 15 ms. El técnico pone esa forma a su propio puntero sobre la imagen, que así responde en el acto. Dibuja el puntero remoto cuando no está moviendo el suyo, por ejemplo si la persona del otro lado mueve el mouse.
 

@@ -34,6 +34,8 @@ using std::min;
 
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <tuple>
 #include <string>
 #include <vector>
 
@@ -194,31 +196,131 @@ void redondeado(GraphicsPath& path, REAL x, REAL y, REAL w, REAL h, REAL r) {
     path.CloseFigure();
 }
 
-// Tamaño en píxeles que entra en el ancho dado (achica la letra si hace falta).
+// Recursos del hilo de interfaz. Los límites evitan acumular tamaños durante un arrastre.
+using FontKey = std::tuple<std::wstring, INT, REAL>;
+std::map<FontKey, std::unique_ptr<Font>> fonts;
+std::map<std::tuple<FontKey, std::wstring, bool>, RectF> measurements;
+std::unique_ptr<StringFormat> formats[2][3];
+
+const Font* uiFont(const wchar_t* family, INT style, REAL size) {
+    const FontKey key(family, style, size);
+    const auto found = fonts.find(key);
+    if (found != fonts.end()) return found->second.get();
+    if (fonts.size() >= 96) fonts.clear();
+    auto& font = fonts[key];
+    font = std::make_unique<Font>(family, size, style, UnitPixel);
+    return font.get();
+}
+
+const StringFormat* uiFormat(StringAlignment align, bool single = false) {
+    auto& format = formats[single ? 1 : 0][align];
+    if (!format) {
+        format = std::make_unique<StringFormat>();
+        format->SetAlignment(align);
+        format->SetLineAlignment(StringAlignmentCenter);
+        format->SetTrimming(StringTrimmingEllipsisCharacter);
+        if (single) format->SetFormatFlags(StringFormatFlagsNoWrap);
+    }
+    return format.get();
+}
+
+RectF measureText(Graphics& g, const std::wstring& text, const wchar_t* family, INT style, REAL size,
+                  bool typographic = false) {
+    const auto key = std::make_tuple(FontKey(family, style, size), text, typographic);
+    const auto found = measurements.find(key);
+    if (found != measurements.end()) return found->second;
+    if (measurements.size() >= 384) measurements.clear();
+    RectF box;
+    if (g.MeasureString(text.c_str(), -1, uiFont(family, style, size), PointF(0, 0),
+                        typographic ? StringFormat::GenericTypographic() : nullptr, &box) == Ok)
+        measurements.emplace(key, box);
+    return box;
+}
+
 REAL ajustar(Graphics& g, const std::wstring& texto, const wchar_t* familia, INT estilo, REAL tam, REAL ancho) {
     for (int i = 0; i < 12; ++i) {
-        Font f(familia, tam, estilo, UnitPixel);
-        RectF caja;
-        g.MeasureString(texto.c_str(), -1, &f, PointF(0, 0), &caja);
-        if (caja.Width <= ancho) break;
+        if (measureText(g, texto, familia, estilo, tam).Width <= ancho) break;
         tam *= 0.9f;
     }
     return tam;
 }
 
 void texto(Graphics& g, const std::wstring& t, const wchar_t* familia, INT estilo, REAL tam, uint32_t color,
-           const RectF& caja, StringAlignment horizontal) {
-    Font f(familia, tam, estilo, UnitPixel);
+           const RectF& caja, StringAlignment horizontal, bool single = false) {
     SolidBrush b(rgb(color));
-    StringFormat fmt;
-    fmt.SetAlignment(horizontal);
-    fmt.SetLineAlignment(StringAlignmentCenter);
-    fmt.SetTrimming(StringTrimmingEllipsisCharacter);
-    g.DrawString(t.c_str(), -1, &f, caja, &fmt, &b);
+    g.DrawString(t.c_str(), -1, uiFont(familia, estilo, tam), caja, uiFormat(horizontal, single), &b);
 }
 
 #include "access_ui.inc"
 #include "preferences.inc"
+
+struct Surface {
+    HDC dc = nullptr;
+    HBITMAP bmp = nullptr;
+    HGDIOBJ previous = nullptr;
+    int w = 0, h = 0;
+
+    void reset() {
+        if (dc) {
+            SelectObject(dc, previous);
+            DeleteDC(dc);
+        }
+        if (bmp) DeleteObject(bmp);
+        *this = {};
+    }
+
+    bool create(HDC reference, int width, int height) {
+        reset();
+        dc = CreateCompatibleDC(reference);
+        bmp = dc ? CreateCompatibleBitmap(reference, width, height) : nullptr;
+        previous = bmp ? SelectObject(dc, bmp) : nullptr;
+        if (!previous) {
+            reset();
+            return false;
+        }
+        w = width;
+        h = height;
+        return true;
+    }
+} respaldo, backdrop, decoration, plainHeader;
+
+// Las piezas no se superponen. Se guarda solo la página actual y se recompone
+// cada pieza sobre el fondo limpio, aun si la ventana pide un recorte pequeño.
+using PieceKey = std::tuple<REAL, REAL, REAL, REAL, uint32_t>;
+std::map<int, PieceKey> pieces;
+int decoratedPage = -1;
+int page = 0;
+
+template<class Paint>
+void cachedPiece(Graphics& g, int slot, RectF box, uint32_t variant, Paint paint) {
+    if (!backdrop.dc) { paint(g); return; }
+    if (decoratedPage != page) {
+        pieces.clear();
+        decoratedPage = page;
+    }
+    if (!decoration.dc && !decoration.create(backdrop.dc, backdrop.w, backdrop.h)) {
+        paint(g);
+        return;
+    }
+    const int x = std::max(0, static_cast<int>(std::floor(box.X)) - 2);
+    const int y = std::max(0, static_cast<int>(std::floor(box.Y)) - 2);
+    const int w = std::min(backdrop.w, static_cast<int>(std::ceil(box.GetRight())) + 2) - x;
+    const int h = std::min(backdrop.h, static_cast<int>(std::ceil(box.GetBottom())) + 2) - y;
+    const auto key = std::make_tuple(box.X, box.Y, box.Width, box.Height, variant);
+    if (pieces.find(slot) == pieces.end() || pieces[slot] != key) {
+        if (!BitBlt(decoration.dc, x, y, w, h, backdrop.dc, x, y, SRCCOPY)) { paint(g); return; }
+        Graphics layer(decoration.dc);
+        layer.SetSmoothingMode(SmoothingModeAntiAlias);
+        layer.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+        layer.SetClip(Rect(x, y, w, h));
+        paint(layer);
+        pieces[slot] = key;
+    }
+    HDC out = g.GetHDC();
+    const bool copied = out && BitBlt(out, x, y, w, h, decoration.dc, x, y, SRCCOPY);
+    if (out) g.ReleaseHDC(out);
+    if (!copied) paint(g);
+}
 
 #include "home.inc"
 
@@ -227,19 +329,7 @@ void texto(Graphics& g, const std::wstring& t, const wchar_t* familia, INT estil
 #include "settings_ui.inc"
 #include "dialogs.inc"
 
-void dibujar(HDC hdc, int ancho, int alto, const Vista* preview = nullptr) {
-    if (ancho <= 0 || alto <= 0) return;
-    const Vista v = preview ? *preview : leer_vista();
-    const Presentacion p = presentar(v);
-    const REAL W = static_cast<REAL>(ancho), H = static_cast<REAL>(alto);
-    // Escala respecto del diseño de referencia de 1366 x 768; acotada para pantallas extremas.
-    const REAL s = std::max(0.5f, std::min(2.8f, std::min(W / 1366.0f, H / 768.0f) * 1.15f));
-    const wchar_t* fuente = L"Segoe UI";
-
-    Graphics g(hdc);
-    g.SetSmoothingMode(SmoothingModeAntiAlias);
-    g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
-
+void drawBackground(Graphics& g, REAL W, REAL H, REAL s) {
     // Fondo: degradado azul noche, brillo cian arriba a la derecha y retícula tenue.
     {
         RectF todo(0, 0, W, H);
@@ -267,13 +357,55 @@ void dibujar(HDC hdc, int ancho, int alto, const Vista* preview = nullptr) {
             g.DrawLine(&reja, 0.f, y, W, y);
         }
     }
+}
 
-    if (destinationPassword && (settingsOpen || page)) {
+Vista paintedView;
+
+void dibujar(HDC hdc, int ancho, int alto, const Vista* preview = nullptr) {
+    if (ancho <= 0 || alto <= 0) return;
+    const Vista v = preview ? *preview : leer_vista();
+    if (!preview) paintedView = v;
+    const REAL W = static_cast<REAL>(ancho), H = static_cast<REAL>(alto);
+    const REAL s = std::clamp(std::min(W / 1366.f, H / 768.f) * 1.15f, .5f, 2.8f);
+    const HomeLayout layout(W, H);
+    static std::tuple<uint32_t, int, REAL> previousKey;
+    const bool waves = !layout.angosto && !groups[Appearance].fields[2].value;
+    const auto key = std::make_tuple(accent(), groups[Appearance].fields[2].value, waves ? layout.wave.X : 0.f);
+    if (backdrop.w != ancho || backdrop.h != alto || previousKey != key) {
+        decoration.reset();
+        plainHeader.reset();
+        pieces.clear();
+        if (backdrop.create(hdc, ancho, alto)) {
+            {
+                Graphics base(backdrop.dc);
+                base.SetSmoothingMode(SmoothingModeAntiAlias);
+                drawBackground(base, W, H, s);
+            }
+            // Ajustes comparte el fondo, pero no muestra las ondas.
+            if (waves && plainHeader.create(hdc, ancho, static_cast<int>(std::ceil(layout.wave.Height))) &&
+                BitBlt(plainHeader.dc, 0, 0, ancho, plainHeader.h, backdrop.dc, 0, 0, SRCCOPY)) {
+                Graphics base(backdrop.dc);
+                base.SetSmoothingMode(SmoothingModeAntiAlias);
+                paintSignal(base, layout.wave, accent());
+            } else plainHeader.reset();
+            previousKey = key;
+        }
+    }
+    bool copied = backdrop.dc && BitBlt(hdc, 0, 0, ancho, alto, backdrop.dc, 0, 0, SRCCOPY);
+    if (copied && settingsOpen && plainHeader.dc)
+        copied = BitBlt(hdc, 0, 0, ancho, plainHeader.h, plainHeader.dc, 0, 0, SRCCOPY) != FALSE;
+    Graphics g(hdc);
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+    if (!copied) drawBackground(g, W, H, s);
+    if (waves && !settingsOpen && (!copied || !plainHeader.dc)) paintSignal(g, layout.wave, accent());
+
+    if (destinationPassword && (settingsOpen || page) && (GetWindowLongW(destinationPassword, GWL_STYLE) & WS_VISIBLE)) {
         SendMessageW(destinationPassword, EM_SETPASSWORDCHAR, L'•', 0);
         ShowWindow(destinationPassword, SW_HIDE);
     }
     if (!settingsOpen) {
-        paintHome(g, W, H, v, p);
+        paintHome(g, W, H, v, presentar(v), layout, hdc);
         if (destinationPassword && !page) {
             const int size = static_cast<int>(std::clamp(passwordBox.Height * .42f, 10.f, 21.f));
             if (size != homeSize) {
@@ -283,60 +415,41 @@ void dibujar(HDC hdc, int ancho, int alto, const Vista* preview = nullptr) {
                 homeFont = font;
                 homeSize = size;
             }
-            positionEdit(destinationPassword, passwordBox, homeEye.Width + 4, size);
+            static RectF previousBox;
+            if (!previousBox.Equals(passwordBox) || !(GetWindowLongW(destinationPassword, GWL_STYLE) & WS_VISIBLE)) {
+                positionEdit(destinationPassword, passwordBox, homeEye.Width + 4, size);
+                previousBox = passwordBox;
+            }
         }
         return;
     }
 
     // Ajustes: barra superior con la marca y el estado.
     const REAL barra = std::max(52.0f, std::min(68.f,60.0f * s));
-    const REAL margen = std::max(16.0f, 32.0f * s);
     SolidBrush bBarra(rgb(kBarra, 235));
     g.FillRectangle(&bBarra, 0.0f, 0.0f, W, barra);
     Pen linea(rgb(kLinea), 1.0f);
     g.DrawLine(&linea, 0.0f, barra - 0.5f, W, barra - 0.5f);
-    paintPreferences(g,W,H,barra,s);
-    (void)margen;
-    (void)fuente;
+    paintPreferences(g, W, H, barra, s, escalaDe(g_principal), v);
 }
 
-// Doble búfer: se dibuja en memoria y se copia de una vez (sin parpadeo).
-// Entrada 044: el búfer de la ventana se conserva entre dibujos y solo se redibuja la zona
-// inválida. Dibujar Inicio completo cuesta ~80 ms a 1920x1080 (~240 ms en 4K) y se hacía con cada
-// tecla del ID: escribir se trababa, también al hacerlo a distancia durante una sesión.
-struct Respaldo {
-    HDC dc = nullptr;
-    HBITMAP bmp = nullptr;
-    HGDIOBJ previo = nullptr;
-    int w = 0, h = 0;
-} respaldo;
-
-void pintar(HWND hwnd, HDC destino, const RECT* zona = nullptr) {
+// El respaldo persiste entre dibujos. Se conserva también el hueco entre dos zonas de hover.
+void pintar(HWND hwnd, HDC destino, const RECT* zona = nullptr, HRGN region = nullptr) {
     RECT rc;
     GetClientRect(hwnd, &rc);
     const int w = rc.right - rc.left, h = rc.bottom - rc.top;
     if (w <= 0 || h <= 0) return;
     RECT parte = rc;
-    if (respaldo.dc == nullptr || respaldo.w != w || respaldo.h != h) {
-        if (respaldo.dc) { SelectObject(respaldo.dc, respaldo.previo); DeleteDC(respaldo.dc); }
-        if (respaldo.bmp) DeleteObject(respaldo.bmp);
-        respaldo = {};
-        respaldo.dc = CreateCompatibleDC(destino);
-        respaldo.bmp = respaldo.dc ? CreateCompatibleBitmap(destino, w, h) : nullptr;
-        if (!respaldo.bmp) {
-            if (respaldo.dc) DeleteDC(respaldo.dc);
-            respaldo = {};
-            return;
-        }
-        respaldo.previo = SelectObject(respaldo.dc, respaldo.bmp);
-        respaldo.w = w;
-        respaldo.h = h;
+    if (respaldo.w != w || respaldo.h != h) {
+        if (!respaldo.create(destino, w, h)) return;
+        region = nullptr;
     } else if (zona && !IsRectEmpty(zona)) {
         IntersectRect(&parte, zona, &rc);  // tamaño igual: el resto del búfer sigue vigente
     }
     if (IsRectEmpty(&parte)) return;
     const int guardado = SaveDC(respaldo.dc);
     IntersectClipRect(respaldo.dc, parte.left, parte.top, parte.right, parte.bottom);
+    if (region) ExtSelectClipRgn(respaldo.dc, region, RGN_AND);
     dibujar(respaldo.dc, w, h);
     RestoreDC(respaldo.dc, guardado);
     BitBlt(destino, parte.left, parte.top, parte.right - parte.left, parte.bottom - parte.top, respaldo.dc,
@@ -384,6 +497,35 @@ void copiar_codigo(HWND hwnd) {
 }
 
 #include "equipos.inc"
+
+RectF hoverBox(int id) {
+    if (id >= 1 && id <= 4) return menu[id - 1];
+    if (page == 0) {
+        const RectF boxes[] = {boton, entryBox, requestBox, recentBox, homeEye};
+        if (id >= 5 && id <= 9) return boxes[id - 5];
+    } else if (page == 2) {
+        const RectF boxes[] = {devices.login, devices.prev, devices.next, devices.search, devices.toggle, devices.add, devices.own};
+        if (id >= 10 && id <= 16) return boxes[id - 10];
+        // También cambia el borde de la tarjeta al pasar sobre cualquiera de sus acciones.
+        for (const auto& row : devices.rows)
+            if (id >= 20 && (id - 20) / kSlots == static_cast<int>(row.index)) return row.box;
+    }
+    return {};
+}
+
+template<class Invalidate>
+void changeHover(int next, Invalidate invalidate) {
+    if (next == hover) return;
+    for (int id : {hover, next}) {
+        const RectF box = hoverBox(id);
+        if (box.Width > 0) invalidate(paintBounds(box));
+    }
+    hover = next;
+}
+
+void updateHover(HWND window, int next) {
+    changeHover(next, [window](const RECT& r) { InvalidateRect(window, &r, FALSE); });
+}
 
 bool swallowDeviceRelease = false;
 constexpr wchar_t kInvalidPaste[] = L"El texto no es un ID válido de 9 cifras.";
@@ -460,8 +602,7 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             syncClipboard(hwnd);
             return 0;
         case WM_APP_ESTADO:
-            deviceUpdate(hwnd);
-            InvalidateRect(hwnd, nullptr, FALSE);
+            if (deviceUpdate(hwnd)) InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         case WM_APP_SESION:
             alCambiarSesion(hwnd, wp);
@@ -471,7 +612,7 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         case WM_SHOWWINDOW:
-            if (page == 2) {
+            if (showingDevices()) {
                 if (!wp) leaveDevices(hwnd);
                 else PostMessageW(hwnd, WM_APP_ESTADO, 0, 0);
             }
@@ -480,8 +621,11 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 1;  // todo el fondo lo pinta WM_PAINT
         case WM_PAINT: {
             PAINTSTRUCT ps;
+            HRGN region = CreateRectRgn(0, 0, 0, 0);
+            const bool complex = region && GetUpdateRgn(hwnd, region, FALSE) == COMPLEXREGION;
             HDC hdc = BeginPaint(hwnd, &ps);
-            pintar(hwnd, hdc, &ps.rcPaint);
+            pintar(hwnd, hdc, &ps.rcPaint, complex ? region : nullptr);
+            if (region) DeleteObject(region);
             EndPaint(hwnd, &ps);
             return 0;
         }
@@ -496,6 +640,9 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_DPICHANGED: {
             deviceDpi = LOWORD(wp) / 96.f;
+            backdrop.reset();
+            measurements.clear();
+            InvalidateRect(hwnd, nullptr, FALSE);
             // Windows 10+: al pasar a un monitor con otra escala se usa el rectángulo sugerido.
             const RECT* r = reinterpret_cast<const RECT*>(lp);
             SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
@@ -504,19 +651,13 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_MOUSEMOVE: {
             const int nuevo = settingsOpen ? 0 : hitTest(static_cast<REAL>(LOWORD(lp)), static_cast<REAL>(HIWORD(lp)));
-            if (nuevo != hover) {
-                hover = nuevo;
-                InvalidateRect(hwnd, nullptr, FALSE);
-            }
+            updateHover(hwnd, nuevo);
             TRACKMOUSEEVENT t = {sizeof t, TME_LEAVE, hwnd, 0};
             TrackMouseEvent(&t);
             return 0;
         }
         case WM_MOUSELEAVE:
-            if (hover) {
-                hover = 0;
-                InvalidateRect(hwnd, nullptr, FALSE);
-            }
+            updateHover(hwnd, 0);
             return 0;
         case WM_SETCURSOR:
             if (LOWORD(lp) == HTCLIENT && hover != 0) {
@@ -526,9 +667,9 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_TIMER:
             if (wp == kRefreshDevices) {
+                if (settingsOpen || page != 2) return 0;
                 syncDevices(hwnd);
-                refreshDevices();
-                InvalidateRect(hwnd, nullptr, FALSE);
+                if (devices.polling) refreshDevices();
                 return 0;
             }
             if (wp == kDeviceNotice || wp == kPasteError) {
@@ -591,6 +732,7 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 else {
                     for(int i=0;i<SectionCount;++i) if(groupBox[i].Contains(x,y)) {
                         selected=i; focused=0; settingsMessage.clear();
+                        syncDevices(hwnd);
                         InvalidateRect(hwnd,nullptr,FALSE);
                         return 0;
                     }
@@ -627,7 +769,7 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_CHAR:
-            if (!settingsOpen && page == 2 && !devices.list.empty()) {
+            if (!settingsOpen && page == 2 && devices.active && !devices.account.empty() && !devices.unlinked) {
                 if (wp == VK_BACK && !devices.query.empty()) devices.query.pop_back();
                 else if (wp >= 32 && wp < 0x10000 && devices.query.size() < 64)
                     devices.query += static_cast<wchar_t>(wp);
@@ -656,13 +798,15 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     selected = sectionOrder[(position + (wp == VK_LEFT ? SectionCount - 1 : 1)) % SectionCount];
                     settingsMessage.clear();
                     focused=0;
+                    syncDevices(hwnd);
                 }
                 if(wp==VK_DOWN || wp==VK_UP || wp==VK_TAB){
                     const int count = pendingPreferences() ? discardFocus + 1 : applyFocus;
                     const bool reverse = wp == VK_UP || (wp == VK_TAB && (GetKeyState(VK_SHIFT) & 0x8000));
                     for (int i = 0; i < count; ++i) {
                         focused = (focused + (reverse ? count - 1 : 1)) % count;
-                        if (focused >= applyFocus || groups[selected].fields[focused].key) break;
+                        if (focused >= applyFocus || groups[selected].fields[focused].key ||
+                            (selected == Account && focused == 1 && fieldBox[1].Width > 0)) break;
                     }
                 }
                 if(wp==VK_RETURN || wp==VK_SPACE)changePreference(focused);
@@ -691,6 +835,13 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_DESTROY:
+            decoration.reset();
+            plainHeader.reset();
+            respaldo.reset();
+            backdrop.reset();
+            fonts.clear();
+            measurements.clear();
+            for (auto& row : formats) for (auto& format : row) format.reset();
             leaveDevices(hwnd);
             if (background) tray(hwnd, NIM_DELETE);
             watchClipboard(hwnd, EstadoSesion{});

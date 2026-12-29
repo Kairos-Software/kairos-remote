@@ -112,7 +112,7 @@ def graficos(activos, contadores):
 @section_required('equipos')
 @sensitive_post_parameters('clave_usuario', 'clave_remoto')
 def ficha(request, pk):
-    equipo = get_object_or_404(Equipo.objects.select_related('cliente', 'cuenta'), pk=pk)
+    equipo = get_object_or_404(Equipo.objects.select_related('cliente', 'cuenta', 'sesion_cuenta'), pk=pk)
     puede_editar = request.user.has_perm('dispositivos.change_equipo')
     if request.method == 'POST':
         if not puede_editar:

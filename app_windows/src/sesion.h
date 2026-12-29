@@ -71,6 +71,7 @@ struct ViewerFrame {
     std::vector<uint8_t> pixels;
     uint32_t width = 0, height = 0;
     uint64_t sequence = 0;
+    uint32_t bytes = 0;  // entrada 048: tamaño comprimido, para medir la tasa en el visor
 };
 // Entrada 041 (técnico): el cuadro con esta secuencia ya se mostró; con flujo se confirma al otro equipo.
 void video_shown(uint64_t sequence, uint32_t generation);

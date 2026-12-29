@@ -11,6 +11,7 @@
     <h1>{{ equipo.alias|default:equipo.nombre_equipo|default:"Sin nombre" }}</h1>
     <div class="meta">
       {% if equipo.cuenta %}<span class="chip"><svg class="ico s"><use href="#i-usuario"/></svg>Cuenta · {{ equipo.cuenta.username }}</span>{% endif %}
+      {% if equipo.sesion_cuenta and equipo.sesion_cuenta_id != equipo.cuenta_id %}<span class="chip tenue">Sesión en la app · {{ equipo.sesion_cuenta.username }}</span>{% endif %}
       {% include 'dispositivos/presencia.html' with device=equipo disabled_label='Dado de baja' only %}
       {% if equipo.cliente %}<span class="chip"><svg class="ico s"><use href="#i-clientes"/></svg>{{ equipo.cliente }}</span>{% else %}<span class="chip" style="color:var(--ambar)">Sin cliente asignado</span>{% endif %}
       {% if equipo.ultima_senal %}<span class="chip"><svg class="ico s"><use href="#i-reloj"/></svg>Última señal hace {{ equipo.ultima_senal|timesince }}</span>{% endif %}

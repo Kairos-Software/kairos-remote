@@ -113,8 +113,13 @@ class Equipo(models.Model):
     alias = models.CharField('alias', max_length=120, blank=True)
     cliente = models.ForeignKey(Cliente, verbose_name='cliente', null=True, blank=True,
                                 on_delete=models.SET_NULL, related_name='equipos')
+    # Entrada 048: «cuenta» es a quién se agregó el equipo (Mis equipos, a pedido explícito); «sesion_cuenta»
+    # es con qué usuario se inició sesión en la app de este equipo. Iniciar sesión ya no agrega el equipo.
     cuenta = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                related_name='equipos_vinculados', editable=False)
+    sesion_cuenta = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name='sesión iniciada en la app', null=True,
+                                      blank=True, on_delete=models.SET_NULL, related_name='equipos_con_sesion',
+                                      editable=False)
     tipo = models.CharField('tipo de equipo', max_length=16, blank=True, choices=[
         ('pc', 'PC de escritorio'), ('notebook', 'Notebook'), ('all_in_one', 'All-in-one'),
         ('servidor', 'Servidor'), ('celular', 'Celular'), ('tablet', 'Tablet'), ('otro', 'Otro')])

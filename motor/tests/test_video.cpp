@@ -212,6 +212,52 @@ void measure_screen() {
     kr_capturer_close(cap);
 #endif
 }
+// Entrada 048: texto fino a 1 Mb/s. Con la tasa normal queda borroso; el refinamiento con el cuantizador
+// acotado (kr_encoder_set_quality) lo deja casi igual al original sin pasar por un fotograma clave.
+void test_refinement_quality() {
+    const uint32_t w = 1280, h = 720;
+    Picture text{w, h, std::vector<uint8_t>(static_cast<size_t>(w) * h * 4)};
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x) {
+            uint8_t* o = &text.px[(static_cast<size_t>(y) * w + x) * 4];
+            // «Letras» de 1 px: trazos verticales y horizontales cortos en renglones de 18 px.
+            const uint32_t fila = y % 18, col = x % 9;
+            const bool tinta = fila >= 4 && fila < 14 && ((col == 1 || col == 6) || (fila == 4 && col < 7) ||
+                                                        (fila == 9 && ((x / 9 + y / 18) % 3 == 0)));
+            o[0] = o[1] = o[2] = tinta ? 20 : 245;
+            o[3] = 255;
+        }
+    kr_encoder* enc = nullptr;
+    kr_decoder* dec = nullptr;
+    CHECK(kr_encoder_open(w, h, 60, 1000, &enc) == KR_OK);
+    CHECK(kr_decoder_open(&dec) == KR_OK);
+    if (!enc || !dec) return;
+    double antes = 0, despues = 0;
+    size_t tamano = 0;
+    const kr_image view = text.view();
+    for (int f = 0; f < 4; ++f) {
+        if (f == 3) CHECK(kr_encoder_set_quality(enc, 10) == KR_OK);
+        kr_packet pk{};
+        CHECK(kr_encoder_encode(enc, &view, f == 0, &pk) == KR_OK && pk.size > 0);
+        CHECK(f == 0 || !pk.keyframe);  // el refinamiento no es un fotograma clave
+        kr_image out{};
+        CHECK(kr_decoder_decode(dec, pk.data, pk.size, &out) == KR_OK);
+        if (f == 2) antes = mean_abs_error(text, out);
+        if (f == 3) { despues = mean_abs_error(text, out); tamano = pk.size; }
+#ifdef _WIN32
+        Sleep(90);
+#endif
+    }
+    std::printf("refinamiento a 1 Mb/s, 1280x720 con texto: error medio %.2f -> %.2f (cuadro de %zu bytes)\n", antes,
+                despues, tamano);
+    CHECK(despues < antes / 3 && despues < 2.5);  // medido: 7,98 -> 2,02
+    CHECK(kr_encoder_set_quality(enc, 0) == KR_OK);    // vuelve al normal
+    CHECK(kr_encoder_set_quality(enc, 3) == KR_ERR_ARGUMENT);
+    CHECK(kr_encoder_set_quality(enc, 64) == KR_ERR_ARGUMENT);
+    CHECK(kr_encoder_set_quality(nullptr, 10) == KR_ERR_ARGUMENT);
+    kr_decoder_close(dec);
+    kr_encoder_close(enc);
+}
 
 }  // namespace
 
@@ -224,6 +270,7 @@ int main() {
     test_rotation();
     test_corrupt_input();
     test_arguments();
+    test_refinement_quality();
     measure_screen();
     if (failures == 0) std::printf("OK: todas las pruebas de video\n");
     return failures == 0 ? 0 : 1;

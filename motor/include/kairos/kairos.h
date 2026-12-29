@@ -296,6 +296,9 @@ KR_API kr_status kr_encoder_encode(kr_encoder* encoder, const kr_image* image, i
 KR_API void kr_encoder_close(kr_encoder* encoder);
 /* Entrada 041: cambia la tasa objetivo sin reiniciar el codificador (sin fotograma clave). */
 KR_API kr_status kr_encoder_set_bitrate(kr_encoder* encoder, uint32_t bitrate_kbps);
+/* Entrada 048: cuantizador máximo (4..63) de los cuadros que siguen; 0 vuelve al normal. Sirve para que el
+ * refinamiento de una pantalla quieta deje el texto nítido aunque la tasa sea baja. */
+KR_API kr_status kr_encoder_set_quality(kr_encoder* encoder, uint32_t max_quantizer);
 
 KR_API kr_status kr_decoder_open(kr_decoder** out);
 /* Decodifica un paquete y entrega la imagen BGRA (válida hasta la próxima llamada). */

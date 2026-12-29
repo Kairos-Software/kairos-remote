@@ -5,6 +5,8 @@
 // Finalizar (requisito: el receptor ve la sesión y la puede terminar en cualquier momento).
 // Visor: ventana maximizada del técnico con la pantalla remota escalada y el botón Finalizar.
 
+#include "reescalar.h"
+
 const wchar_t kClaseAviso[] = L"KairosRemote.Aviso";
 const wchar_t kClaseVisor[] = L"KairosRemote.Visor";
 HWND g_aviso = nullptr, g_visor = nullptr;
@@ -56,6 +58,7 @@ struct Escalada {
     HDC dc = nullptr;
     HBITMAP bmp = nullptr;
     HGDIOBJ previo = nullptr;
+    void* bits = nullptr;  // entrada 048: sección DIB, se escribe directo con el escalador propio
     int w = 0, h = 0;
     uint64_t sequence = 0;
     bool suave = false, valida = false;
@@ -65,6 +68,29 @@ struct Escalada {
         *this = Escalada{};
     }
 } escalada;
+reescalar::Escalador escalador;
+
+// Entrada 048: lo que llega de verdad, a la vista en la barra (resolución, tasa y cuadros por segundo).
+struct Medicion {
+    DWORD desde = 0;
+    uint32_t cuadros = 0;
+    uint64_t bytes = 0;
+    uint32_t fps = 0, kbps = 0, ancho = 0, alto = 0;
+    bool lista = false;
+} medicion;
+
+// Búfer persistente del visor: un cuadro nuevo solo vuelve a dibujar la imagen, no la barra.
+struct BuferVisor {
+    HDC dc = nullptr;
+    HBITMAP bmp = nullptr;
+    HGDIOBJ previo = nullptr;
+    int w = 0, h = 0;
+    void liberar() {
+        if (dc) { SelectObject(dc, previo); DeleteDC(dc); }
+        if (bmp) DeleteObject(bmp);
+        *this = BuferVisor{};
+    }
+} buferVisor;
 
 LPCWSTR cursor_id(uint32_t shape) {
     static const LPCWSTR ids[] = {IDC_ARROW, IDC_IBEAM, IDC_HAND, IDC_WAIT, IDC_APPSTARTING, IDC_CROSS,
@@ -106,6 +132,39 @@ void pintarCon(HWND hwnd, HDC destino, F dibujo) {
     SelectObject(memoria, anterior);
     DeleteObject(bmp);
     DeleteDC(memoria);
+}
+
+template <typename F>
+void pintarVisor(HWND hwnd, HDC destino, const RECT& zona, F dibujo) {
+    RECT rc;
+    GetClientRect(hwnd, &rc);
+    const int w = rc.right - rc.left, h = rc.bottom - rc.top;
+    if (w <= 0 || h <= 0) return;
+    RECT parte = rc;
+    if (!buferVisor.dc || buferVisor.w != w || buferVisor.h != h) {
+        buferVisor.liberar();
+        buferVisor.dc = CreateCompatibleDC(destino);
+        buferVisor.bmp = buferVisor.dc ? CreateCompatibleBitmap(destino, w, h) : nullptr;
+        if (!buferVisor.bmp) { buferVisor.liberar(); pintarCon(hwnd, destino, dibujo); return; }
+        buferVisor.previo = SelectObject(buferVisor.dc, buferVisor.bmp);
+        buferVisor.w = w;
+        buferVisor.h = h;
+    } else {
+        IntersectRect(&parte, &zona, &rc);
+    }
+    if (IsRectEmpty(&parte)) return;
+    const int guardado = SaveDC(buferVisor.dc);
+    IntersectClipRect(buferVisor.dc, parte.left, parte.top, parte.right, parte.bottom);
+    dibujo(buferVisor.dc, static_cast<REAL>(w), static_cast<REAL>(h));
+    RestoreDC(buferVisor.dc, guardado);
+    BitBlt(destino, parte.left, parte.top, parte.right - parte.left, parte.bottom - parte.top, buferVisor.dc,
+           parte.left, parte.top, SRCCOPY);
+}
+
+// Un cuadro o el puntero nuevo: solo la imagen (la barra queda como estaba).
+void invalidarImagen(HWND hwnd) {
+    if (IsRectEmpty(&imageRect) || (pantallaCompleta && mostrarBarra)) InvalidateRect(hwnd, nullptr, FALSE);
+    else InvalidateRect(hwnd, &imageRect, FALSE);
 }
 
 // ---- Aviso ---------------------------------------------------------------------------------
@@ -366,7 +425,22 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
     const bool nuevo = !visible.pixels.empty() && (!hayMostrado || visible.sequence != ultimoMostrado);
     if (nuevo) {
         ultimoCuadroTick = GetTickCount();
-
+        const DWORD ahora = ultimoCuadroTick;
+        if (!medicion.desde) medicion.desde = ahora;
+        ++medicion.cuadros;
+        medicion.bytes += visible.bytes;
+        medicion.ancho = visible.width;
+        medicion.alto = visible.height;
+        if (ahora - medicion.desde >= 1000) {
+            const DWORD periodo = ahora - medicion.desde;
+            medicion.fps = static_cast<uint32_t>((medicion.cuadros * 1000ull + periodo / 2) / periodo);
+            medicion.kbps = static_cast<uint32_t>(medicion.bytes * 8 / periodo);
+            medicion.cuadros = 0;
+            medicion.bytes = 0;
+            medicion.desde = ahora;
+            medicion.lista = true;
+            InvalidateRect(g_visor, nullptr, FALSE);  // la barra muestra la medición nueva (una vez por segundo)
+        }
     }
     [&](const std::vector<uint8_t>& bgra, uint32_t fw, uint32_t fh) {
         if (fw == 0 || fh == 0 || bgra.size() < static_cast<size_t>(fw) * fh * 4) return;
@@ -391,17 +465,30 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
             escalada.suave != suave) {
             if (escalada.w != dw || escalada.h != dh || !escalada.dc) {
                 escalada.liberar();
+                BITMAPINFO di = bi;
+                di.bmiHeader.biWidth = dw;
+                di.bmiHeader.biHeight = -dh;
                 escalada.dc = CreateCompatibleDC(hdc);
-                escalada.bmp = escalada.dc ? CreateCompatibleBitmap(hdc, dw, dh) : nullptr;
-                if (!escalada.bmp) { escalada.liberar(); }
+                escalada.bmp = escalada.dc ? CreateDIBSection(hdc, &di, DIB_RGB_COLORS, &escalada.bits, nullptr, 0)
+                                           : nullptr;
+                if (!escalada.bmp || !escalada.bits) { escalada.liberar(); }
                 else { escalada.previo = SelectObject(escalada.dc, escalada.bmp); escalada.w = dw; escalada.h = dh; }
             }
             HDC destino = escalada.dc ? escalada.dc : hdc;
             const int ox = escalada.dc ? 0 : dx, oy = escalada.dc ? 0 : dy;
-            SetStretchBltMode(destino, suave ? HALFTONE : COLORONCOLOR);
-            SetBrushOrgEx(destino, 0, 0, nullptr);
-            StretchDIBits(destino, ox, oy, dw, dh, 0, 0, static_cast<int>(fw), static_cast<int>(fh), bgra.data(), &bi,
-                          DIB_RGB_COLORS, SRCCOPY);
+            // Entrada 048: achicar con el escalador propio (~4 ms) en lugar de HALFTONE (~29 ms por cuadro).
+            bool hecho = false;
+            if (suave && escalada.bits && dw <= static_cast<int>(fw) && dh <= static_cast<int>(fh)) {
+                GdiFlush();
+                hecho = escalador.achicar(bgra.data(), fw, fh, static_cast<size_t>(fw) * 4, static_cast<uint32_t>(dw),
+                                          static_cast<uint32_t>(dh), static_cast<uint8_t*>(escalada.bits));
+            }
+            if (!hecho) {
+                SetStretchBltMode(destino, suave ? HALFTONE : COLORONCOLOR);
+                SetBrushOrgEx(destino, 0, 0, nullptr);
+                StretchDIBits(destino, ox, oy, dw, dh, 0, 0, static_cast<int>(fw), static_cast<int>(fh), bgra.data(),
+                              &bi, DIB_RGB_COLORS, SRCCOPY);
+            }
             escalada.valida = escalada.dc != nullptr;
             escalada.sequence = visible.sequence;
             escalada.suave = suave;
@@ -427,6 +514,11 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
         }
     }
 
+    // Entrada 048: un cuadro nuevo invalida solo la imagen; la barra (GDI+) se dibuja si toca la zona.
+    RECT recorte{};
+    if (hayImagen && GetClipBox(hdc, &recorte) != NULLREGION && recorte.top >= static_cast<LONG>(barraPx) &&
+        !(pantallaCompleta && mostrarBarra))
+        return;
     Graphics g(hdc);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
@@ -472,6 +564,14 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
         const std::wstring title = android && titleWidth < 300.f * u ? L"" : L"Viendo la pantalla de ";
         texto(g, title + formatear_codigo(s.otro), L"Segoe UI", FontStyleBold, 15.f * u, kTexto,
               RectF(tx, 0, std::max(10.f, titleWidth), barra), StringAlignmentNear);
+    }
+    // Entrada 048: lo que llega de verdad, para saber si es la red o el equipo.
+    if (medicion.lista && !android && titleWidth >= 560.f * u) {
+        wchar_t dato[96];
+        swprintf(dato, 96, L"%u×%u · %u,%u Mbps · %u FPS", medicion.ancho, medicion.alto, medicion.kbps / 1000,
+                 medicion.kbps % 1000 / 100, medicion.fps);
+        texto(g, dato, L"Segoe UI", FontStyleRegular, 12.f * u, kTenue,
+              RectF(left - 132.f * u - 280.f * u, 0, 266.f * u, barra), StringAlignmentFar);
     }
     if (!android || left >= 148.f * u) {
         const RectF chip(left - 132.f * u, (barra - 26.f * u) / 2, 118.f * u, 26.f * u);
@@ -619,7 +719,7 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
-            pintarCon(hwnd, hdc, dibujarVisor);
+            pintarVisor(hwnd, hdc, ps.rcPaint, dibujarVisor);
             EndPaint(hwnd, &ps);
             return 0;
         }
@@ -635,7 +735,7 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (PtInRect(&imageRect, p)) {
                     const bool antes = punteroLocalManda(leer_sesion());
                     ultimoMovimientoLocal = GetTickCount();
-                    if (!antes && hayCursorRemoto) InvalidateRect(hwnd, nullptr, FALSE);  // ocultar el dibujado
+                    if (!antes && hayCursorRemoto) invalidarImagen(hwnd);  // ocultar el dibujado
                 }
             }
             const uint32_t nuevo = viewerButton(lp);
@@ -702,6 +802,8 @@ void actualizarVisor(const EstadoSesion& s) {
         mostrarBarra = true;
         ultimoCuadroTick = ultimoMovimientoLocal = 0;
         escalada.liberar();
+        buferVisor.liberar();
+        medicion = Medicion{};
         androidControl = s.platform == KR_PLATFORM_ANDROID && (s.permisos & KR_PERM_CONTROL);
         imageRect = {};
         wchar_t titulo[96];
@@ -738,13 +840,13 @@ void alCambiarSesion(HWND principal, WPARAM fotograma) {
                     GetCursorPos(&p);
                     if (WindowFromPoint(p) == g_visor) SendMessageW(g_visor, WM_SETCURSOR, reinterpret_cast<WPARAM>(g_visor), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
                 }
-                if (!punteroLocalManda(leer_sesion())) InvalidateRect(g_visor, nullptr, FALSE);
+                if (!punteroLocalManda(leer_sesion())) invalidarImagen(g_visor);
             }
         }
         return;
     }
     if (fotograma) {
-        if (g_visor) InvalidateRect(g_visor, nullptr, FALSE);
+        if (g_visor) invalidarImagen(g_visor);
         return;
     }
     const EstadoSesion s = leer_sesion();

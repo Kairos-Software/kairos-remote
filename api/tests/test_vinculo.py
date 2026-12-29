@@ -50,7 +50,7 @@ class LinkTests(Base):
             self.assertEqual(result.json(), {'error': 'credenciales'})
         User.objects.update(is_active=False)
         self.assertEqual(self.post().status_code, 403)
-        self.assertIsNone(Equipo.objects.get().cuenta_id)
+        self.assertIsNone(Equipo.objects.get().sesion_cuenta_id)
 
     def test_body(self):
         for data in ('{', '[]', '{}', b'\xff', {'usuario': 'ana'}, dict(self.data, usuario='a'*151),

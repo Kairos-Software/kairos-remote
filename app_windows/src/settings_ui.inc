@@ -7,7 +7,11 @@ void drawSwitch(Graphics& g, RectF r, bool on) {
     g.FillEllipse(&dot, r.X + (on ? r.Width - r.Height : 0) + pad, r.Y + pad, size, size);
 }
 
-void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dpi = escalaDe(g_principal)) {
+RectF paintOwnDevice(Graphics& g, RectF box, REAL u, const Vista& view, bool settings);
+std::wstring accountNotice(const Vista& v);
+
+void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dpi = escalaDe(g_principal),
+                      const Vista& v = leer_vista()) {
     const bool narrow = w < 680;
     const REAL u = std::clamp(std::min({std::max(scale, dpi), w / 790.f, h / 570.f}), .88f, 1.65f);
     const REAL pad = narrow ? 10.f : 24.f * u;
@@ -52,7 +56,6 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dp
     const int rows = selected == General ? 4 : 3;
     const REAL line = std::min(102.f * u, (room - title - bar - noteHeight) / rows);
     label(RectF(x + 3, y, width - 6, title), groups[selected].name, 22 * u, kTexto, true);
-    const Vista v = leer_vista();
     for (int i = 0; i < 4; ++i) {
         fieldBox[i] = {};
         const auto& field = groups[selected].fields[i];
@@ -63,8 +66,8 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dp
         std::wstring caption = field.caption, desc = field.description, value = field.values[field.draft];
         if (selected == General && i == 1 && isInstalled) value = L"Instalado";
         if (selected == Account && !v.account.empty()) {
-            caption = L"Vinculado a " + (v.name.empty() ? v.account : v.name + L" (" + v.account + L")");
-            desc = L"Cerrar sesión desvincula este equipo del panel.";
+            caption = L"Sesión de " + (v.name.empty() ? v.account : v.name + L" (" + v.account + L")");
+            desc = L"Podés ver y administrar tus equipos.";
             value = L"Cerrar sesión";
         }
         if (selected == Account && v.accountBusy) value = L"En curso…";
@@ -112,8 +115,17 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dp
         label(RectF(x, box.Y + line * .45f, width, line * .5f), L"Grupo Kairos  ·  Versión " + std::wstring(ver.begin(), ver.end()),
               15 * u, accent(), false, StringAlignmentCenter);
     }
-    const auto& note = selected == Account && settingsMessage.empty() ? v.accountMessage : settingsMessage;
-    label(RectF(x, y + title + (selected == Account ? 1 : rows) * line, width, noteHeight),
+    const bool signedIn = selected == Account && !v.account.empty();
+    if (signedIn) {
+        const RectF box(x, y + title + line, width,
+                        std::min(2 * line - 4 * u, (width < 565 * u ? 124 : 90) * u));
+        fieldBox[1] = paintOwnDevice(g, box, std::min(u, box.Height / 96), v, true);
+    }
+    const auto note = signedIn ? accountNotice(v) :
+        selected == Account && settingsMessage.empty() ? v.accountMessage : settingsMessage;
+    const REAL noteY = signedIn ? y + title + line + std::min(2 * line, (width < 565 * u ? 128 : 94) * u) :
+        y + title + (selected == Account ? 1 : rows) * line;
+    label(RectF(x, noteY, width, noteHeight),
           note, 14 * u, note == L"Cambios guardados" ? kVerde : kTenue);
     applyBox = discardBox = {};
     if (pending) {

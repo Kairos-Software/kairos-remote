@@ -20,7 +20,7 @@ class AccountDevicesTests(TestCase):
     def setUpTestData(cls):
         cls.user = User.objects.create_user('ana')
         cls.other = User.objects.create_user('otra')
-        cls.source = Equipo.objects.create(codigo=123456789, cuenta=cls.user, nombre_equipo='Zeta',
+        cls.source = Equipo.objects.create(codigo=123456789, cuenta=cls.user, sesion_cuenta=cls.user, nombre_equipo='Zeta',
                                            token_hash=hash_token(bytes.fromhex(cls.token)))
         cls.now = timezone.now()
         cls.target = Equipo.objects.create(
@@ -51,7 +51,7 @@ class AccountDevicesTests(TestCase):
             for token in ('mal', '01'*32):
                 self.assert_error(self.post(path=path, token=token), 401, 'token_invalido')
         for account, disabled, active in ((None, None, True), (self.user, self.now, True), (self.user, None, False)):
-            Equipo.objects.filter(pk=self.source.pk).update(cuenta=account, baja=disabled)
+            Equipo.objects.filter(pk=self.source.pk).update(sesion_cuenta=account, baja=disabled)
             User.objects.filter(pk=self.user.pk).update(is_active=active)
             for path in (self.devices, self.password):
                 self.assert_error(self.post(path=path), 403, 'sin_cuenta')

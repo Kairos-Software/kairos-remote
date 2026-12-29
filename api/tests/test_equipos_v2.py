@@ -22,7 +22,7 @@ class DevicesV2Tests(TestCase):
         cls.user = User.objects.create_user('ana')
         cls.other = User.objects.create_user('beto')
         now = timezone.now()
-        cls.source = Equipo.objects.create(codigo=123456789, cuenta=cls.user, nombre_equipo='Zeta',
+        cls.source = Equipo.objects.create(codigo=123456789, cuenta=cls.user, sesion_cuenta=cls.user, nombre_equipo='Zeta',
                                            token_hash=hash_token(bytes.fromhex(cls.token)), ultima_senal=now)
         cls.foreign = Equipo.objects.create(codigo=234567891, cuenta=cls.other, nombre_equipo='Alfa',
                                             token_hash=b'f' * 32, ultima_senal=now,
