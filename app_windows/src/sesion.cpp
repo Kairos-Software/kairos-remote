@@ -11,6 +11,7 @@
 #include "control.h"
 #include "tramas.h"
 #include "trabajador.h"
+#include "escala.h"
 
 #include <process.h>
 
@@ -273,6 +274,11 @@ unsigned __stdcall hilo_captura(void*) {
     uint64_t secuencia = 0;
     DWORD ultima_clave = 0, ultimo_envio = GetTickCount();
     DWORD ultimo_cambio = 0, ultimo_refinamiento = 0;
+    // Entrada 046: resolución según lo que sostiene la red (100, 75 o 50 %); w y h son los de la captura.
+    escala::Selector selector;
+    unsigned nivel = 0;
+    uint32_t ew = 0, eh = 0;  // tamaño que se codifica
+    std::vector<uint8_t> reducida;
     unsigned refinamientos = 0;
     constexpr size_t kEnvios = 64;  // momento de envío de los últimos VIDEO, por secuencia
     DWORD envios[kEnvios] = {};
@@ -359,17 +365,22 @@ unsigned __stdcall hilo_captura(void*) {
                 libres = 0;
             }
             if (nueva != kbpsActual && (enc == nullptr || kr_encoder_set_bitrate(enc, nueva) == KR_OK)) kbpsActual = nueva;
+            if (w > 1 && h > 1 && selector.actualizar(kbpsActual, kbps, w, h)) nivel = selector.nivel;
             frenados = 0;
             evaluacion = t0;
         }
         kr_image img;
         if (room && kr_capturer_frame(cap, &img) == KR_OK) {
-            if (enc == nullptr || img.width != w || img.height != h) {
+            uint32_t ow = img.width, oh = img.height;
+            if (nivel) escala::medida(img.width, img.height, nivel, ow, oh);
+            if (enc == nullptr || img.width != w || img.height != h || ow != ew || oh != eh) {
                 kr_encoder_close(enc);
                 enc = nullptr;
                 w = img.width;
                 h = img.height;
-                if (kr_encoder_open(w, h, fps, kbpsActual, &enc) != KR_OK) {
+                ew = ow;
+                eh = oh;
+                if (kr_encoder_open(ew, eh, fps, kbpsActual, &enc) != KR_OK) {
                     fin_por_error_local(L"No se pudo preparar el video de la pantalla.");
                     break;
                 }
@@ -391,10 +402,15 @@ unsigned __stdcall hilo_captura(void*) {
                 ++refinamientos;
                 ultimo_refinamiento = t0;
             }
+            kr_image fuente = img;
+            if ((cambio || refinar) && (ew != w || eh != h)) {
+                if (!escala::achicar(img.pixels, w, h, img.stride, ew, eh, reducida)) continue;
+                fuente = {reducida.data(), ew, eh, ew * 4};
+            }
             if (cambio || refinar) {
                 kr_packet pk;
                 const DWORD cadaClave = flujo ? kClaveFlujoMs : kClaveCadaMs;
-                if (kr_encoder_encode(enc, &img, forzar || t0 - ultima_clave >= cadaClave ? 1 : 0, &pk) == KR_OK &&
+                if (kr_encoder_encode(enc, &fuente, forzar || t0 - ultima_clave >= cadaClave ? 1 : 0, &pk) == KR_OK &&
                     pk.size > 0) {
                     forzar = true;  // si falla el empaquetado, resincronizar
 
@@ -403,8 +419,8 @@ unsigned __stdcall hilo_captura(void*) {
                     std::memcpy(m.session_id, sesion, sizeof sesion);
                     envios[secuencia % kEnvios] = t0;
                     m.sequence = secuencia++;
-                    m.width = w;
-                    m.height = h;
+                    m.width = ew;
+                    m.height = eh;
                     m.keyframe = pk.keyframe;
                     m.data = pk.data;
                     m.size = pk.size;

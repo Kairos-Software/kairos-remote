@@ -3,6 +3,7 @@
 #include "sesion.h"
 #include "installation.h"
 #include "control.h"
+#include "escala.h"
 #include "teclado_android.h"
 #include "identidad.h"
 #include "trabajador.h"
@@ -154,6 +155,70 @@ void test_events() {
     CHECK(build_inputs(m, events) == 1 && static_cast<LONG>(events[0].mi.mouseData) == -120);
 }
 
+// Entrada 046: escalado dinámico de la resolución.
+void test_escala() {
+    uint32_t ow = 0, oh = 0;
+    escala::medida(1920, 1080, 0, ow, oh);
+    CHECK(ow == 1920 && oh == 1080);
+    escala::medida(1920, 1080, 1, ow, oh);
+    CHECK(ow == 1440 && oh == 810);
+    escala::medida(1366, 768, 2, ow, oh);
+    CHECK(ow == 682 && oh == 384);  // pares
+    escala::medida(100, 70, 2, ow, oh);
+    CHECK(ow == 64 && oh == 64);    // nunca menos de 64
+    escala::medida(1920, 1080, 9, ow, oh);
+    CHECK(ow == 960 && oh == 540);  // nivel fuera de rango: el más chico
+
+    // Promedio de área: un tablero 2x2 de blanco y negro achicado a la mitad da gris parejo, y un
+    // degradado conserva sus extremos.
+    std::vector<uint8_t> tablero(8 * 8 * 4), out;
+    for (uint32_t y = 0; y < 8; ++y)
+        for (uint32_t x = 0; x < 8; ++x)
+            for (int k = 0; k < 4; ++k) tablero[(y * 8 + x) * 4 + k] = ((x + y) % 2) ? 255 : 0;
+    CHECK(escala::achicar(tablero.data(), 8, 8, 32, 4, 4, out) && out.size() == 4 * 4 * 4);
+    bool parejo = true;
+    for (auto v : out) parejo = parejo && (v == 127 || v == 128);
+    CHECK(parejo);
+    std::vector<uint8_t> degradado(256 * 2 * 4);
+    for (uint32_t x = 0; x < 256; ++x)
+        for (uint32_t y = 0; y < 2; ++y)
+            for (int k = 0; k < 4; ++k) degradado[(y * 256 + x) * 4 + k] = static_cast<uint8_t>(x);
+    CHECK(escala::achicar(degradado.data(), 256, 2, 1024, 192, 2, out));
+    CHECK(out[0] <= 1 && out[191 * 4] >= 253);  // extremos conservados al 75 %
+    // Con relleno al final de cada fila (stride mayor que el ancho).
+    std::vector<uint8_t> relleno(4 * 40, 200);
+    CHECK(escala::achicar(relleno.data(), 4, 4, 40, 2, 2, out) && out[0] == 200 && out[15] == 200);
+    // Argumentos inválidos.
+    CHECK(!escala::achicar(nullptr, 8, 8, 32, 4, 4, out));
+    CHECK(!escala::achicar(tablero.data(), 8, 8, 31, 4, 4, out));   // stride corto
+    CHECK(!escala::achicar(tablero.data(), 8, 8, 32, 9, 4, out));   // agrandar no
+    CHECK(!escala::achicar(tablero.data(), 8, 8, 32, 0, 4, out));
+
+    {  // costo por cuadro a 1920x1080 (se informa; con red lenta los FPS ya son bajos)
+        std::vector<uint8_t> grande(1920u * 1080u * 4u, 90);
+        LARGE_INTEGER f, a0, a1;
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a0);
+        CHECK(escala::achicar(grande.data(), 1920, 1080, 7680, 1440, 810, out));
+        QueryPerformanceCounter(&a1);
+        const double ms75 = (a1.QuadPart - a0.QuadPart) * 1000.0 / f.QuadPart;
+        QueryPerformanceCounter(&a0);
+        CHECK(escala::achicar(grande.data(), 1920, 1080, 7680, 960, 540, out));
+        QueryPerformanceCounter(&a1);
+        std::printf("achicar 1920x1080: %.1f ms al 75 %%, %.1f ms al 50 %%\n", ms75,
+                    (a1.QuadPart - a0.QuadPart) * 1000.0 / f.QuadPart);
+    }
+    // Selector: baja enseguida cuando la red no alcanza y sube tras 5 s estables, de a un nivel.
+    escala::Selector sel;
+    CHECK(!sel.actualizar(8000, 8000, 1920, 1080) && sel.nivel == 0);  // 8 Mb/s: 1080p completo
+    CHECK(sel.actualizar(2600, 8000, 1920, 1080) && sel.nivel == 1);   // ~2,6 Mb/s: 75 %
+    CHECK(sel.actualizar(1000, 8000, 1920, 1080) && sel.nivel == 2);   // 1 Mb/s: 50 %
+    for (int i = 0; i < 4; ++i) CHECK(!sel.actualizar(8000, 8000, 1920, 1080) && sel.nivel == 2);
+    CHECK(sel.actualizar(8000, 8000, 1920, 1080) && sel.nivel == 1);   // 5 s estables: sube uno
+    CHECK(!sel.actualizar(3000, 8000, 1920, 1080) && sel.nivel == 1);  // alcanza para 75 %: se queda
+    CHECK(sel.actualizar(8000, 3000, 1920, 1080) == false && sel.nivel == 1);  // «Ahorro» elegido manda
+}
+
 void test_attempts() {
     AccessAttempts attempts;
     uint8_t other[32]{};
@@ -217,6 +282,45 @@ bool read_frame(DWORD timeout_ms, uint8_t& type, std::vector<uint8_t>& body) {
     body.resize(h.payload_length);
     if (h.payload_length) receive(body.data(), body.size());
     return true;
+}
+
+// Entrada 046: con poca tasa elegida, el equipo asistido pasa a 50 % de resolución al primer segundo.
+void test_flow_scaling(kr_msg_session_request request) {
+    CHECK(update_session_options({true, 30, 1000}));  // 1 Mb/s: 1280x720 no alcanza, 640x360 sí
+    request.features = KR_FEATURE_FLOW;
+    request.session_id[0] ^= 0x46;
+    transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);
+    wait_until([] { return leer_sesion().rol == Rol::Preguntado; });
+    responder_solicitud(1, leer_sesion().generation);
+    InterlockedExchange(&movingCapture, 1);
+    start_sharing(leer_sesion().generation);
+    kr_msg_session_accept grant{};
+    expect(KR_FRAME_SESSION_ACCEPT, grant, kr_msg_decode_session_accept);
+    uint8_t type = 0;
+    std::vector<uint8_t> body;
+    uint32_t first = 0, smallest = 0;
+    const DWORD inicio = GetTickCount();
+    while (GetTickCount() - inicio < 2500 && read_frame(600, type, body)) {
+        if (type != KR_FRAME_VIDEO) continue;
+        kr_msg_video v{};
+        CHECK(kr_msg_decode_video(body.data(), body.size(), &v) == KR_OK);
+        if (!first) first = v.width;
+        if (!smallest || v.width < smallest) smallest = v.width;
+        kr_msg_video_ack acuse{};
+        std::memcpy(acuse.session_id, request.session_id, 16);
+        acuse.sequence = v.sequence;
+        transmit(KR_FRAME_VIDEO_ACK, acuse, kr_msg_encode_video_ack);
+        if (smallest == 640) break;
+    }
+    std::printf("escalado: primer cuadro %u px, después %u px\n", first, smallest);
+    CHECK(first == 1280 && smallest == 640);
+    InterlockedExchange(&movingCapture, 0);
+    terminar_sesion();
+    for (;;) {
+        CHECK(read_frame(2000, type, body));
+        if (type == KR_FRAME_CLOSE || type == 0) break;
+    }
+    CHECK(update_session_options({true, 30, 4000}));
 }
 
 // Entrada 041, equipo asistido: con flujo, como mucho 2 VIDEO sin acuse, el puntero aparte y
@@ -516,6 +620,7 @@ void test_sessions() {
         expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
     }
     if (!benchmark) test_flow_sharing(request);
+    if (!benchmark) test_flow_scaling(request);
     transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);
     wait_until([] { return leer_sesion().rol == Rol::Preguntado; });
     responder_solicitud(1, leer_sesion().generation);
@@ -591,6 +696,7 @@ int main(int argc, char** argv) {
     CHECK(installation::command(L"C:\\Kairos Remote\\app.exe", L"/segundo-plano") ==
           L"\"C:\\Kairos Remote\\app.exe\" /segundo-plano");
     test_events();
+    test_escala();
     test_attempts();
     test_sessions();
     WSACleanup();

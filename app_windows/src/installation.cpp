@@ -207,7 +207,7 @@ bool install() {
     if (!current() && !replace_target(source, path)) return false;
     make_shortcut(path);  // sin acceso directo la app igual queda instalada y se inicia con Windows
     const std::wstring version = version_of(path);
-    const std::wstring shown = version.size() > 2 ? version.substr(0, version.rfind(L'.')) : L"0.5.3";
+    const std::wstring shown = version.size() > 2 ? version.substr(0, version.rfind(L'.')) : L"0.5.4";
     return store(uninstallKey, L"DisplayName", L"Kairos Remote") &&
         store(uninstallKey, L"Publisher", L"Grupo Kairos") &&
         store(uninstallKey, L"DisplayVersion", shown) &&

@@ -114,6 +114,12 @@ Vectores de prueba (PBKDF2, 100000 iteraciones, 32 bytes):
 
 **Ajuste de calidad.** Con el flujo, el receptor mide cada segundo cuántas veces tuvo que esperar un acuse. Si fueron más de un tercio de los cuadros por segundo, baja la tasa de bits un 30 % (mínimo 500 kb/s) sin reiniciar el codificador. Tras 3 segundos fluidos la sube de a poco, hasta la que eligió la persona en Ajustes.
 
+**Resolución dinámica (entrada 046).** El receptor puede cambiar el ancho y el alto del VIDEO en medio de la sesión: 100 %, 75 % o 50 % de su pantalla.
+- **Cuándo cambia:** según la tasa que el ajuste de calidad logra sostener. Hace falta alrededor de 0,07 bits por píxel y cuadro a 30 FPS para que el texto se lea.
+- **Ritmo:** baja enseguida y sube de a un nivel tras 5 s estables.
+- **Cada cambio** empieza con un fotograma clave.
+- **Coordenadas:** INPUT y CURSOR siguen en 0..65535 sobre la imagen, así que el control no cambia.
+
 **CURSOR (receptor → técnico).** Con el flujo, el receptor deja de dibujar el puntero dentro de la imagen y manda su forma y posición (0 a 65535 sobre el ancho y el alto de la imagen) cada vez que cambian, revisando cada 15 ms. El técnico pone esa forma a su propio puntero sobre la imagen, que así responde en el acto. Dibuja el puntero remoto cuando no está moviendo el suyo, por ejemplo si la persona del otro lado mueve el mouse.
 
 | `shape` | Forma | `shape` | Forma |

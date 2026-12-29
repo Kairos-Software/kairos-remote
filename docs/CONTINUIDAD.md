@@ -4,7 +4,9 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 045 · Claude (con ChatGPT/Codex) · 2026-12-29
+**Actualizado:** entrada 046 · Claude · 2026-12-29
+
+**Novedad 046 (Windows 0.5.4):** resolución dinámica. Con una red lenta, el equipo asistido achica la imagen al 75 % o al 50 % antes de codificarla, en lugar de mandar la completa con bloques, y la vuelve a subir cuando la red se recupera.
 
 **Novedad 045 (Windows 0.5.3):**
 - **«Mis equipos»:** cada usuario ve lo suyo; un administrador ve todos si lo pide, con usuario y cliente. Se puede agregar un equipo por ID.
@@ -1832,3 +1834,79 @@ Límites, riesgos o pendientes:
 - **Android** no tiene todavía pantalla completa ni «Mis equipos».
 
 Próximo paso: actualizar todas las PC a 0.5.3 y probar.
+
+## 046 · Claude · Resolución dinámica según la red (y respuesta sobre WebRTC, UDP y Coturn)
+Pedido del usuario:
+- Compartió una recomendación sobre WebRTC/UDP, H.264 o VP8 de baja latencia, captura de regiones cambiadas, Coturn (STUN/TURN), escalado de resolución, FPS adaptativos y control de congestión, con los datos de la VPS (KVM 1: 1 núcleo, 4 GB, 4 TB de tráfico, São Paulo).
+- Pidió: «que cuando conecta detecte según la velocidad de internet del dispositivo qué tecnología utilizar para que la imagen no sea pixelada, esté en tiempo real y fluida», sin romper nada de lo demás de la VPS.
+
+Decisiones del propietario: ninguna nueva.
+
+Comparación con lo que ya existía:
+- Video con compresión entre cuadros: VP8 desde la entrada 031.
+- Captura: Desktop Duplication (DXGI) en Windows 8 o posterior y GDI en 7.
+- La VPS solo reenvía, sin recomprimir.
+- Ajuste de la tasa según la red: entradas 041 y 044.
+- FPS adaptativos: sin cambios no se envía nada, con cuadros de refinamiento desde la entrada 045.
+- **Faltaba el escalado de resolución:** es lo que agrega esta entrada.
+- **UDP, P2P y Coturn quedan como etapa aparte:** necesitan un transporte nuevo, compatible con Vista y 7 y con cifrado propio. Instalar Coturn en la VPS antes de que las apps lo usen no cambiaría nada, así que no se tocó la VPS para eso.
+
+Cambios y archivos:
+- `app_windows/src/escala.h` (nuevo):
+  - `medida` calcula 100, 75 o 50 %, en pares y con un mínimo de 64 px;
+  - `achicar` promedia por área, separable y en punto fijo de 32 bits;
+  - `Selector` baja enseguida si la tasa sostenida no alcanza para el nivel y sube de a uno tras 5 s.
+- `app_windows/src/sesion.cpp`:
+  - el selector se evalúa cada segundo, junto con el ajuste de tasa;
+  - se codifica al tamaño elegido, reabriendo el codificador con fotograma clave;
+  - el cambio de imagen y el puntero se siguen midiendo sobre la captura completa.
+- `motor/tests/test_control.cpp`:
+  - pruebas de `medida`, `achicar` (tablero, degradado, relleno y casos inválidos) y del selector;
+  - prueba de punta a punta: con 1 Mb/s, el primer cuadro sale a 1280 px y después a 640;
+  - medición del costo.
+- `motor/PROTOCOLO.md` y este archivo.
+- **Versión:** Windows 0.5.4.
+
+Pruebas ejecutadas y resultado real:
+- `kairos_control_tests` en win7-x64 y win7-x86: «escalado: primer cuadro 1280 px, después 640 px» y OK.
+- Costo de achicar 1920×1080: 19,5 ms al 75 % y 10,3 ms al 50 % en 64 bits; 32,5 y 17,2 ms en 32 bits. Solo se usa con red lenta, cuando los FPS ya son bajos.
+- `scripts\probar-todo.ps1`:
+
+```
+Ran 182 tests in 25.644s
+30 pruebas, 0 fallas
+Ran 10 tests in 14.898s
+OK (skipped=10)
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Android: compilar APK (app_movil\compilar.ps1)
+OK     Android: protocolo y cliente del relay (app_movil\pruebas\probar.ps1)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+
+Límites, riesgos o pendientes:
+- **Sin probar en una red real lenta.**
+- **Android** como equipo asistido todavía no escala ni usa el flujo nuevo.
+- **UDP/P2P:** etapa propia, después de lo que pidió el propietario.
+
+Próximo paso: probar 0.5.4 entre dos PC, con una de ellas en una red lenta (por ejemplo, datos del celular).
