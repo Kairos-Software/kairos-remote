@@ -13,6 +13,7 @@
 - **VP8:** búfer de tiempo real y fotogramas clave más livianos.
 - **Visor:** escala rápido mientras la imagen cambia y suavizado cuando se queda quieta.
 - **Compatibilidad:** las apps 0.4.x (Windows y Android) siguen funcionando con el modo anterior. Android todavía no tiene el flujo nuevo: es la próxima parte del punto 1.
+- **En producción** desde el 2026-12-29: relay nuevo y `.exe` 0.5.0 en Descargas.
 - **Requisito:** el propietario recordó que Windows debe funcionar desde 7 SP1. Ya está incluido, porque el requisito vigente es Vista SP2 a 11; se siguió probando con los presets vista-* y win7-*.
 
 **Novedad 040: Android en dos APK, firmados con la clave de producción «Grupo Kairos».**
@@ -1473,5 +1474,11 @@ Límites, riesgos o pendientes:
 - **Formas de puntero propias** de una aplicación (no estándar) se muestran como flecha.
 - **Android** todavía no usa el flujo.
 - **UDP/P2P** queda como etapa aparte.
+
+Despliegue (pedido del propietario):
+- Respaldo `20261229-102250` (16 tablas; commit previo 6d29d86).
+- Panel y relay en 0eb4e6d: sin migraciones, `check --deploy` solo con W005 y W021, servicios activos y `/salud/` ok.
+- Dos equipos 0.4.0 se reconectaron solos al relay nuevo.
+- Descargas sirve `KairosRemote-windows-x86.exe` y `-x64.exe` 0.5.0. Los hashes descargados coinciden con los locales (`ba4f9b50…` y `cd21a115…`).
 
 Próximo paso: probar con dos PC; luego el flujo en Android y el punto 2 de la lista (portapapeles de texto y archivos).
