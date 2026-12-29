@@ -67,6 +67,8 @@ void roundtrip(uint32_t w, uint32_t h) {
         const Picture pic = make_picture(w, h, f);
         const kr_image img = pic.view();
         kr_packet pkt{};
+        if (f == 10) CHECK(kr_encoder_set_bitrate(enc, 600) == KR_OK);   // entrada 041: en vivo
+        if (f == 20) CHECK(kr_encoder_set_bitrate(enc, 1500) == KR_OK);
         CHECK(kr_encoder_encode(enc, &img, f == 15, &pkt) == KR_OK);
         CHECK(pkt.size > 0 && pkt.data != nullptr);
         if (f == 0 || f == 15) CHECK(pkt.keyframe == 1);
@@ -76,7 +78,10 @@ void roundtrip(uint32_t w, uint32_t h) {
         CHECK(out.width == w && out.height == h && out.pixels != nullptr);
         if (out.pixels != nullptr && out.width == w && out.height == h) last_error = mean_abs_error(pic, out);
     }
-    CHECK(keyframes >= 2);
+    CHECK(keyframes == 2);  // cambiar la tasa no fuerza fotogramas clave
+    CHECK(kr_encoder_set_bitrate(enc, 49) == KR_ERR_ARGUMENT);
+    CHECK(kr_encoder_set_bitrate(enc, 100001) == KR_ERR_ARGUMENT);
+    CHECK(kr_encoder_set_bitrate(nullptr, 800) == KR_ERR_ARGUMENT);
     CHECK(last_error < 10.0);
     std::printf("VP8 %ux%u: error medio %.2f por canal, %d fotogramas clave\n", w, h, last_error, keyframes);
     kr_encoder_close(enc);
@@ -164,7 +169,15 @@ void test_arguments() {
 void measure_screen() {
 #ifdef _WIN32
     kr_capturer* cap = nullptr;
+    CHECK(kr_capturer_draw_cursor(nullptr, 0) == KR_ERR_ARGUMENT);
+    CHECK(kr_capturer_cursor(nullptr, nullptr) == KR_ERR_ARGUMENT);
     if (kr_capturer_open(&cap) != KR_OK) return;
+    {  // entrada 041: el puntero se informa aparte y su forma está en la tabla
+        kr_cursor_state cs{};
+        CHECK(kr_capturer_cursor(cap, nullptr) == KR_ERR_ARGUMENT);
+        CHECK(kr_capturer_cursor(cap, &cs) == KR_OK && cs.shape <= KR_CURSOR_SHAPE_MAX);
+        CHECK(kr_capturer_draw_cursor(cap, 0) == KR_OK && kr_capturer_draw_cursor(cap, 1) == KR_OK);
+    }
     kr_image img{};
     if (kr_capturer_frame(cap, &img) != KR_OK) {
         kr_capturer_close(cap);

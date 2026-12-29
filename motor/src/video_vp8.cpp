@@ -76,6 +76,7 @@ struct kr_encoder {
     bool codec_ready = false;
     bool frame_ready = false;
     uint32_t width = 0, height = 0, fps = 0;
+    vpx_codec_enc_cfg_t cfg{};  // la configuración vigente, para cambiar la tasa en vivo
     int64_t pts = 0;
     std::vector<uint8_t> packet;
 };
@@ -116,6 +117,13 @@ extern "C" kr_status kr_encoder_open(uint32_t width, uint32_t height, uint32_t f
     cfg.kf_mode = VPX_KF_AUTO;
     cfg.kf_max_dist = fps * 10;
     cfg.rc_dropframe_thresh = 0;
+    // Entrada 041: búfer de tasa de tiempo real (los valores por omisión permiten segundos de
+    // exceso, que se vuelven atraso). Mismo criterio que las videollamadas.
+    cfg.rc_buf_initial_sz = 500;
+    cfg.rc_buf_optimal_sz = 600;
+    cfg.rc_buf_sz = 1000;
+    cfg.rc_undershoot_pct = 50;
+    cfg.rc_overshoot_pct = 50;
     const unsigned cores = std::thread::hardware_concurrency();
     cfg.g_threads = std::max(1u, std::min(cores == 0 ? 1u : cores, 4u));
 
@@ -124,10 +132,13 @@ extern "C" kr_status kr_encoder_open(uint32_t width, uint32_t height, uint32_t f
         return KR_ERR_SYSTEM;
     }
     e->codec_ready = true;
+    e->cfg = cfg;
     vpx_codec_control(&e->codec, VP8E_SET_CPUUSED, -14);  // tiempo real, prioriza velocidad
     vpx_codec_control(&e->codec, VP8E_SET_SCREEN_CONTENT_MODE, 1);
     vpx_codec_control(&e->codec, VP8E_SET_NOISE_SENSITIVITY, 0);
     vpx_codec_control(&e->codec, VP8E_SET_STATIC_THRESHOLD, 1);  // omite bloques sin cambios
+    // Un fotograma clave no puede pesar más de 3 cuadros promedio: si no, frena todo lo que sigue.
+    vpx_codec_control(&e->codec, VP8E_SET_MAX_INTRA_BITRATE_PCT, 300);
 
     if (vpx_img_alloc(&e->frame, VPX_IMG_FMT_I420, width, height, 16) == nullptr) {
         kr_encoder_close(e);
@@ -167,6 +178,16 @@ extern "C" kr_status kr_encoder_encode(kr_encoder* e, const kr_image* image, int
     if (e->packet.size() > KR_MAX_PAYLOAD) return KR_ERR_TOO_LARGE;  // no cabría en una trama
     packet->data = e->packet.empty() ? nullptr : e->packet.data();
     packet->size = e->packet.size();
+    return KR_OK;
+}
+
+extern "C" kr_status kr_encoder_set_bitrate(kr_encoder* e, uint32_t bitrate_kbps) {
+    if (e == nullptr || !e->codec_ready || bitrate_kbps < 50 || bitrate_kbps > 100000) return KR_ERR_ARGUMENT;
+    if (e->cfg.rc_target_bitrate == bitrate_kbps) return KR_OK;
+    vpx_codec_enc_cfg_t cfg = e->cfg;
+    cfg.rc_target_bitrate = bitrate_kbps;
+    if (vpx_codec_enc_config_set(&e->codec, &cfg) != VPX_CODEC_OK) return KR_ERR_SYSTEM;
+    e->cfg = cfg;
     return KR_OK;
 }
 

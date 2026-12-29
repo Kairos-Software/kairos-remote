@@ -11,6 +11,7 @@ Cada app mantiene una conexión TLS 1.3 abierta con este servicio:
    asistido al técnico. Cualquiera de los dos termina con CLOSE; un corte de red también.
 5. Con el permiso de control, reenvía los INPUT del técnico al equipo asistido; con el de
    portapapeles, los CLIPBOARD en los dos sentidos (entrada 037).
+6. Si ambos acuerdan FUNCION_FLUJO, reenvía VIDEO_ACK al equipo asistido y CURSOR al técnico.
 
 Un equipo participa de una sola sesión por vez. Conocer un ID no da acceso: siempre decide
 el equipo asistido, preguntando o comparando la prueba de la contraseña de acceso, que este
@@ -34,8 +35,10 @@ log = logging.getLogger('kairos.relay')
 MAX_CONTROL = 4096                  # carga máxima de una trama que no es VIDEO ni CLIPBOARD
 MAX_PORTAPAPELES = p.MAX_PORTAPAPELES + 64
 MAX_INPUT_POR_SEGUNDO = 400
+MAX_FLUJO_POR_SEGUNDO = 240         # por conexión y por tipo (VIDEO_ACK y CURSOR)
 LIMITE_COLA = 16 * 1024 * 1024      # pendiente de envío a partir del cual se corta la conexión
-LIMITE_COLA_VIDEO = 3 * 1024 * 1024  # a partir de aquí se descartan fotogramas hasta el próximo clave
+LIMITE_COLA_VIDEO = 768 * 1024      # si se supera, se descartan fotogramas hasta el próximo clave
+LIMITE_COLA_CURSOR = 256 * 1024     # el próximo cursor reemplaza al descartado
 
 
 def formatear(codigo: int) -> str:
@@ -50,6 +53,7 @@ class Conexion:
         self.equipo = None      # basedatos.EquipoRelay tras un HELLO válido
         self.sesion = None      # SesionViva en la que participa
         self.solicitudes = collections.deque()
+        self.marcas_flujo = {Tipo.VIDEO_ACK: collections.deque(), Tipo.CURSOR: collections.deque()}
         self.cerrada = False
         self.inputs = 0           # INPUT recibidos en el segundo en curso
         self.segundo_input = 0.0
@@ -74,12 +78,15 @@ class Conexion:
 
 
 class SesionViva:
-    def __init__(self, sesion: bytes, tecnico: Conexion, receptor: Conexion, pedidos: int):
+    def __init__(self, sesion: bytes, tecnico: Conexion, receptor: Conexion, pedidos: int,
+                 funciones_pedidas: int = 0):
         self.id = sesion
         self.tecnico = tecnico
         self.receptor = receptor
         self.pedidos = pedidos
         self.concedidos = 0
+        self.funciones_pedidas = funciones_pedidas
+        self.funciones = 0
         self.activa = False
         self.terminada = False
         self.temporizador = None
@@ -111,10 +118,10 @@ class Relay:
         # Un solo hilo para el ORM: las escrituras se aplican en el orden en que se piden.
         return await sync_to_async(funcion, thread_sensitive=True)(*args)
 
-    def _ventana(self, marcas: collections.deque, limite: int) -> bool:
-        """Registra un intento; False si en el último minuto ya hubo limite intentos."""
+    def _ventana(self, marcas: collections.deque, limite: int, segundos: int = 60) -> bool:
+        """Registra un intento salvo que ya se haya alcanzado el límite en la ventana."""
         ahora = time.monotonic()
-        while marcas and ahora - marcas[0] > 60:
+        while marcas and ahora - marcas[0] >= segundos:
             marcas.popleft()
         if len(marcas) >= limite:
             return False
@@ -209,6 +216,8 @@ class Relay:
                 c.enviar(Tipo.PING)
             elif tipo == Tipo.VIDEO:
                 self._video(c, carga)
+            elif tipo in (Tipo.VIDEO_ACK, Tipo.CURSOR):
+                self._flujo(c, tipo, carga)
             elif tipo == Tipo.INPUT:
                 self._input(c, carga)
             elif tipo == Tipo.CLIPBOARD:
@@ -259,7 +268,7 @@ class Relay:
         await self._bd(basedatos.terminar_sesion, sv.id, estado, fin_por)
 
     async def _solicitud(self, c: Conexion, carga: bytes):
-        sesion, destino, permisos, _, prueba = p.leer_solicitud(carga)
+        sesion, destino, permisos, _, prueba, funciones = p.leer_solicitud(carga)
         rechazar = lambda motivo: c.enviar(Tipo.SESSION_REJECT, p.rechazo(sesion, motivo))  # noqa: E731
         if not self._ventana(c.solicitudes, self.solicitudes_por_minuto):
             rechazar(Rechazo.SIN_MOTIVO)
@@ -284,7 +293,7 @@ class Relay:
             rechazar(Rechazo.OCUPADO if receptor else Rechazo.NO_CONECTADO)
             return
 
-        sv = SesionViva(sesion, c, receptor, permisos)
+        sv = SesionViva(sesion, c, receptor, permisos, funciones)
         self.sesiones[sesion] = sv
         c.sesion = receptor.sesion = sv
         creada = await self._bd(basedatos.crear_sesion, sesion, c.equipo.id, receptor.equipo.id, destino, permisos,
@@ -296,7 +305,7 @@ class Relay:
         if sv.terminada:  # alguno se desconectó mientras se guardaba
             return
         nombre = f'{formatear(c.equipo.codigo)} · {c.equipo.nombre}'
-        receptor.enviar(Tipo.SESSION_REQUEST, p.solicitud(sesion, destino, permisos, nombre, prueba))
+        receptor.enviar(Tipo.SESSION_REQUEST, p.solicitud(sesion, destino, permisos, nombre, prueba, funciones))
         sv.temporizador = asyncio.get_running_loop().call_later(self.espera_respuesta, self._programar_vencimiento, sv)
         log.info('sesion %s: %s pide asistir a %s%s', sesion.hex()[:8], formatear(c.equipo.codigo), formatear(destino),
                  ' (con contraseña)' if prueba else '')
@@ -320,7 +329,7 @@ class Relay:
         return sv
 
     async def _aceptacion(self, c: Conexion, carga: bytes):
-        sesion, permisos, plataforma = p.leer_aceptacion(carga)
+        sesion, permisos, plataforma, funciones = p.leer_aceptacion(carga)
         sv = self._sesion_de(c, sesion)
         if sv is None or c is not sv.receptor or sv.activa:
             return
@@ -331,9 +340,10 @@ class Relay:
             return
         sv.activa = True
         sv.concedidos = concedidos
+        sv.funciones = sv.funciones_pedidas & funciones
         if sv.temporizador is not None:
             sv.temporizador.cancel()
-        sv.tecnico.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, concedidos, plataforma))
+        sv.tecnico.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, concedidos, plataforma, sv.funciones))
         log.info('sesion %s: aceptada%s', sesion.hex()[:8], ' (Android)' if plataforma == p.Plataforma.ANDROID else '')
         await self._bd(basedatos.aceptar_sesion, sesion, concedidos)
 
@@ -374,6 +384,20 @@ class Relay:
             return
         sv.descartando = False
         tecnico.enviar(Tipo.VIDEO, carga)
+
+    def _flujo(self, c: Conexion, tipo: Tipo, carga: bytes):
+        if not self._ventana(c.marcas_flujo[tipo], MAX_FLUJO_POR_SEGUNDO, segundos=1):
+            raise ErrorProtocolo(f'demasiadas tramas {tipo.name}')
+        sesion = p.leer_video_ack(carga)[0] if tipo == Tipo.VIDEO_ACK else p.leer_cursor(carga)[0]
+        sv = self._sesion_de(c, sesion)
+        # Las apps 0.4.x se desconectan si reciben un tipo de trama desconocido.
+        if sv is None or not sv.activa or not sv.concedidos & p.PERM_VER or not sv.funciones & p.FUNCION_FLUJO:
+            return
+        if tipo == Tipo.VIDEO_ACK:
+            if c is sv.tecnico:
+                sv.receptor.enviar(tipo, carga)
+        elif c is sv.receptor and sv.tecnico.pendiente() <= LIMITE_COLA_CURSOR:
+            sv.tecnico.enviar(tipo, carga)
 
     def _input(self, c: Conexion, carga: bytes):
         ahora = time.monotonic()

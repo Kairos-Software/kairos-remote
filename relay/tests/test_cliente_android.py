@@ -91,7 +91,8 @@ class ClienteAndroidTests(TestCase):
         self.assertEqual(await self.renglon(cel), 'PEDIDO')
         tipo, carga = await pc.recibir(espera=10)
         self.assertEqual(tipo, Tipo.SESSION_REQUEST)
-        sesion, destino, permisos, tecnico, _ = p.leer_solicitud(carga)
+        sesion, destino, permisos, tecnico, _, funciones = p.leer_solicitud(carga)
+        self.assertEqual(funciones, 0)  # Android 0.4.x no pide el flujo de la entrada 041
         self.assertEqual((destino, permisos), (960833734, p.PERM_VER | p.PERM_CONTROL | p.PERM_PORTAPAPELES))
         self.assertIn('817 315 785', tecnico)  # el relay pone el ID verificado del celular
         pc.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, p.PERM_VER))
@@ -173,7 +174,7 @@ class ClienteAndroidTests(TestCase):
         self.assertTrue((await self.renglon(cel)).endswith(' 7 prueba=0 rol=PREGUNTANDO'))
         self.assertEqual(await self.renglon(cel), 'ACEPTE 7')
         tipo, carga = await pc.recibir(espera=10)
-        self.assertEqual((tipo, p.leer_aceptacion(carga)), (Tipo.SESSION_ACCEPT, (sesion, 7, Plataforma.ANDROID)))
+        self.assertEqual((tipo, p.leer_aceptacion(carga)), (Tipo.SESSION_ACCEPT, (sesion, 7, Plataforma.ANDROID, 0)))
         self.assertEqual(await self.renglon(cel), 'VIDEO_CLAVE true')
         self.assertEqual(await self.renglon(cel), 'VIDEO_DELTA true')
         for secuencia, clave in ((1, True), (2, False)):
@@ -224,7 +225,7 @@ class ClienteAndroidTests(TestCase):
         await self.renglon(cel)
         self.assertEqual(await self.renglon(cel), 'ACEPTE 1')
         tipo, carga = await pc.recibir(espera=10)
-        self.assertEqual(p.leer_aceptacion(carga)[1:], (1, Plataforma.ANDROID))
+        self.assertEqual(p.leer_aceptacion(carga)[1:], (1, Plataforma.ANDROID, 0))
         pc.enviar(Tipo.INPUT, p.input_evento(sesion, Evento.TECLA_ABAJO, tecla=0xA6))
         pc.enviar(Tipo.CLIPBOARD, p.portapapeles(sesion, 'no debería llegar'))
         pc.enviar(Tipo.CLOSE, p.cierre(sesion, Cierre.USUARIO))
@@ -249,7 +250,7 @@ class ClienteAndroidTests(TestCase):
         self.assertEqual(await self.renglon(cel), 'CLAVE_OK')
         self.assertEqual(await self.renglon(cel), 'ACEPTE 7')
         tipo, carga = await pc.recibir(espera=10)
-        self.assertEqual(p.leer_aceptacion(carga), (sesion, 7, Plataforma.ANDROID))
+        self.assertEqual(p.leer_aceptacion(carga), (sesion, 7, Plataforma.ANDROID, 0))
         pc.enviar(Tipo.CLOSE, p.cierre(sesion, Cierre.USUARIO))
         renglones = [await self.renglon(cel) for _ in range(3)]
         self.assertEqual(renglones[-1], 'CERRADA 1 corte=false')
@@ -270,7 +271,7 @@ class ClienteAndroidTests(TestCase):
         self.assertEqual(await self.renglon(cel), 'WELCOME 817315785')
         self.assertEqual(await self.renglon(cel), 'PEDIDO')
         tipo, carga = await pc.recibir(espera=10)
-        sesion, _, permisos, _, prueba = p.leer_solicitud(carga)
+        sesion, _, permisos, _, prueba, _ = p.leer_solicitud(carga)
         # La PC compara con la prueba que guardó al configurar la contraseña (el vector de PROTOCOLO.md).
         self.assertEqual(prueba.hex(), 'c2b0980d4e38dfe89f87cf6f7ea539e3e323e5ddca0c7a31b90ae2ff70621811')
         pc.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, permisos))

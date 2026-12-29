@@ -13,3 +13,5 @@ kairos.v1.InputEvent.session_id         max_size:16 fixed_length:true
 kairos.v1.InputEvent.text               max_size:65
 kairos.v1.Clipboard.session_id          max_size:16 fixed_length:true
 kairos.v1.Clipboard.text                type:FT_CALLBACK
+kairos.v1.VideoAck.session_id           max_size:16 fixed_length:true
+kairos.v1.Cursor.session_id             max_size:16 fixed_length:true

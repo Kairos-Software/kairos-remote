@@ -31,6 +31,7 @@ bool load_access(const std::wstring&, uint32_t code, uint8_t proof[32]) {
 
 bool benchmark = false;
 volatile LONG stillCapture = 0;
+volatile LONG movingCapture = 0;  // entrada 041: imágenes que cambian, para el control de flujo
 volatile LONG pasted = 0;
 bool test_inject(const kr_msg_input& m) {
     if (m.kind == KR_INPUT_KEY_DOWN && m.key == 'V') InterlockedIncrement(&pasted);
@@ -38,13 +39,17 @@ bool test_inject(const kr_msg_input& m) {
 }
 kr_status test_open(kr_capturer**) { return KR_OK; }
 void test_close(kr_capturer*) {}
+kr_status test_cursor(kr_capturer*, kr_cursor_state* state) {
+    *state = {KR_CURSOR_IBEAM, 639, 359, 1};
+    return KR_OK;
+}
 kr_status test_frame(kr_capturer*, kr_image* image) {
     if (InterlockedCompareExchange(&stillCapture, 0, 0)) {
         static const uint8_t still[64 * 64 * 4]{};
         *image = {still, 64, 64, 256};
         return KR_OK;
     }
-    if (!benchmark) return KR_NEED_MORE;
+    if (!benchmark && !InterlockedCompareExchange(&movingCapture, 0, 0)) return KR_NEED_MORE;
     static std::vector<uint32_t> pixels(1280 * 720);
     static unsigned frame = 0;
     for (unsigned y = 0; y < 720; ++y)
@@ -197,6 +202,73 @@ template<class Condition> void wait_until_at(Condition ok, int line) {
 }
 #define wait_until(cond) wait_until_at(cond, __LINE__)
 
+// Lee una trama completa o devuelve false si no llega ninguna en el plazo.
+bool read_frame(DWORD timeout_ms, uint8_t& type, std::vector<uint8_t>& body) {
+    fd_set set;
+    FD_ZERO(&set);
+    FD_SET(peer, &set);
+    timeval tv{static_cast<long>(timeout_ms / 1000), static_cast<long>(timeout_ms % 1000) * 1000};
+    if (select(0, &set, nullptr, nullptr, &tv) != 1) return false;
+    uint8_t header[KR_FRAME_HEADER_SIZE];
+    receive(header, sizeof header);
+    kr_frame_header h{};
+    CHECK(kr_frame_decode_header(header, sizeof header, &h) == KR_OK);
+    type = static_cast<uint8_t>(h.type);
+    body.resize(h.payload_length);
+    if (h.payload_length) receive(body.data(), body.size());
+    return true;
+}
+
+// Entrada 041, equipo asistido: con flujo, como mucho 2 VIDEO sin acuse, el puntero aparte y
+// la imagen sigue apenas llega el acuse.
+void test_flow_sharing(kr_msg_session_request request) {
+    request.features = KR_FEATURE_FLOW;
+    request.session_id[0] ^= 0x41;
+    transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);
+    wait_until([] { return leer_sesion().rol == Rol::Preguntado; });
+    responder_solicitud(1, leer_sesion().generation);
+    InterlockedExchange(&movingCapture, 1);
+    start_sharing(leer_sesion().generation);
+    kr_msg_session_accept grant{};
+    expect(KR_FRAME_SESSION_ACCEPT, grant, kr_msg_decode_session_accept);
+    CHECK(grant.features == KR_FEATURE_FLOW && leer_sesion().flujo);
+    unsigned videos = 0, cursores = 0;
+    uint64_t ultimo = 0;
+    uint8_t type = 0;
+    std::vector<uint8_t> body;
+    const DWORD inicio = GetTickCount();
+    while (GetTickCount() - inicio < 700 && read_frame(100, type, body)) {
+        if (type == KR_FRAME_VIDEO) {
+            kr_msg_video v{};
+            CHECK(kr_msg_decode_video(body.data(), body.size(), &v) == KR_OK && v.width == 1280);
+            ultimo = v.sequence;
+            ++videos;
+        } else if (type == KR_FRAME_CURSOR) {
+            kr_msg_cursor c{};
+            CHECK(kr_msg_decode_cursor(body.data(), body.size(), &c) == KR_OK);
+            CHECK(c.shape == KR_CURSOR_IBEAM && c.visible == 1 && c.x == static_cast<uint32_t>(MulDiv(639, 65535, 1279)) &&
+                  c.y == static_cast<uint32_t>(MulDiv(359, 65535, 719)));
+            ++cursores;
+        } else CHECK(false);
+    }
+    std::printf("flujo: %u VIDEO sin acuse en 700 ms, %u CURSOR\n", videos, cursores);
+    CHECK(videos == 2 && cursores == 1);  // el puntero quieto se envía una sola vez
+    kr_msg_video_ack acuse{};
+    std::memcpy(acuse.session_id, request.session_id, 16);
+    acuse.sequence = ultimo;
+    transmit(KR_FRAME_VIDEO_ACK, acuse, kr_msg_encode_video_ack);
+    unsigned despues = 0;
+    while (read_frame(500, type, body) && despues < 2)
+        if (type == KR_FRAME_VIDEO) ++despues;
+    CHECK(despues == 2);  // el acuse libera la ventana completa
+    InterlockedExchange(&movingCapture, 0);
+    terminar_sesion();
+    for (;;) {  // descarta lo que quedaba en vuelo hasta el CLOSE
+        CHECK(read_frame(2000, type, body));
+        if (type == KR_FRAME_CLOSE || type == 0) break;
+    }
+}
+
 void exchange_text(HWND window, const uint8_t* id, bool allowed) {
     const auto state = leer_sesion();
     fake::watchClipboard(window, state);
@@ -300,15 +372,43 @@ void test_sessions() {
         CHECK(pedir_sesion(123456789, nullptr, 0));
         kr_msg_session_request request{};
         expect(KR_FRAME_SESSION_REQUEST, request, kr_msg_decode_session_request);
-        CHECK(request.permissions == 7 && !request.access_proof_size);
+        CHECK(request.permissions == 7 && !request.access_proof_size && request.features == KR_FEATURE_FLOW);
         kr_msg_session_accept reply{};
         std::memcpy(reply.session_id, request.session_id, 16);
         reply.granted_permissions = permissions;
         reply.platform = session.platform;
+        // Entrada 041: el último caso simula un equipo asistido nuevo, que acepta el flujo.
+        const bool flujo = session.platform == KR_PLATFORM_WINDOWS;
+        if (flujo) reply.features = KR_FEATURE_FLOW;
         transmit(KR_FRAME_SESSION_ACCEPT, reply, kr_msg_encode_session_accept);
         wait_until([] { return leer_sesion().rol == Rol::Viendo; });
-        CHECK(leer_sesion().platform == reply.platform);
+        CHECK(leer_sesion().platform == reply.platform && leer_sesion().flujo == flujo);
         const uint32_t generation = leer_sesion().generation;
+        {
+            kr_msg_cursor puntero{};
+            std::memcpy(puntero.session_id, reply.session_id, 16);
+            puntero.shape = KR_CURSOR_HAND;
+            puntero.x = 100;
+            puntero.y = 200;
+            puntero.visible = 1;
+            transmit(KR_FRAME_CURSOR, puntero, kr_msg_encode_cursor);
+            if (flujo) {
+                kr_msg_cursor visto{};
+                wait_until([&] { return remote_cursor(visto, generation); });
+                CHECK(visto.shape == KR_CURSOR_HAND && visto.x == 100 && visto.y == 200 && visto.visible == 1);
+                CHECK(!remote_cursor(visto, generation + 1));
+                video_shown(41, generation - 1);  // de otra sesión: no se confirma
+                video_shown(42, generation);
+                kr_msg_video_ack acuse{};
+                expect(KR_FRAME_VIDEO_ACK, acuse, kr_msg_decode_video_ack);
+                CHECK(acuse.sequence == 42 && !std::memcmp(acuse.session_id, reply.session_id, 16));
+            } else {
+                Sleep(100);
+                kr_msg_cursor visto{};
+                CHECK(!remote_cursor(visto, generation));  // sin flujo negociado se ignora
+                video_shown(7, generation);              // y no se envía ningún acuse
+            }
+        }
         kr_msg_input input{};
         if (session.platform == KR_PLATFORM_ANDROID) {
             AndroidText text;
@@ -366,6 +466,7 @@ void test_sessions() {
         CHECK(reject.reason == KR_REJECT_WRONG_PASSWORD);
     }
     request.access_proof_size = 0;
+    request.features = 0;  // las pruebas siguientes simulan un técnico 0.4.x (sin flujo)
     CHECK(!update_session_options({true, 0, 4000}));
     CHECK(!update_session_options({true, 30, 0}));
     CHECK(update_session_options({false, 15, 1800}));
@@ -387,6 +488,7 @@ void test_sessions() {
         kr_msg_close close{};
         expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
     }
+    if (!benchmark) test_flow_sharing(request);
     transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);
     wait_until([] { return leer_sesion().rol == Rol::Preguntado; });
     responder_solicitud(1, leer_sesion().generation);

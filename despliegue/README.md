@@ -54,6 +54,8 @@ curl -s -H "Host: kairosremote.grupokairosarg.com" -H "X-Forwarded-Proto: https"
 
 `check --deploy` informa W005 y W021 (HSTS en subdominios y precarga): son intencionales, para no afectar a los otros sitios del dominio. Reiniciar el relay corta las sesiones en curso: las apps se reconectan solas.
 
+**Entrada 041 (Windows 0.5.0):** el relay negocia `FEATURE_FLOW` y reenvía VIDEO_ACK y CURSOR. Conviene actualizarlo antes de publicar los `.exe` 0.5.0. Un relay anterior no reenvía el campo `features`: las apps nuevas funcionan igual, pero con el modo anterior.
+
 ## Publicar la app en Descargas (entrada 035)
 
 Descargas lee `/proyectos-ks/kairos-remote/paquetes/`. En producción solo sirve `KairosRemote-windows-x86.exe` y `KairosRemote-windows-x64.exe` (un solo ejecutable portable, desde la entrada 039; si no están, los `.zip` de antes) y, desde la entrada 040, `KairosRemote-android.apk` y `KairosRemote-control-android.apk` (el complemento de control), cada uno con su `.sha256`. Si el hash no coincide, el paquete no se ofrece. El `.version` es opcional y se muestra como «Versión 0.1.0». Los ZIP de laboratorio (`-prueba-x86`, `-prueba-x64`) apuntan a la PC de desarrollo y producción nunca los sirve.

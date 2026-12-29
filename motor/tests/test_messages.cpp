@@ -378,6 +378,114 @@ void test_random_input() {
     std::printf("entradas aleatorias: 16000 decodificaciones, %d aceptadas tras validar, sin fallos\n", accepted);
 }
 
+void test_flow() {  // entrada 041: funciones negociadas, VIDEO_ACK y CURSOR
+    uint8_t buf[128];
+    size_t n = 0;
+    kr_msg_session_request rq{}, rq2{};
+    fill(rq.session_id, KR_SESSION_ID_SIZE, 9);
+    rq.target_code = 123456789;
+    rq.permissions = KR_PERM_VIEW;
+    rq.features = 0xFFFFFFFFu;  // bits desconocidos: se descartan
+    CHECK(kr_msg_encode_session_request(&rq, buf, sizeof buf, &n) == KR_OK);
+    CHECK(kr_msg_decode_session_request(buf, n, &rq2) == KR_OK && rq2.features == KR_FEATURE_FLOW);
+    rq.features = 0;  // una app vieja no escribe el campo
+    CHECK(kr_msg_encode_session_request(&rq, buf, sizeof buf, &n) == KR_OK);
+    rq2.features = 7;
+    CHECK(kr_msg_decode_session_request(buf, n, &rq2) == KR_OK && rq2.features == 0);
+
+    kr_msg_session_accept ac{}, ac2{};
+    fill(ac.session_id, KR_SESSION_ID_SIZE, 3);
+    ac.granted_permissions = KR_PERM_VIEW;
+    ac.features = KR_FEATURE_FLOW | 8u;
+    CHECK(kr_msg_encode_session_accept(&ac, buf, sizeof buf, &n) == KR_OK);
+    CHECK(kr_msg_decode_session_accept(buf, n, &ac2) == KR_OK && ac2.features == KR_FEATURE_FLOW);
+    const uint8_t extra[] = {0x0a, 0x10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0x10, 1, 0x20, 0x7f};
+    CHECK(kr_msg_decode_session_accept(extra, sizeof extra, &ac2) == KR_OK && ac2.features == KR_FEATURE_FLOW);
+
+    kr_msg_video_ack a{}, a2{};
+    fill(a.session_id, KR_SESSION_ID_SIZE, 5);
+    a.sequence = 0xFFFFFFFFFFull;
+    CHECK(kr_msg_encode_video_ack(&a, buf, sizeof buf, &n) == KR_OK);
+    CHECK(kr_msg_decode_video_ack(buf, n, &a2) == KR_OK && a2.sequence == a.sequence);
+    CHECK(std::memcmp(a.session_id, a2.session_id, KR_SESSION_ID_SIZE) == 0);
+    CHECK(kr_msg_decode_video_ack(buf, n - 1, &a2) == KR_ERR_ARGUMENT);  // truncado
+    kr_msg_video_ack sin_id{};
+    CHECK(kr_msg_encode_video_ack(&sin_id, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    const uint8_t solo_secuencia[] = {0x10, 5};
+    CHECK(kr_msg_decode_video_ack(solo_secuencia, sizeof solo_secuencia, &a2) == KR_ERR_ARGUMENT);
+    CHECK(kr_msg_encode_video_ack(&a, buf, 4, &n) == KR_ERR_BUFFER);
+
+    kr_msg_cursor c{}, c2{};
+    fill(c.session_id, KR_SESSION_ID_SIZE, 6);
+    c.shape = KR_CURSOR_IBEAM;
+    c.x = 65535;
+    c.y = 12;
+    c.visible = 1;
+    CHECK(kr_msg_encode_cursor(&c, buf, sizeof buf, &n) == KR_OK);
+    CHECK(kr_msg_decode_cursor(buf, n, &c2) == KR_OK);
+    CHECK(c2.shape == KR_CURSOR_IBEAM && c2.x == 65535 && c2.y == 12 && c2.visible == 1);
+    kr_msg_cursor bad = c;
+    bad.shape = KR_CURSOR_SHAPE_MAX + 1;
+    CHECK(kr_msg_encode_cursor(&bad, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    bad = c;
+    bad.x = 65536;
+    CHECK(kr_msg_encode_cursor(&bad, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    bad = c;
+    bad.visible = 2;
+    CHECK(kr_msg_encode_cursor(&bad, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    std::vector<uint8_t> wire(buf, buf + n);
+    wire.push_back(0x18);  // y = 70000: fuera de rango
+    wire.push_back(0xf0);
+    wire.push_back(0xa2);
+    wire.push_back(0x04);
+    CHECK(kr_msg_decode_cursor(wire.data(), wire.size(), &c2) == KR_ERR_ARGUMENT);
+    std::vector<uint8_t> grande(KR_MAX_INPUT_PAYLOAD + 1, 0);
+    CHECK(kr_msg_decode_cursor(grande.data(), grande.size(), &c2) == KR_ERR_TOO_LARGE);
+    CHECK(kr_msg_decode_video_ack(grande.data(), grande.size(), &a2) == KR_ERR_TOO_LARGE);
+    CHECK(kr_msg_decode_cursor(nullptr, 3, &c2) == KR_ERR_ARGUMENT);
+
+    {  // mismos bytes que relay/protocolo.py (cursor, video_ack, aceptacion y solicitud con funciones)
+        const uint8_t py_cursor[] = {0x0a, 0x10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+                                     0x10, 0x01, 0x18, 0x64, 0x20, 0xc8, 0x01, 0x28, 0x01};
+        const uint8_t py_ack[] = {0x0a, 0x10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0x10, 0xac, 0x02};
+        const uint8_t py_accept[] = {0x0a, 0x10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+                                     0x10, 0x01, 0x18, 0x01, 0x20, 0x01};
+        const uint8_t py_request[] = {0x0a, 0x10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+                                      0x10, 0x95, 0x9a, 0xef, 0x3a, 0x18, 0x01, 0x30, 0x01};
+        kr_msg_cursor pc{};
+        std::memcpy(pc.session_id, py_cursor + 2, KR_SESSION_ID_SIZE);
+        pc.shape = 1;
+        pc.x = 100;
+        pc.y = 200;
+        pc.visible = 1;
+        CHECK(kr_msg_encode_cursor(&pc, buf, sizeof buf, &n) == KR_OK && n == sizeof py_cursor &&
+              !std::memcmp(buf, py_cursor, n));
+        kr_msg_video_ack pa{};
+        std::memcpy(pa.session_id, py_ack + 2, KR_SESSION_ID_SIZE);
+        pa.sequence = 300;
+        CHECK(kr_msg_encode_video_ack(&pa, buf, sizeof buf, &n) == KR_OK && n == sizeof py_ack &&
+              !std::memcmp(buf, py_ack, n));
+        kr_msg_session_accept pac{};
+        std::memcpy(pac.session_id, py_accept + 2, KR_SESSION_ID_SIZE);
+        pac.granted_permissions = 1;
+        pac.platform = KR_PLATFORM_WINDOWS;
+        pac.features = KR_FEATURE_FLOW;
+        CHECK(kr_msg_encode_session_accept(&pac, buf, sizeof buf, &n) == KR_OK && n == sizeof py_accept &&
+              !std::memcmp(buf, py_accept, n));
+        kr_msg_session_request prq{};
+        CHECK(kr_msg_decode_session_request(py_request, sizeof py_request, &prq) == KR_OK);
+        CHECK(prq.target_code == 123456789 && prq.features == KR_FEATURE_FLOW);
+    }
+
+    kr_frame_header h{};
+    const uint8_t ack_hdr[] = {'K', 'R', 1, KR_FRAME_VIDEO_ACK, 0, 0, 0, 4};
+    CHECK(kr_frame_decode_header(ack_hdr, sizeof ack_hdr, &h) == KR_OK && h.type == KR_FRAME_VIDEO_ACK);
+    const uint8_t cur_hdr[] = {'K', 'R', 1, KR_FRAME_CURSOR, 0, 0, 0, 4};
+    CHECK(kr_frame_decode_header(cur_hdr, sizeof cur_hdr, &h) == KR_OK && h.type == KR_FRAME_CURSOR);
+    const uint8_t t13[] = {'K', 'R', 1, 13, 0, 0, 0, 4};
+    CHECK(kr_frame_decode_header(t13, sizeof t13, &h) == KR_ERR_TYPE);
+}
+
 void test_arguments() {
     uint8_t buf[16] = {1};
     size_t n = 0;
@@ -402,6 +510,7 @@ int main() {
     test_video();
     test_frame_with_message();
     test_random_input();
+    test_flow();
     test_arguments();
     if (failures == 0) std::printf("OK: todas las pruebas de mensajes\n");
     return failures == 0 ? 0 : 1;

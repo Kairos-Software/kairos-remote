@@ -30,6 +30,44 @@ uint32_t noticeGeneration = 0, viewerGeneration = 0;
 RECT imageRect{};
 ViewerFrame visible;
 Pressed sent;
+
+// ---- Entrada 041: puntero aparte y dibujo rápido -------------------------------------------
+constexpr UINT_PTR kTimerNitidez = 7;   // redibuja con suavizado cuando la imagen se queda quieta
+constexpr DWORD kQuietoMs = 250;
+uint64_t ultimoMostrado = 0;            // secuencia del último cuadro dibujado
+bool hayMostrado = false;
+DWORD ultimoCuadroTick = 0;
+kr_msg_cursor cursorRemoto{};
+bool hayCursorRemoto = false;
+DWORD ultimoMovimientoLocal = 0;        // el técnico movió su mouse sobre la imagen
+
+// Imagen ya escalada: redibujar por el puntero o la barra no vuelve a escalar el cuadro.
+struct Escalada {
+    HDC dc = nullptr;
+    HBITMAP bmp = nullptr;
+    HGDIOBJ previo = nullptr;
+    int w = 0, h = 0;
+    uint64_t sequence = 0;
+    bool suave = false, valida = false;
+    void liberar() {
+        if (dc) { SelectObject(dc, previo); DeleteDC(dc); }
+        if (bmp) DeleteObject(bmp);
+        *this = Escalada{};
+    }
+} escalada;
+
+LPCWSTR cursor_id(uint32_t shape) {
+    static const LPCWSTR ids[] = {IDC_ARROW, IDC_IBEAM, IDC_HAND, IDC_WAIT, IDC_APPSTARTING, IDC_CROSS,
+                                  IDC_SIZENS, IDC_SIZEWE, IDC_SIZENWSE, IDC_SIZENESW, IDC_SIZEALL, IDC_NO,
+                                  IDC_HELP, IDC_UPARROW};
+    return shape < sizeof ids / sizeof ids[0] ? ids[shape] : IDC_ARROW;
+}
+
+// Con control, el puntero local del técnico (con la forma del remoto) es el que se ve sobre la
+// imagen: responde en el acto. El remoto se dibuja cuando el técnico no lo está moviendo.
+bool punteroLocalManda(const EstadoSesion& s) {
+    return (s.permisos & KR_PERM_CONTROL) && GetTickCount() - ultimoMovimientoLocal < 1500;
+}
 bool moving = false;
 kr_msg_input nextMove{};
 bool previousMove = false;
@@ -238,6 +276,11 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
     imageRect = {};
     bool hayImagen = false;
     latest_frame(visible, viewerGeneration);
+    const bool nuevo = !visible.pixels.empty() && (!hayMostrado || visible.sequence != ultimoMostrado);
+    if (nuevo) {
+        ultimoCuadroTick = GetTickCount();
+        if (g_visor) SetTimer(g_visor, kTimerNitidez, kQuietoMs + 50, nullptr);
+    }
     [&](const std::vector<uint8_t>& bgra, uint32_t fw, uint32_t fh) {
         if (fw == 0 || fh == 0 || bgra.size() < static_cast<size_t>(fw) * fh * 4) return;
         imageRect = viewer_image_rect(W, H, barra, fw, fh);
@@ -252,11 +295,50 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
         bi.bmiHeader.biPlanes = 1;
         bi.bmiHeader.biBitCount = 32;
         bi.bmiHeader.biCompression = BI_RGB;
-        SetStretchBltMode(hdc, W < fw || H - barra < fh ? HALFTONE : COLORONCOLOR);
-        SetBrushOrgEx(hdc, 0, 0, nullptr);
-        StretchDIBits(hdc, dx, dy, dw, dh, 0, 0, static_cast<int>(fw), static_cast<int>(fh), bgra.data(), &bi,
-                      DIB_RGB_COLORS, SRCCOPY);
+        // HALFTONE achica con buena calidad pero es lento: mientras la imagen cambia se usa el
+        // escalado rápido y, apenas se queda quieta, se redibuja suavizada (kTimerNitidez).
+        const bool achica = W < fw || H - barra < fh;
+        const bool enMovimiento = GetTickCount() - ultimoCuadroTick < kQuietoMs;
+        const bool suave = achica && !enMovimiento;
+        if (!escalada.valida || escalada.w != dw || escalada.h != dh || escalada.sequence != visible.sequence ||
+            escalada.suave != suave) {
+            if (escalada.w != dw || escalada.h != dh || !escalada.dc) {
+                escalada.liberar();
+                escalada.dc = CreateCompatibleDC(hdc);
+                escalada.bmp = escalada.dc ? CreateCompatibleBitmap(hdc, dw, dh) : nullptr;
+                if (!escalada.bmp) { escalada.liberar(); }
+                else { escalada.previo = SelectObject(escalada.dc, escalada.bmp); escalada.w = dw; escalada.h = dh; }
+            }
+            HDC destino = escalada.dc ? escalada.dc : hdc;
+            const int ox = escalada.dc ? 0 : dx, oy = escalada.dc ? 0 : dy;
+            SetStretchBltMode(destino, suave ? HALFTONE : COLORONCOLOR);
+            SetBrushOrgEx(destino, 0, 0, nullptr);
+            StretchDIBits(destino, ox, oy, dw, dh, 0, 0, static_cast<int>(fw), static_cast<int>(fh), bgra.data(), &bi,
+                          DIB_RGB_COLORS, SRCCOPY);
+            escalada.valida = escalada.dc != nullptr;
+            escalada.sequence = visible.sequence;
+            escalada.suave = suave;
+        }
+        if (escalada.valida) BitBlt(hdc, dx, dy, dw, dh, escalada.dc, 0, 0, SRCCOPY);
     }(visible.pixels, visible.width, visible.height);
+    if (hayImagen && nuevo) {
+        ultimoMostrado = visible.sequence;
+        hayMostrado = true;
+        video_shown(visible.sequence, viewerGeneration);
+    }
+    if (hayImagen && s.flujo && hayCursorRemoto && cursorRemoto.visible && !punteroLocalManda(s)) {
+        HCURSOR c = LoadCursorW(nullptr, cursor_id(cursorRemoto.shape));
+        ICONINFO info{};
+        if (c && GetIconInfo(c, &info)) {
+            const int dw = imageRect.right - imageRect.left, dh = imageRect.bottom - imageRect.top;
+            const int x = imageRect.left + MulDiv(static_cast<int>(cursorRemoto.x), dw - 1, 65535);
+            const int y = imageRect.top + MulDiv(static_cast<int>(cursorRemoto.y), dh - 1, 65535);
+            DrawIconEx(hdc, x - static_cast<int>(info.xHotspot), y - static_cast<int>(info.yHotspot), c, 0, 0, 0,
+                       nullptr, DI_NORMAL);
+            if (info.hbmColor) DeleteObject(info.hbmColor);
+            if (info.hbmMask) DeleteObject(info.hbmMask);
+        }
+    }
 
     Graphics g(hdc);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -371,12 +453,15 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_ERASEBKGND:
             return 1;
         case WM_TIMER:
-            flushMove(hwnd);
+            if (wp == kTimerNitidez) {
+                KillTimer(hwnd, kTimerNitidez);
+                InvalidateRect(hwnd, nullptr, FALSE);
+            } else flushMove(hwnd);
             return 0;
         case WM_KILLFOCUS:
         case WM_CANCELMODE:
         case WM_DESTROY:
-            if (msg == WM_DESTROY) visible = {};
+            if (msg == WM_DESTROY) { visible = {}; escalada.liberar(); }
             releaseViewer(hwnd);
             return 0;
         case WM_CAPTURECHANGED:
@@ -428,6 +513,14 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_MOUSEMOVE: {
             viewerMouse(hwnd, msg, wp, lp);
+            {
+                POINT p{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
+                if (PtInRect(&imageRect, p)) {
+                    const bool antes = punteroLocalManda(leer_sesion());
+                    ultimoMovimientoLocal = GetTickCount();
+                    if (!antes && hayCursorRemoto) InvalidateRect(hwnd, nullptr, FALSE);  // ocultar el dibujado
+                }
+            }
             const uint32_t nuevo = viewerButton(lp);
             if (nuevo != hoverVisor) {
                 hoverVisor = nuevo;
@@ -445,6 +538,16 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (LOWORD(lp) == HTCLIENT && hoverVisor) {
                 SetCursor(LoadCursorW(nullptr, IDC_HAND));
                 return TRUE;
+            }
+            if (LOWORD(lp) == HTCLIENT && hayCursorRemoto) {
+                // Sobre la imagen, el puntero local toma la forma del remoto (texto, mano, espera…).
+                POINT p;
+                GetCursorPos(&p);
+                ScreenToClient(hwnd, &p);
+                if (PtInRect(&imageRect, p)) {
+                    SetCursor(LoadCursorW(nullptr, cursor_id(cursorRemoto.shape)));
+                    return TRUE;
+                }
             }
             return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
@@ -475,6 +578,9 @@ void actualizarVisor(const EstadoSesion& s) {
     }
     if (s.rol == Rol::Viendo && g_visor == nullptr) {
         viewerGeneration = s.generation;
+        hayMostrado = hayCursorRemoto = false;
+        ultimoCuadroTick = ultimoMovimientoLocal = 0;
+        escalada.liberar();
         androidControl = s.platform == KR_PLATFORM_ANDROID && (s.permisos & KR_PERM_CONTROL);
         imageRect = {};
         wchar_t titulo[96];
@@ -497,6 +603,23 @@ void actualizarVisor(const EstadoSesion& s) {
 void alCambiarSesion(HWND principal, WPARAM fotograma) {
     if (fotograma == 2) {
         receiveClipboard(principal);
+        return;
+    }
+    if (fotograma == 3) {
+        kr_msg_cursor c{};
+        if (remote_cursor(c, viewerGeneration)) {
+            const bool cambioForma = !hayCursorRemoto || c.shape != cursorRemoto.shape;
+            cursorRemoto = c;
+            hayCursorRemoto = true;
+            if (g_visor) {
+                if (cambioForma) {
+                    POINT p;
+                    GetCursorPos(&p);
+                    if (WindowFromPoint(p) == g_visor) SendMessageW(g_visor, WM_SETCURSOR, reinterpret_cast<WPARAM>(g_visor), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+                }
+                if (!punteroLocalManda(leer_sesion())) InvalidateRect(g_visor, nullptr, FALSE);
+            }
+        }
         return;
     }
     if (fotograma) {

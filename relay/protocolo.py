@@ -23,6 +23,9 @@ PERM_CONTROL = 2
 PERM_PORTAPAPELES = 4
 PERM_TODOS = 31
 
+FUNCION_FLUJO = 1
+FUNCIONES_CONOCIDAS = FUNCION_FLUJO
+
 
 class Tipo(enum.IntEnum):
     HELLO = 1
@@ -35,6 +38,8 @@ class Tipo(enum.IntEnum):
     PING = 8
     INPUT = 9
     CLIPBOARD = 10
+    VIDEO_ACK = 11
+    CURSOR = 12
 
 
 class Rechazo(enum.IntEnum):
@@ -95,7 +100,7 @@ def leer_cabecera(datos: bytes):
     if datos[2] != VERSION:
         raise ErrorProtocolo('versión no soportada')
     tipo = datos[3]
-    if not Tipo.HELLO <= tipo <= Tipo.CLIPBOARD:
+    if not Tipo.HELLO <= tipo <= Tipo.CURSOR:
         raise ErrorProtocolo('tipo de trama desconocido')
     longitud = struct.unpack('>I', datos[4:8])[0]
     if longitud > MAX_CARGA:
@@ -134,11 +139,11 @@ def _leer_varint(datos: bytes, i: int):
     raise ErrorProtocolo('varint demasiado largo')
 
 
-def campos(datos: bytes) -> dict:
+def campos(datos: bytes, *, enteros=()) -> dict:
     """{número de campo: último valor} (en proto3 el último valor de un escalar es el que vale).
 
     Enteros como int, bytes y textos como bytes. Los campos desconocidos de tipo fijo se
-    saltean; los grupos (obsoletos) y los números de campo inválidos se rechazan.
+    saltean. Los números indicados en enteros solo admiten varint, nunca un tipo fijo.
     """
     resultado = {}
     i = 0
@@ -147,6 +152,8 @@ def campos(datos: bytes) -> dict:
         numero, tipo = clave >> 3, clave & 7
         if numero == 0 or numero > 536870911:
             raise ErrorProtocolo('número de campo inválido')
+        if tipo != 0 and numero in enteros:
+            raise ErrorProtocolo('se esperaba un entero')
         if tipo == 0:
             valor, i = _leer_varint(datos, i)
         elif tipo == 2:
@@ -258,8 +265,8 @@ def leer_welcome(carga: bytes):
 
 
 def leer_solicitud(carga: bytes):
-    """(sesión, ID de destino, permisos, nombre del técnico, prueba de acceso: b'' o 32 bytes)."""
-    c = campos(carga)
+    """(sesión, ID de destino, permisos, nombre del técnico, prueba de acceso, funciones conocidas)."""
+    c = campos(carga, enteros=(6,))
     sesion = _sesion(c)
     destino = _entero(c, 2)
     permisos = _entero(c, 3)
@@ -270,11 +277,13 @@ def leer_solicitud(carga: bytes):
     prueba = _bytes(c, 5)
     if prueba and len(prueba) != TAM_PRUEBA:
         raise ErrorProtocolo('prueba de acceso inválida')
-    return sesion, destino, permisos, _texto(c, 4, 64), prueba
+    return sesion, destino, permisos, _texto(c, 4, 64), prueba, _entero(c, 6) & FUNCIONES_CONOCIDAS
 
 
-def solicitud(sesion: bytes, destino: int, permisos: int, tecnico: str, prueba: bytes = b'') -> bytes:
-    return codificar((1, sesion), (2, destino), (3, permisos), (4, recortar_utf8(tecnico, 64)), (5, prueba))
+def solicitud(sesion: bytes, destino: int, permisos: int, tecnico: str, prueba: bytes = b'',
+              funciones: int = 0) -> bytes:
+    return codificar((1, sesion), (2, destino), (3, permisos), (4, recortar_utf8(tecnico, 64)),
+                     (5, prueba), (6, funciones))
 
 
 def prueba_acceso(clave: str, destino: int) -> bytes:
@@ -285,18 +294,19 @@ def prueba_acceso(clave: str, destino: int) -> bytes:
 
 
 def leer_aceptacion(carga: bytes):
-    """(sesión, permisos, plataforma). Una plataforma desconocida se lee como SIN_INDICAR."""
-    c = campos(carga)
+    """(sesión, permisos, plataforma, funciones conocidas). Una plataforma desconocida se lee como SIN_INDICAR."""
+    c = campos(carga, enteros=(4,))
     sesion = _sesion(c)
     permisos = _entero(c, 2)
     if permisos == 0 or permisos & ~PERM_TODOS:
         raise ErrorProtocolo('permisos inválidos')
     plataforma = _entero(c, 3, (1 << 64) - 1)
-    return sesion, permisos, Plataforma(plataforma) if plataforma <= max(Plataforma) else Plataforma.SIN_INDICAR
+    plataforma = Plataforma(plataforma) if plataforma <= max(Plataforma) else Plataforma.SIN_INDICAR
+    return sesion, permisos, plataforma, _entero(c, 4) & FUNCIONES_CONOCIDAS
 
 
-def aceptacion(sesion: bytes, permisos: int, plataforma: int = 0) -> bytes:
-    return codificar((1, sesion), (2, permisos), (3, int(plataforma)))
+def aceptacion(sesion: bytes, permisos: int, plataforma: int = 0, funciones: int = 0) -> bytes:
+    return codificar((1, sesion), (2, permisos), (3, int(plataforma)), (4, funciones))
 
 
 def leer_rechazo(carga: bytes):
@@ -337,6 +347,26 @@ def leer_video(carga: bytes):
 
 def video(sesion: bytes, secuencia: int, ancho: int, alto: int, clave: bool, datos: bytes) -> bytes:
     return codificar((1, sesion), (2, secuencia), (3, ancho), (4, alto), (5, clave), (6, datos))
+
+
+def leer_video_ack(carga: bytes):
+    """(sesión, secuencia del último fotograma dibujado por el técnico)."""
+    c = campos(carga, enteros=(2,))
+    return _sesion(c), _entero(c, 2, (1 << 64) - 1)
+
+
+def video_ack(sesion: bytes, secuencia: int) -> bytes:
+    return codificar((1, sesion), (2, secuencia))
+
+
+def leer_cursor(carga: bytes):
+    """(sesión, forma, x, y, visible). Las coordenadas se normalizan al intervalo 0..65535."""
+    c = campos(carga, enteros=(2, 3, 4, 5))
+    return _sesion(c), _entero(c, 2, 15), _entero(c, 3, 65535), _entero(c, 4, 65535), bool(_entero(c, 5, 1))
+
+
+def cursor(sesion: bytes, forma: int, x: int, y: int, visible: bool) -> bytes:
+    return codificar((1, sesion), (2, forma), (3, x), (4, y), (5, visible))
 
 
 def _zigzag(valor: int) -> int:

@@ -31,6 +31,8 @@ Reglas del decodificador (`kr_frame_decode_header`):
 | 8 | PING | Señal de vida sin carga. La app la envía cada `ping_interval` s y el relay la responde (entrada 031) |
 | 9 | INPUT | Evento de mouse o teclado del técnico (`InputEvent`). Solo con el permiso de control (entrada 037) |
 | 10 | CLIPBOARD | Texto del portapapeles en cualquier sentido (`Clipboard`). Solo con el permiso de portapapeles (entrada 037) |
+| 11 | VIDEO_ACK | El técnico confirma el último VIDEO que mostró (`VideoAck`). Solo con `FEATURE_FLOW` negociado (entrada 041) |
+| 12 | CURSOR | Forma y posición del puntero del receptor (`Cursor`). Solo con `FEATURE_FLOW` negociado (entrada 041) |
 
 Motivos de rechazo (`SessionReject.reason`): 0 sin motivo, 1 rechazada, 2 sin respuesta, 3 ocupado, 4 bloqueado, 5 **no conectado** (agregado en la entrada 031; el relay no distingue «no existe» de «no está conectado») y 6 **contraseña incorrecta** (entrada 037).
 
@@ -103,6 +105,30 @@ Vectores de prueba (PBKDF2, 100000 iteraciones, 32 bytes):
 **Pantalla.** Android manda VP8 de su pantalla escalada (lado mayor de 960 a 1920 píxeles según la calidad elegida, múltiplos de 16) y vuelve a empezar con un cuadro clave cuando gira el teléfono, con el nuevo ancho y alto. El técnico ajusta el visor a cada cuadro.
 
 **Consentimiento.** Android exige que la persona confirme la captura de pantalla en el teléfono en cada sesión (ventana del sistema), también con la contraseña correcta. Sin esa confirmación, el teléfono responde SESSION_REJECT (rechazada).
+
+## Fluidez: acuse de video y puntero aparte (entrada 041)
+
+**Negociación.** `SessionRequest.features` (campo 6) dice qué funciones nuevas entiende el técnico y `SessionAccept.features` (campo 4) cuáles acepta el receptor. Hoy hay una sola: `FEATURE_FLOW = 1`. Los bits desconocidos se descartan y no son error. El relay reenvía la solicitud con `pedidas & conocidas` y la aceptación con `pedidas & aceptadas & conocidas`, y guarda ese valor en la sesión. **Nunca** reenvía VIDEO_ACK ni CURSOR en una sesión sin `FEATURE_FLOW`: las apps 0.4.x (Windows y Android) cortan la conexión ante un tipo de trama que no conocen.
+
+**VIDEO_ACK (técnico → receptor).** Después de dibujar un cuadro, el técnico envía su `sequence`. Es acumulativo. El receptor envía como mucho **2 VIDEO sin acuse**; si pasa 1,5 s sin acuse envía uno más, para no quedar trabado. Así la imagen nunca se atrasa más que la red: si no da abasto, bajan los cuadros por segundo en vez de acumularse segundos de video en el relay o en TCP. Con el flujo, el fotograma clave periódico pasa de 3 s a 20 s.
+
+**Ajuste de calidad.** Con el flujo, el receptor mide cada segundo cuántas veces tuvo que esperar un acuse. Si fueron más de un tercio de los cuadros por segundo, baja la tasa de bits un 30 % (mínimo 500 kb/s) sin reiniciar el codificador. Tras 3 segundos fluidos la sube de a poco, hasta la que eligió la persona en Ajustes.
+
+**CURSOR (receptor → técnico).** Con el flujo, el receptor deja de dibujar el puntero dentro de la imagen y manda su forma y posición (0 a 65535 sobre el ancho y el alto de la imagen) cada vez que cambian, revisando cada 15 ms. El técnico pone esa forma a su propio puntero sobre la imagen, que así responde en el acto. Dibuja el puntero remoto cuando no está moviendo el suyo, por ejemplo si la persona del otro lado mueve el mouse.
+
+| `shape` | Forma | `shape` | Forma |
+|---|---|---|---|
+| 0 | Flecha (o forma propia de una aplicación) | 7 | Redimensionar horizontal |
+| 1 | Texto (I) | 8 | Redimensionar diagonal ↘ |
+| 2 | Mano | 9 | Redimensionar diagonal ↗ |
+| 3 | Espera | 10 | Mover |
+| 4 | Trabajando en segundo plano | 11 | No permitido |
+| 5 | Cruz | 12 | Ayuda |
+| 6 | Redimensionar vertical | 13 | Flecha hacia arriba |
+
+Los valores 14 y 15 están reservados. Un valor mayor que 15, o una coordenada mayor que 65535, invalida el mensaje.
+
+**Cola del relay.** El relay descarta los VIDEO no clave cuando el técnico tiene más de **768 KiB** pendientes (antes 3 MiB, unos 6 s a 4 Mb/s). Lo hace hasta el próximo fotograma clave; con el flujo, ese descarte casi nunca hace falta. Un CURSOR se descarta si el técnico tiene más de 256 KiB pendientes. Más de 240 VIDEO_ACK o 240 CURSOR por segundo de una conexión cortan la conexión.
 
 ## Conexión con el panel web (HTTP)
 

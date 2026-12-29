@@ -20,6 +20,7 @@ struct kr_capturer {
     void* bits = nullptr;
     uint32_t width = 0;
     uint32_t height = 0;
+    bool draw_cursor = true;  // entrada 041: con FEATURE_FLOW el puntero viaja aparte
 };
 
 extern "C" void kr_capturer_close(kr_capturer* c) {
@@ -88,7 +89,7 @@ extern "C" kr_status kr_capturer_frame(kr_capturer* c, kr_image* image) {
     CURSORINFO cursor{};
     cursor.cbSize = sizeof cursor;
     ICONINFO icon{};
-    if (drawCursor && GetCursorInfo(&cursor) && (cursor.flags & CURSOR_SHOWING) && GetIconInfo(cursor.hCursor, &icon)) {
+    if (drawCursor && c->draw_cursor && GetCursorInfo(&cursor) && (cursor.flags & CURSOR_SHOWING) && GetIconInfo(cursor.hCursor, &icon)) {
         DrawIconEx(c->memory, cursor.ptScreenPos.x - static_cast<int>(icon.xHotspot),
                    cursor.ptScreenPos.y - static_cast<int>(icon.yHotspot), cursor.hCursor,
                    0, 0, 0, nullptr, DI_NORMAL);
@@ -103,7 +104,49 @@ extern "C" kr_status kr_capturer_frame(kr_capturer* c, kr_image* image) {
     return KR_OK;
 }
 
+extern "C" kr_status kr_capturer_draw_cursor(kr_capturer* c, int draw) {
+    if (c == nullptr) return KR_ERR_ARGUMENT;
+    c->draw_cursor = draw != 0;
+    return KR_OK;
+}
+
+namespace {
+// Las formas estándar del sistema son compartidas: LoadCursor devuelve siempre el mismo HCURSOR.
+uint32_t cursor_shape(HCURSOR h) {
+    static const struct { LPCWSTR id; uint32_t shape; } table[] = {
+        {IDC_IBEAM, KR_CURSOR_IBEAM},       {IDC_HAND, KR_CURSOR_HAND},
+        {IDC_WAIT, KR_CURSOR_WAIT},         {IDC_APPSTARTING, KR_CURSOR_APPSTARTING},
+        {IDC_CROSS, KR_CURSOR_CROSS},       {IDC_SIZENS, KR_CURSOR_SIZENS},
+        {IDC_SIZEWE, KR_CURSOR_SIZEWE},     {IDC_SIZENWSE, KR_CURSOR_SIZENWSE},
+        {IDC_SIZENESW, KR_CURSOR_SIZENESW}, {IDC_SIZEALL, KR_CURSOR_SIZEALL},
+        {IDC_NO, KR_CURSOR_NO},             {IDC_HELP, KR_CURSOR_HELP},
+        {IDC_UPARROW, KR_CURSOR_UPARROW},
+    };
+    for (const auto& e : table)
+        if (LoadCursorW(nullptr, e.id) == h) return e.shape;
+    return KR_CURSOR_ARROW;
+}
+}  // namespace
+
+extern "C" kr_status kr_capturer_cursor(kr_capturer* c, kr_cursor_state* state) {
+    if (c == nullptr || state == nullptr) return KR_ERR_ARGUMENT;
+    *state = kr_cursor_state{};
+    CURSORINFO cursor{};
+    cursor.cbSize = sizeof cursor;
+    // Sin acceso al escritorio de entrada (pantalla bloqueada, UAC) no hay puntero que mostrar.
+    if (!GetCursorInfo(&cursor)) return KR_OK;
+    state->x = cursor.ptScreenPos.x;
+    state->y = cursor.ptScreenPos.y;
+    state->visible = (cursor.flags & CURSOR_SHOWING) && cursor.hCursor != nullptr && state->x >= 0 && state->y >= 0 &&
+                     static_cast<uint32_t>(state->x) < c->width && static_cast<uint32_t>(state->y) < c->height;
+    state->shape = cursor.hCursor ? cursor_shape(cursor.hCursor) : KR_CURSOR_ARROW;
+    return KR_OK;
+}
+
 #else
+
+extern "C" kr_status kr_capturer_draw_cursor(kr_capturer*, int) { return KR_ERR_UNSUPPORTED; }
+extern "C" kr_status kr_capturer_cursor(kr_capturer*, kr_cursor_state*) { return KR_ERR_UNSUPPORTED; }
 
 extern "C" kr_status kr_capturer_open(kr_capturer** out) {
     if (out != nullptr) *out = nullptr;

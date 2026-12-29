@@ -158,6 +158,7 @@ extern "C" kr_status kr_msg_encode_session_request(const kr_msg_session_request*
     pb.target_code = m->target_code;
     pb.permissions = m->permissions;
     std::memcpy(pb.technician_name, m->technician_name, sizeof pb.technician_name);
+    pb.features = m->features & KR_FEATURES_KNOWN;
     return encode(kairos_v1_SessionRequest_fields, &pb, out, out_size, written);
 }
 
@@ -176,6 +177,7 @@ extern "C" kr_status kr_msg_decode_session_request(const uint8_t* data, size_t s
     m->target_code = pb.target_code;
     m->permissions = pb.permissions;
     std::memcpy(m->technician_name, pb.technician_name, sizeof m->technician_name);
+    m->features = pb.features & KR_FEATURES_KNOWN;
     return KR_OK;
 }
 
@@ -192,6 +194,7 @@ extern "C" kr_status kr_msg_encode_session_accept(const kr_msg_session_accept* m
     std::memcpy(pb.session_id, m->session_id, KR_SESSION_ID_SIZE);
     pb.granted_permissions = m->granted_permissions;
     pb.platform = m->platform;
+    pb.features = m->features & KR_FEATURES_KNOWN;
     return encode(kairos_v1_SessionAccept_fields, &pb, out, out_size, written);
 }
 
@@ -207,6 +210,7 @@ extern "C" kr_status kr_msg_decode_session_accept(const uint8_t* data, size_t si
     std::memcpy(m->session_id, pb.session_id, KR_SESSION_ID_SIZE);
     m->granted_permissions = pb.granted_permissions;
     m->platform = pb.platform <= KR_PLATFORM_ANDROID ? pb.platform : KR_PLATFORM_UNSPECIFIED;
+    m->features = pb.features & KR_FEATURES_KNOWN;
     return KR_OK;
 }
 
@@ -411,5 +415,63 @@ extern "C" kr_status kr_msg_decode_clipboard(const uint8_t* data, size_t size, k
     std::memcpy(m->session_id, pb.session_id, KR_SESSION_ID_SIZE);
     m->text = payload.data;
     m->size = payload.size;
+    return KR_OK;
+}
+
+// ---- VideoAck y Cursor (entrada 041) ------------------------------------------
+
+extern "C" kr_status kr_msg_encode_video_ack(const kr_msg_video_ack* m, uint8_t* out, size_t out_size,
+                                             size_t* written) {
+    KR_CHECK_ENCODE_ARGS(m, out, written);
+    if (all_zero(m->session_id, KR_SESSION_ID_SIZE)) return KR_ERR_ARGUMENT;
+    kairos_v1_VideoAck pb = kairos_v1_VideoAck_init_zero;
+    std::memcpy(pb.session_id, m->session_id, KR_SESSION_ID_SIZE);
+    pb.sequence = m->sequence;
+    return encode(kairos_v1_VideoAck_fields, &pb, out, out_size, written);
+}
+
+extern "C" kr_status kr_msg_decode_video_ack(const uint8_t* data, size_t size, kr_msg_video_ack* m) {
+    KR_CHECK_DECODE_ARGS(data, size, m);
+    if (size > KR_MAX_INPUT_PAYLOAD) return KR_ERR_TOO_LARGE;
+    kairos_v1_VideoAck pb = kairos_v1_VideoAck_init_zero;
+    if (decode(kairos_v1_VideoAck_fields, &pb, data, size) != KR_OK || all_zero(pb.session_id, KR_SESSION_ID_SIZE))
+        return KR_ERR_ARGUMENT;
+    std::memcpy(m->session_id, pb.session_id, KR_SESSION_ID_SIZE);
+    m->sequence = pb.sequence;
+    return KR_OK;
+}
+
+namespace {
+bool valid_cursor(const kr_msg_cursor& m) {
+    return !all_zero(m.session_id, KR_SESSION_ID_SIZE) && m.shape <= KR_CURSOR_SHAPE_MAX && m.x <= 65535 &&
+           m.y <= 65535 && (m.visible == 0 || m.visible == 1);
+}
+}  // namespace
+
+extern "C" kr_status kr_msg_encode_cursor(const kr_msg_cursor* m, uint8_t* out, size_t out_size, size_t* written) {
+    KR_CHECK_ENCODE_ARGS(m, out, written);
+    if (!valid_cursor(*m)) return KR_ERR_ARGUMENT;
+    kairos_v1_Cursor pb = kairos_v1_Cursor_init_zero;
+    std::memcpy(pb.session_id, m->session_id, KR_SESSION_ID_SIZE);
+    pb.shape = m->shape;
+    pb.x = m->x;
+    pb.y = m->y;
+    pb.visible = m->visible != 0;
+    return encode(kairos_v1_Cursor_fields, &pb, out, out_size, written);
+}
+
+extern "C" kr_status kr_msg_decode_cursor(const uint8_t* data, size_t size, kr_msg_cursor* m) {
+    KR_CHECK_DECODE_ARGS(data, size, m);
+    if (size > KR_MAX_INPUT_PAYLOAD) return KR_ERR_TOO_LARGE;
+    kairos_v1_Cursor pb = kairos_v1_Cursor_init_zero;
+    if (decode(kairos_v1_Cursor_fields, &pb, data, size) != KR_OK) return KR_ERR_ARGUMENT;
+    kr_msg_cursor c{};
+    std::memcpy(c.session_id, pb.session_id, KR_SESSION_ID_SIZE);
+    c.shape = pb.shape;
+    c.x = pb.x;
+    c.y = pb.y;
+    c.visible = pb.visible ? 1 : 0;
+    if (!valid_cursor(c)) return KR_ERR_ARGUMENT;
+    *m = c;
     return KR_OK;
 }

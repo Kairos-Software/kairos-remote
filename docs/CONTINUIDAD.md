@@ -4,7 +4,16 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 040 · Claude · 2026-12-29
+**Actualizado:** entrada 041 · Claude (con ChatGPT/Codex) · 2026-12-29
+
+**Novedad 041: fluidez (punto 1 de la lista del propietario), Windows 0.5.0 y relay.**
+- **Puntero aparte:** entre apps 0.5.0 el puntero ya no viaja dentro de la imagen. El técnico ve el suyo con la forma del remoto, sin atraso.
+- **Sin atraso acumulado:** el equipo asistido envía como mucho 2 cuadros sin confirmación (VIDEO_ACK). Si la red no da abasto, baja la tasa de bits sola.
+- **Relay:** guarda como mucho 768 KiB de video por técnico (antes 3 MiB, unos 6 s).
+- **VP8:** búfer de tiempo real y fotogramas clave más livianos.
+- **Visor:** escala rápido mientras la imagen cambia y suavizado cuando se queda quieta.
+- **Compatibilidad:** las apps 0.4.x (Windows y Android) siguen funcionando con el modo anterior. Android todavía no tiene el flujo nuevo: es la próxima parte del punto 1.
+- **Requisito:** el propietario recordó que Windows debe funcionar desde 7 SP1. Ya está incluido, porque el requisito vigente es Vista SP2 a 11; se siguió probando con los presets vista-* y win7-*.
 
 **Novedad 040: Android en dos APK, firmados con la clave de producción «Grupo Kairos».**
 - **La app** (`KairosRemote-android.apk`) ya no tiene accesibilidad, para que Play Protect no la bloquee.
@@ -42,6 +51,8 @@
 - el motor y la app de Windows en los 4 presets: 9 de 9 pruebas y compatibles con Vista y 7.
 
 **No existe todavía:**
+- flujo nuevo (acuse y puntero aparte) en Android;
+- transporte UDP y conexión directa P2P: etapa aparte, después de los puntos de la lista del propietario;
 - servicio de Windows (pantalla de inicio de sesión, UAC y arranque antes de iniciar sesión);
 - Conscrypt (sesiones en Android 7 a 9);
 - archivos;
@@ -63,16 +74,15 @@
 - Contraseñas de equipos en el panel, cifradas y visibles solo con permiso (039).
 - Instalación por usuario sin elevación (039).
 
-**Próximo paso:** que el propietario pruebe la 0.4.0 en sus equipos:
-- portapapeles en todos los sentidos;
-- fluidez;
-- Ajustes;
-- instalar al cerrar;
-- Iniciar con Windows;
-- vincular la cuenta;
-- teléfono asistido.
-
-Corregir lo que aparezca. Después, el servicio de Windows.
+**Próximo paso:**
+1. Que el propietario pruebe la fluidez con dos PC en 0.5.0 (las dos deben actualizarse).
+2. Llevar el flujo a Android (VIDEO_ACK, CURSOR, codificador por hardware) y seguir la lista del propietario (entrada 041):
+   - portapapeles de texto y archivos;
+   - aviso al copiar el ID en el panel;
+   - pegar el ID en las apps;
+   - firma de Windows;
+   - control y fluidez en Android;
+   - equipos duplicados.
 
 **Entorno del panel en la PC de desarrollo (entrada 030):**
 - `scripts\pg_local.py iniciar`;
@@ -1374,3 +1384,94 @@ Despliegue (pedido del propietario: «Sí, publicala»):
 - `KairosRemote-prueba-android.*` (0.4.0, clave de prueba) queda en la carpeta de paquetes, pero producción ya no lo sirve.
 
 Próximo paso: el propietario instala la 0.4.1 y el complemento y prueba. Después, la verificación de desarrollador ante Google y el certificado de Windows, que tramita el propietario.
+
+## 041 · Claude (con ChatGPT/Codex) · Fluidez: acuse de video, puntero aparte y tasa adaptable
+Pedido del usuario:
+- Video del control entre dos PC: «el mouse del equipo remoto se mueve más lento o con retraso». Junto con eso, una lista de seis problemas (portapapeles, copiar y pegar el ID, firma de Windows, control en Android). Se le dio un listado priorizado y pidió empezar por el primero, la fluidez.
+- Recordó que Windows debe ser compatible desde 7 SP1.
+- Pegó un resumen de cómo lo resuelven otros programas: códec para pantalla, UDP, P2P y calidad adaptable.
+
+Decisiones del propietario:
+- Orden: un punto por vez, primero en Windows y después en las demás apps.
+- Trabajar con Codex y publicar en main y en la VPS.
+- Windows 7 SP1 o posterior: ya incluido en el requisito vigente (Vista SP2 a 11), que no se cambia.
+
+Diagnóstico (antes de cambiar nada):
+- **Video del propietario:** se ven dos flechas, la local y la remota atrasada, porque el puntero viajaba dentro de la imagen.
+- **Relay:** guardaba hasta 3 MiB de video por técnico, unos 6 s a 4 Mb/s.
+- **VP8:** usaba el búfer de tasa por omisión, que permite segundos de exceso.
+- **Visor:** achicaba con HALFTONE en cada cuadro.
+- **VPS:** en São Paulo, a unos 50 ms. Tiene 1 vCPU, carga de 1,6 y 1,7 GB de memoria en swap, compartidos con otros servicios.
+
+Cambios y archivos:
+- **Protocolo** (`motor/proto/kairos.proto`, `kairos.options`, `motor/PROTOCOLO.md`):
+  - funciones negociadas `SessionRequest.features` (6) y `SessionAccept.features` (4), con `FEATURE_FLOW = 1`;
+  - tramas 11 `VIDEO_ACK` y 12 `CURSOR`;
+  - compatible con las apps 0.4.x, que nunca reciben las tramas nuevas.
+- **Motor:**
+  - `kairos.h` y `messages.cpp`: VideoAck y Cursor validados, funciones con los bits desconocidos descartados;
+  - `capture_gdi.cpp`: `kr_capturer_draw_cursor` y `kr_capturer_cursor`, con la forma estándar de Windows;
+  - `video_vp8.cpp`: búfer de 500/600/1000 ms, intra máximo de 300 % y `kr_encoder_set_bitrate` en vivo, sin fotograma clave;
+  - versión 0.5.0.
+- **App de Windows:**
+  - `sesion.cpp`: pide y acepta el flujo; ventana de 2 cuadros sin acuse, con uno extra si pasan 1,5 s; puntero enviado al cambiar (cada 15 ms); clave periódica cada 20 s con flujo; ajuste de la tasa cada segundo (−30 % si la red frena, +15 % tras 3 s fluidos, mínimo 500 kb/s);
+  - `sesion_ui.inc`: acuse al dibujar; puntero local con la forma remota sobre la imagen; el remoto se dibuja cuando el técnico no mueve el suyo; caché de la imagen escalada; escalado rápido en movimiento y HALFTONE 250 ms después;
+  - `sesion.h`, `marca.rc` e `installation.cpp` en 0.5.0.
+- **Relay** (Codex, revisado por Claude):
+  - `relay/protocolo.py` y `relay/servidor.py`: negociación, reenvío de VIDEO_ACK al asistido y de CURSOR al técnico solo con flujo, 240 por segundo como máximo, CURSOR descartado con más de 256 KiB pendientes y cola de video de 768 KiB;
+  - pruebas en `test_protocolo.py`, `test_servidor.py`, `test_control.py` y el nuevo `test_flujo.py`;
+  - Claude adaptó `test_cliente_android.py`.
+- **Pruebas del motor:**
+  - `test_messages.cpp`: mensajes nuevos, casos inválidos y bytes idénticos a los de `relay/protocolo.py`;
+  - `test_video.cpp`: tasa en vivo y puntero aparte;
+  - `test_control.cpp`: con el relay simulado, el técnico pide el flujo, recibe CURSOR y envía VIDEO_ACK; el asistido manda 2 VIDEO sin acuse y 1 CURSOR, y sigue al recibir el acuse.
+- **Docs:** `motor/PROTOCOLO.md`, `docs/PLAN-INTEGRACION.md`, `despliegue/README.md` (orden de actualización) y este archivo.
+
+Pruebas ejecutadas y resultado real:
+- Antes de cambiar nada, `scripts\probar-todo.ps1`: TODO OK (24 pasos).
+- En la copia de trabajo:
+  - `manage.py test relay`: «Ran 77 tests … OK (skipped=10)», sin el cliente Android, que corre en probar-todo;
+  - win7-x64, vista-x86 y win7-x86: 9 de 9 pruebas, compatibles con vista y win7;
+  - prueba de flujo en loopback: «flujo: 2 VIDEO sin acuse en 700 ms, 1 CURSOR».
+- Después de los cambios, `scripts\probar-todo.ps1`:
+
+```
+Ran 158 tests in 24.264s
+30 pruebas, 0 fallas
+Ran 10 tests in 15.520s
+OK (skipped=10)
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Android: compilar APK (app_movil\compilar.ps1)
+OK     Android: protocolo y cliente del relay (app_movil\pruebas\probar.ps1)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+
+Límites, riesgos o pendientes:
+- **Sin probar entre dos PC reales** ni en red real: la mejora de latencia no se midió de punta a punta, solo el mecanismo.
+- **Las dos puntas deben tener la 0.5.0** para el flujo nuevo. Con una 0.4.x se usa el modo anterior, con la mejora del relay y del visor.
+- **Formas de puntero propias** de una aplicación (no estándar) se muestran como flecha.
+- **Android** todavía no usa el flujo.
+- **UDP/P2P** queda como etapa aparte.
+
+Próximo paso: probar con dos PC; luego el flujo en Android y el punto 2 de la lista (portapapeles de texto y archivos).

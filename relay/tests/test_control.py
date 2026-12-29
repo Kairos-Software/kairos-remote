@@ -3,9 +3,9 @@ import asyncio
 
 from relay import protocolo as p
 from relay.protocolo import ErrorProtocolo, Evento, Rechazo, Tipo
-from relay.tests.test_servidor import TOKEN_CAJA, TOKEN_TECNICO, RelayTests
+from relay.tests.test_servidor import TOKEN_CAJA, TOKEN_TECNICO, BaseRelay
 
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase
 
 TODOS = p.PERM_VER | p.PERM_CONTROL | p.PERM_PORTAPAPELES
 SESION = bytes(range(1, 17))
@@ -23,7 +23,7 @@ class MensajesTests(SimpleTestCase):
         prueba = p.prueba_acceso('Clave-Prueba-2026', 960833734)
         carga = p.solicitud(SESION, 960833734, TODOS, '', prueba)
         self.assertEqual(carga.hex(), '0a100102030405060708090a0b0c0d0e0f1010c6d194ca0318072a20' + prueba.hex())
-        self.assertEqual(p.leer_solicitud(carga), (SESION, 960833734, TODOS, '', prueba))
+        self.assertEqual(p.leer_solicitud(carga), (SESION, 960833734, TODOS, '', prueba, 0))
         with self.assertRaises(ErrorProtocolo):
             p.leer_solicitud(p.solicitud(SESION, 960833734, TODOS, '', b'\x01' * 31))
 
@@ -70,15 +70,7 @@ class MensajesTests(SimpleTestCase):
             p.leer_portapapeles(p.portapapeles(SESION, 'a' * (p.MAX_PORTAPAPELES + 1)))
 
 
-class ControlRelayTests(TestCase):
-    """Usa los mismos equipos y ayudantes que las pruebas del relay, sin repetir sus casos."""
-    setUpTestData = RelayTests.__dict__['setUpTestData']
-    iniciar = RelayTests.iniciar
-    terminar = RelayTests.terminar
-    presentar = RelayTests.presentar
-    pedir = RelayTests.pedir
-    sesion_bd = RelayTests.sesion_bd
-
+class ControlRelayTests(BaseRelay):
     async def sesion_activa(self, concedidos, plataforma=0):
         tecnico, _ = await self.presentar(TOKEN_TECNICO)
         caja, _ = await self.presentar(TOKEN_CAJA)
@@ -86,7 +78,7 @@ class ControlRelayTests(TestCase):
         await caja.recibir()
         caja.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, concedidos, plataforma))
         tipo, carga = await tecnico.recibir()
-        self.assertEqual((tipo, p.leer_aceptacion(carga)[1:]), (Tipo.SESSION_ACCEPT, (concedidos, plataforma)))
+        self.assertEqual((tipo, p.leer_aceptacion(carga)[1:]), (Tipo.SESSION_ACCEPT, (concedidos, plataforma, 0)))
         return tecnico, caja, sesion
 
     async def test_plataforma_android_llega_al_tecnico(self):
@@ -164,7 +156,7 @@ class ControlRelayTests(TestCase):
         sesion = b'\x07' * 16
         tecnico.enviar(Tipo.SESSION_REQUEST, p.solicitud(sesion, 123456789, TODOS, 'falso', prueba))
         tipo, carga = await caja.recibir()
-        _, _, _, nombre, recibida = p.leer_solicitud(carga)
+        _, _, _, nombre, recibida, _ = p.leer_solicitud(carga)
         self.assertEqual(recibida, prueba)
         self.assertIn('111 222 333', nombre)
         caja.enviar(Tipo.SESSION_REJECT, p.rechazo(sesion, Rechazo.CLAVE_INCORRECTA))

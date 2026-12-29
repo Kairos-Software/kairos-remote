@@ -28,6 +28,7 @@ struct EstadoSesion {
     std::wstring quien;       // equipo asistido: "111 222 333 · NOMBRE", verificado por el relay
     uint32_t permisos = 0;    // pedidos (Preguntado) o concedidos (Viendo, Compartiendo)
     uint32_t platform = KR_PLATFORM_UNSPECIFIED;  // sistema remoto al recibir SESSION_ACCEPT
+    bool flujo = false;       // entrada 041: KR_FEATURE_FLOW negociado (acuse de video y puntero aparte)
     std::wstring aviso;       // resultado para mostrar (rechazo, fin, corte)
     uint32_t avisos = 0;      // aumenta con cada aviso nuevo
 };
@@ -68,5 +69,10 @@ void terminar_sesion();
 struct ViewerFrame {
     std::vector<uint8_t> pixels;
     uint32_t width = 0, height = 0;
+    uint64_t sequence = 0;
 };
+// Entrada 041 (técnico): el cuadro con esta secuencia ya se mostró; con flujo se confirma al otro equipo.
+void video_shown(uint64_t sequence, uint32_t generation);
+// Entrada 041 (técnico): último puntero recibido del otro equipo. false si no hay.
+bool remote_cursor(kr_msg_cursor& cursor, uint32_t generation);
 void latest_frame(ViewerFrame& visible, uint32_t generation);

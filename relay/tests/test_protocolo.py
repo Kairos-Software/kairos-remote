@@ -12,14 +12,16 @@ class TramasTests(SimpleTestCase):
         for tipo in Tipo:
             self.assertEqual(p.leer_cabecera(p.cabecera(tipo, 1234)), (tipo, 1234))
         self.assertEqual(p.trama(Tipo.PING), b'KR\x01\x08\x00\x00\x00\x00')
+        self.assertEqual(p.trama(Tipo.VIDEO_ACK), b'KR\x01\x0b\x00\x00\x00\x00')
+        self.assertEqual(p.trama(Tipo.CURSOR), b'KR\x01\x0c\x00\x00\x00\x00')
 
     def test_cabeceras_invalidas(self):
         for mala in [b'XR\x01\x01\x00\x00\x00\x00', b'KR\x02\x01\x00\x00\x00\x00', b'KR\x01\x00\x00\x00\x00\x00',
-                     b'KR\x01\x0b\x00\x00\x00\x00', b'KR\x01\x05\x00\x40\x00\x01', b'KR\x01']:
+                     b'KR\x01\x0d\x00\x00\x00\x00', b'KR\x01\x05\x00\x40\x00\x01', b'KR\x01']:
             with self.subTest(mala=mala), self.assertRaises(ErrorProtocolo):
                 p.leer_cabecera(mala)
         with self.assertRaises(ValueError):
-            p.cabecera(11, 0)
+            p.cabecera(13, 0)
         with self.assertRaises(ValueError):
             p.cabecera(Tipo.VIDEO, p.MAX_CARGA + 1)
 
@@ -28,7 +30,7 @@ class MensajesTests(SimpleTestCase):
     def test_solicitud_armada_como_en_el_motor(self):
         # Mismos bytes que motor/tests/test_messages.cpp (test_session_request).
         wire = bytes([0x0A, 16]) + SESION + bytes([0x10, 0x95, 0x9A, 0xEF, 0x3A, 0x18, 0x01])
-        self.assertEqual(p.leer_solicitud(wire), (SESION, 123456789, p.PERM_VER, '', b''))
+        self.assertEqual(p.leer_solicitud(wire), (SESION, 123456789, p.PERM_VER, '', b'', 0))
         self.assertEqual(p.solicitud(SESION, 123456789, p.PERM_VER, ''), wire)
 
     def test_solicitudes_invalidas(self):
@@ -53,8 +55,29 @@ class MensajesTests(SimpleTestCase):
                 p.leer_solicitud(carga)
 
     def test_campos_desconocidos_se_ignoran(self):
-        carga = p.solicitud(SESION, 123456789, 3, 'Técnico') + bytes([0x2D, 1, 2, 3, 4, 0x31]) + bytes(8)
-        self.assertEqual(p.leer_solicitud(carga), (SESION, 123456789, 3, 'Técnico', b''))
+        carga = p.solicitud(SESION, 123456789, 3, 'Técnico') + bytes([0x3D, 1, 2, 3, 4, 0x41]) + bytes(8)
+        self.assertEqual(p.leer_solicitud(carga), (SESION, 123456789, 3, 'Técnico', b'', 0))
+
+    def test_funciones_de_solicitud_y_aceptacion(self):
+        solicitud = p.solicitud(SESION, 123456789, 1, '', funciones=1)
+        aceptacion = p.aceptacion(SESION, 1, p.Plataforma.WINDOWS, funciones=1)
+        self.assertEqual(solicitud, p.solicitud(SESION, 123456789, 1, '') + b'\x30\x01')
+        self.assertEqual(aceptacion, p.aceptacion(SESION, 1, p.Plataforma.WINDOWS) + b'\x20\x01')
+        for bits, esperadas in [(1, 1), (0x80000000, 0), (0xffffffff, 1)]:
+            with self.subTest(bits=bits):
+                carga = p.solicitud(SESION, 123456789, 1, '', funciones=bits)
+                self.assertEqual(p.leer_solicitud(carga)[-1], esperadas)
+                self.assertEqual(p.leer_aceptacion(p.aceptacion(SESION, 1, funciones=bits))[-1], esperadas)
+        for invalido in [1 << 32, b'x']:
+            with self.subTest(invalido=invalido):
+                with self.assertRaises(ErrorProtocolo):
+                    p.leer_solicitud(solicitud + p.codificar((6, invalido)))
+                with self.assertRaises(ErrorProtocolo):
+                    p.leer_aceptacion(aceptacion + p.codificar((4, invalido)))
+        with self.assertRaises(ErrorProtocolo):
+            p.leer_solicitud(solicitud + b'\x35' + bytes(4))
+        with self.assertRaises(ErrorProtocolo):
+            p.leer_aceptacion(aceptacion + b'\x25' + bytes(4))
 
     def test_nombre_se_recorta_sin_partir_caracteres(self):
         carga = p.solicitud(SESION, 123456789, 1, 'ñ' * 40)
@@ -73,7 +96,7 @@ class MensajesTests(SimpleTestCase):
             p.leer_welcome(p.codificar((1, 123456789), (2, 4)))
 
     def test_aceptacion_rechazo_y_cierre(self):
-        self.assertEqual(p.leer_aceptacion(p.aceptacion(SESION, 1)), (SESION, 1, p.Plataforma.SIN_INDICAR))
+        self.assertEqual(p.leer_aceptacion(p.aceptacion(SESION, 1)), (SESION, 1, p.Plataforma.SIN_INDICAR, 0))
         # Entrada 038: plataforma del receptor; lo desconocido se lee como «sin indicar».
         self.assertEqual(p.aceptacion(SESION, 7, p.Plataforma.ANDROID).hex(),
                          '0a10' + SESION.hex() + '10071802')
@@ -97,3 +120,27 @@ class MensajesTests(SimpleTestCase):
                      p.video(SESION, 1, 640, 480, False, b''), p.codificar((1, SESION), (3, 640), (4, 480))]:
             with self.assertRaises(ErrorProtocolo):
                 p.leer_video(mala)
+
+    def test_video_ack(self):
+        self.assertEqual(p.video_ack(SESION, 150), b'\x0a\x10' + SESION + b'\x10\x96\x01')
+        for secuencia in [0, 1, 1 << 32, (1 << 64) - 1]:
+            self.assertEqual(p.leer_video_ack(p.video_ack(SESION, secuencia)), (SESION, secuencia))
+        for mala in [p.video_ack(SESION[:-1], 1), p.video_ack(bytes(16), 1), p.codificar((1, SESION), (2, b'x')),
+                     b'\x0a\x10' + SESION + b'\x11' + bytes(8),
+                     b'\x0a\x10' + SESION + b'\x10' + b'\x80' * 9 + b'\x02']:  # 2**64
+            with self.subTest(mala=mala), self.assertRaises(ErrorProtocolo):
+                p.leer_video_ack(mala)
+        for secuencia in [-1, 1 << 64]:
+            with self.assertRaises(ValueError):
+                p.video_ack(SESION, secuencia)
+
+    def test_cursor(self):
+        self.assertEqual(p.cursor(SESION, 1, 2, 3, True), b'\x0a\x10' + SESION + b'\x10\x01\x18\x02\x20\x03\x28\x01')
+        for valores in [(0, 0, 0, False), (15, 65535, 65535, True), (7, 12, 34, False)]:
+            self.assertEqual(p.leer_cursor(p.cursor(SESION, *valores)), (SESION, *valores))
+        for mala in [p.cursor(SESION[:-1], 1, 0, 0, True), p.cursor(bytes(16), 1, 0, 0, True),
+                     p.cursor(SESION, 16, 0, 0, True), p.cursor(SESION, 0, 65536, 0, True),
+                     p.cursor(SESION, 0, 0, 65536, True), p.cursor(SESION, 0, 0, 0, 2),
+                     p.codificar((1, SESION), (3, b'x')), b'\x0a\x10' + SESION + b'\x15' + bytes(4)]:
+            with self.subTest(mala=mala), self.assertRaises(ErrorProtocolo):
+                p.leer_cursor(mala)

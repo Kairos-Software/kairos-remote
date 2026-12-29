@@ -57,7 +57,8 @@ class Cliente:
         self.w.close()
 
 
-class RelayTests(TestCase):
+class BaseRelay(TestCase):
+    """Equipos y clientes compartidos por las pruebas de sesiones, control y flujo."""
     @classmethod
     def setUpTestData(cls):
         ahora = timezone.now()
@@ -91,15 +92,17 @@ class RelayTests(TestCase):
         self.assertEqual(tipo, Tipo.WELCOME)
         return c, p.leer_welcome(carga)[0]
 
-    async def pedir(self, tecnico, destino, permisos=p.PERM_VER, nombre='Nombre falso'):
+    async def pedir(self, tecnico, destino, permisos=p.PERM_VER, nombre='Nombre falso', funciones=0):
         sesion = os.urandom(16)
-        tecnico.enviar(Tipo.SESSION_REQUEST, p.solicitud(sesion, destino, permisos, nombre))
+        tecnico.enviar(Tipo.SESSION_REQUEST, p.solicitud(sesion, destino, permisos, nombre, funciones=funciones))
         return sesion
 
     async def sesion_bd(self, sesion):
         import uuid
         return await Sesion.objects.select_related('tecnico', 'receptor').aget(id=uuid.UUID(bytes=sesion))
 
+
+class RelayTests(BaseRelay):
     # ---- presentación ------------------------------------------------------------------
 
     async def test_presentacion_y_ping(self):
@@ -171,7 +174,8 @@ class RelayTests(TestCase):
 
         tipo, carga = await caja.recibir()
         self.assertEqual(tipo, Tipo.SESSION_REQUEST)
-        _, destino, permisos, nombre, _ = p.leer_solicitud(carga)
+        _, destino, permisos, nombre, _, funciones = p.leer_solicitud(carga)
+        self.assertEqual(funciones, 0)
         # El nombre que mandó el técnico no llega: el relay pone su ID verificado.
         self.assertEqual((destino, permisos, nombre), (123456789, 3, '111 222 333 · SOPORTE-01'))
         self.assertEqual((await self.sesion_bd(sesion)).estado, 'solicitada')
@@ -183,7 +187,8 @@ class RelayTests(TestCase):
         # Concede más de lo pedido: solo vale la intersección.
         caja.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, p.PERM_TODOS))
         tipo, carga = await tecnico.recibir()
-        self.assertEqual((tipo, p.leer_aceptacion(carga)), (Tipo.SESSION_ACCEPT, (sesion, 3, p.Plataforma.SIN_INDICAR)))
+        self.assertEqual((tipo, p.leer_aceptacion(carga)),
+                         (Tipo.SESSION_ACCEPT, (sesion, 3, p.Plataforma.SIN_INDICAR, 0)))
 
         fotograma = p.video(sesion, 1, 640, 480, True, b'\x10' * 50000)
         caja.enviar(Tipo.VIDEO, fotograma)

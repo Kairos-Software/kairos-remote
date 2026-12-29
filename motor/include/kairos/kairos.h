@@ -63,7 +63,9 @@ typedef enum kr_frame_type {
     KR_FRAME_PING = 8,       /* señal de vida, sin carga, en ambos sentidos */
     KR_FRAME_INPUT = 9,
     KR_FRAME_CLIPBOARD = 10,
-    KR_FRAME_TYPE_MAX = KR_FRAME_CLIPBOARD
+    KR_FRAME_VIDEO_ACK = 11, /* entrada 041: solo con KR_FEATURE_FLOW negociado */
+    KR_FRAME_CURSOR = 12,    /* entrada 041: solo con KR_FEATURE_FLOW negociado */
+    KR_FRAME_TYPE_MAX = KR_FRAME_CURSOR
 } kr_frame_type;
 
 typedef struct kr_frame_header {
@@ -94,6 +96,19 @@ typedef struct kr_image {
 KR_API kr_status kr_capturer_open(kr_capturer** out);
 KR_API kr_status kr_capturer_frame(kr_capturer* capturer, kr_image* image);
 KR_API void kr_capturer_close(kr_capturer* capturer);
+
+/* Entrada 041. draw = 0: las capturas siguientes no dibujan el puntero en la imagen (viaja
+ * aparte en CURSOR). Por omisión se dibuja. */
+KR_API kr_status kr_capturer_draw_cursor(kr_capturer* capturer, int draw);
+
+typedef struct kr_cursor_state {
+    uint32_t shape;        /* KR_CURSOR_* (forma estándar de Windows; otra: KR_CURSOR_ARROW) */
+    int32_t x, y;          /* píxeles del punto activo sobre la imagen capturada */
+    int visible;           /* 0 si está oculto o fuera de la imagen */
+} kr_cursor_state;
+
+/* Estado actual del puntero del monitor capturado. */
+KR_API kr_status kr_capturer_cursor(kr_capturer* capturer, kr_cursor_state* state);
 
 /* ---- Mensajes de sesión (Protocol Buffers, nanopb 0.4.9.3) -----------------
  * Esquema en motor/proto/kairos.proto. Cada encode escribe la carga de una trama;
@@ -146,7 +161,12 @@ typedef struct kr_msg_session_request {
     char technician_name[65];         /* terminada en cero */
     uint8_t access_proof[32];
     uint32_t access_proof_size;       /* 0 o 32 */
+    uint32_t features;                /* KR_FEATURE_* que entiende el técnico (bits desconocidos: 0) */
 } kr_msg_session_request;
+
+/* Funciones negociadas por sesión (entrada 041). */
+#define KR_FEATURE_FLOW 1u
+#define KR_FEATURES_KNOWN KR_FEATURE_FLOW
 
 KR_API kr_status kr_access_proof(const char* password_utf8, size_t size, uint32_t target_code, uint8_t out[32]);
 
@@ -186,7 +206,35 @@ typedef struct kr_msg_session_accept {
     uint8_t session_id[KR_SESSION_ID_SIZE];
     uint32_t granted_permissions;
     uint32_t platform;                /* KR_PLATFORM_* del equipo asistido, 0 si se desconoce */
+    uint32_t features;                /* KR_FEATURE_* aceptadas (bits desconocidos: 0) */
 } kr_msg_session_accept;
+
+/* VIDEO_ACK: último VIDEO decodificado y mostrado por el técnico (acumulativo). */
+typedef struct kr_msg_video_ack {
+    uint8_t session_id[KR_SESSION_ID_SIZE];
+    uint64_t sequence;
+} kr_msg_video_ack;
+
+/* Formas del puntero (CURSOR.shape). */
+enum {
+    KR_CURSOR_ARROW = 0, KR_CURSOR_IBEAM = 1, KR_CURSOR_HAND = 2, KR_CURSOR_WAIT = 3,
+    KR_CURSOR_APPSTARTING = 4, KR_CURSOR_CROSS = 5, KR_CURSOR_SIZENS = 6, KR_CURSOR_SIZEWE = 7,
+    KR_CURSOR_SIZENWSE = 8, KR_CURSOR_SIZENESW = 9, KR_CURSOR_SIZEALL = 10, KR_CURSOR_NO = 11,
+    KR_CURSOR_HELP = 12, KR_CURSOR_UPARROW = 13, KR_CURSOR_SHAPE_MAX = 15
+};
+
+/* CURSOR: forma y posición (0..65535 sobre la imagen) del puntero del receptor. */
+typedef struct kr_msg_cursor {
+    uint8_t session_id[KR_SESSION_ID_SIZE];
+    uint32_t shape;                   /* KR_CURSOR_*, 0..15 */
+    uint32_t x, y;                    /* 0..65535 */
+    int visible;                      /* 0 o 1 */
+} kr_msg_cursor;
+
+KR_API kr_status kr_msg_encode_video_ack(const kr_msg_video_ack* m, uint8_t* out, size_t out_size, size_t* written);
+KR_API kr_status kr_msg_decode_video_ack(const uint8_t* data, size_t size, kr_msg_video_ack* m);
+KR_API kr_status kr_msg_encode_cursor(const kr_msg_cursor* m, uint8_t* out, size_t out_size, size_t* written);
+KR_API kr_status kr_msg_decode_cursor(const uint8_t* data, size_t size, kr_msg_cursor* m);
 
 typedef struct kr_msg_session_reject {
     uint8_t session_id[KR_SESSION_ID_SIZE];
@@ -246,6 +294,8 @@ KR_API kr_status kr_encoder_open(uint32_t width, uint32_t height, uint32_t fps, 
 KR_API kr_status kr_encoder_encode(kr_encoder* encoder, const kr_image* image, int force_keyframe,
                                    kr_packet* packet);
 KR_API void kr_encoder_close(kr_encoder* encoder);
+/* Entrada 041: cambia la tasa objetivo sin reiniciar el codificador (sin fotograma clave). */
+KR_API kr_status kr_encoder_set_bitrate(kr_encoder* encoder, uint32_t bitrate_kbps);
 
 KR_API kr_status kr_decoder_open(kr_decoder** out);
 /* Decodifica un paquete y entrega la imagen BGRA (válida hasta la próxima llamada). */

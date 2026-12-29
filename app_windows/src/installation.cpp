@@ -109,7 +109,7 @@ bool install() {
     return make_shortcut(path) &&
         store(uninstallKey, L"DisplayName", L"Kairos Remote") &&
         store(uninstallKey, L"Publisher", L"Grupo Kairos") &&
-        store(uninstallKey, L"DisplayVersion", L"0.4.0") &&
+        store(uninstallKey, L"DisplayVersion", L"0.5.0") &&
         store(uninstallKey, L"DisplayIcon", path) &&
         store(uninstallKey, L"UninstallString", command(path, L"/desinstalar")) &&
         (!start || set_startup(true));
