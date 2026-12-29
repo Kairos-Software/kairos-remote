@@ -11,6 +11,7 @@
 - **El complemento** `KairosRemote-control-android.apk` trae la accesibilidad (que la PC toque el teléfono).
 - **Clave de firma:** está en `%LOCALAPPDATA%\KairosRemote\firma`, con la contraseña cifrada con DPAPI: **respaldarla**.
 - **Windows sin firmar:** el `.exe` sigue sin firma hasta que el propietario compre un certificado de firma de código.
+- **En producción** desde el 2026-12-29 (commit 6d29d86): Descargas ofrece los dos APK 0.4.1, con el hash verificado en línea.
 
 **Etapa: versión 0.4.0 (entrada 039).**
 - **Sesiones** en todos los sentidos (Windows ↔ Windows, Windows ↔ Android 10+, Android ↔ Android), con control, portapapeles y contraseña de acceso.
@@ -1365,5 +1366,11 @@ Límites, riesgos o pendientes:
 - El complemento puede seguir bloqueado hasta la verificación de desarrollador; mientras tanto, apagar Play Protect un momento o usar `adb install`.
 - Hay que desinstalar las versiones con la clave de prueba.
 - Respaldar la clave de firma.
+
+Despliegue (pedido del propietario: «Sí, publicala»):
+- Respaldo `20261229-080438` en `/root/respaldos-kairosremote/` (16 tablas; commit previo d5c67ff).
+- Panel en 6d29d86: sin migraciones, `check --deploy` solo con W005 y W021 (intencionales), gunicorn y relay activos, `/salud/` responde `{"estado": "ok"}`.
+- Los dos APK subidos con `sha256sum -c` OK. `/descargas/android/` y `/descargas/android-control/` responden 200 con el mismo hash que el compilado local. La página muestra «Versión 0.4.1» y «Control de Android · complemento».
+- `KairosRemote-prueba-android.*` (0.4.0, clave de prueba) queda en la carpeta de paquetes, pero producción ya no lo sirve.
 
 Próximo paso: el propietario instala la 0.4.1 y el complemento y prueba. Después, la verificación de desarrollador ante Google y el certificado de Windows, que tramita el propietario.
