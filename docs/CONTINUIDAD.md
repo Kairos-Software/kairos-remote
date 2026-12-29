@@ -4,7 +4,10 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 042 · Claude (con ChatGPT/Codex) · 2026-12-29
+**Actualizado:** entrada 043 · Claude · 2026-12-29
+
+**Novedad 043:** Descargas informa «Windows 7 SP1 o posterior» en las tarjetas de 32 y de 64 bits, por pedido del propietario. Los `.exe` siguen compilándose con los presets vista-*, así que también funcionan en Vista SP2 (requisito vigente, sin cambios).
+
 
 **Novedad 042: eliminar equipos, actualizar la app instalada, «Mis equipos» y batería (Windows 0.5.1, Android 0.4.2).**
 - **Panel:**
@@ -1609,3 +1612,24 @@ Límites, riesgos o pendientes:
 Próximo paso:
 - que el propietario descargue la 0.5.1, confirme que actualiza la instalada, inicie sesión y pruebe «Mis equipos»;
 - después, «Mis equipos» en Android y los puntos que faltan de la lista de la entrada 041.
+
+## 043 · Claude · Descargas: Windows 7 SP1 o posterior
+Pedido del usuario: «En el panel web debe informar en cada versión, 32 y 64, que la compatibilidad es desde Windows 7 SP1 en adelante.»
+
+Decisiones del propietario:
+- Lo que se publica en Descargas es «Windows 7 SP1 o posterior».
+- **No se cambió el requisito de compilación:** los ejecutables siguen siendo compatibles con Vista SP2 (docs/REQUISITOS.md, sin cambios), pero eso ya no se anuncia.
+
+Cambios y archivos:
+- `dispositivos/templates/dispositivos/descargas_cuerpo.html`:
+  - el subtítulo de las dos tarjetas de Windows (32 y 64 bits) dice «Windows 7 SP1 o posterior»;
+  - el texto de requisitos dice «Windows 7 SP1 o posterior (7, 8, 8.1, 10 y 11), en 32 y 64 bits».
+- `dispositivos/tests/test_management.py`: las dos tarjetas lo informan y la página ya no menciona Vista.
+
+Pruebas ejecutadas y resultado real:
+- `manage.py test`: «Ran 174 tests … OK (skipped=10)».
+- No se repitió `scripts\probar-todo.ps1`: solo cambiaron una plantilla y su prueba, y el C++ y Android son los de la entrada 042, que dio TODO OK.
+
+Límites, riesgos o pendientes: ninguno nuevo.
+
+Próximo paso: el de la entrada 042, que el propietario pruebe la 0.5.1 y «Mis equipos».

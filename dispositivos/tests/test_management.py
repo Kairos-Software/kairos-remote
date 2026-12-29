@@ -74,6 +74,10 @@ class ProduccionDescargasTests(TestCase):
                 self.assertIn(path.name, response['Content-Disposition'])
                 self.assertEqual(response['Content-Type'], 'application/octet-stream')
                 page = self.client.get('/descargas/')
+                # Entrada 043: cada versión de Windows (32 y 64 bits) informa Windows 7 SP1 o posterior.
+                tarjetas = page.content.decode().count('<small class="suave">Windows 7 SP1 o posterior</small>')
+                self.assertEqual(tarjetas, 2)  # las dos tarjetas, 32 y 64 bits, aunque falte un paquete
+                self.assertNotContains(page, 'Vista')
                 for text in ['Descargar EXE', 'Versión 0.3.0', 'se ejecuta sin instalar', 'TLS 1.3',
                              'De PC a Android', 'De Android a PC', 'De PC a PC', 'VP8']:
                     self.assertContains(page, text)
@@ -98,7 +102,8 @@ class ProduccionDescargasTests(TestCase):
             self.assertIn('KairosRemote-windows-x86.zip', r['Content-Disposition'])
             pagina = self.client.get('/descargas/')
             self.assertContains(pagina, 'Versión 0.1.0')
-            self.assertContains(pagina, 'Windows Vista SP2 a 11')
+            self.assertContains(pagina, 'Windows 7 SP1 o posterior')
+            self.assertNotContains(pagina, 'Vista')
             self.assertContains(pagina, 'KairosRemote.exe')
             prod.with_suffix('.version').write_text('../../etc')  # versión rara: no se muestra
             self.assertNotContains(self.client.get('/descargas/'), 'Versión ../')

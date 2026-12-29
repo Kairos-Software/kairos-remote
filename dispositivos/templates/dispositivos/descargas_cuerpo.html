@@ -51,7 +51,7 @@
       <article class="tarjeta item paquete">
         <div class="cab">
           <span class="icono-caja {% if 'android' in pkg.arch %}verde{% endif %}"><svg class="ico"><use href="#{% if 'android' in pkg.arch %}i-movil{% else %}i-equipo{% endif %}"/></svg></span>
-          <div><b>{{ pkg.title }}</b><small class="suave">{% if pkg.arch == 'android' %}Sesiones desde Android 10{% elif pkg.arch == 'android-control' %}Opcional: para que la PC toque y escriba en el teléfono{% else %}Windows Vista SP2 a 11{% endif %}</small></div>
+          <div><b>{{ pkg.title }}</b><small class="suave">{% if pkg.arch == 'android' %}Sesiones desde Android 10{% elif pkg.arch == 'android-control' %}Opcional: para que la PC toque y escriba en el teléfono{% else %}Windows 7 SP1 o posterior{% endif %}</small></div>
         </div>
         {% if pkg.digest %}
           <div class="chips">{% if pkg.version %}<span class="chip acento">Versión {{ pkg.version }}</span>{% endif %}<span class="chip">{{ pkg.size|filesizeformat }}</span></div>
@@ -85,7 +85,7 @@
     <article><svg class="ico"><use href="#i-rayo"/></svg><h3>Control en tiempo real</h3>
       <p>El video VP8 transmite la pantalla mientras trabajás. Con permiso de la otra persona, podés mover el cursor, escribir y compartir texto por el portapapeles.</p></article>
     <article><svg class="ico"><use href="#i-chip"/></svg><h3>Windows y Android</h3>
-      <p>Windows Vista SP2 a 11, en 32 y 64 bits. En Android 7 o posterior podés registrar tu dispositivo. Las sesiones requieren Android 10 o posterior.</p></article>
+      <p>Windows 7 SP1 o posterior (7, 8, 8.1, 10 y 11), en 32 y 64 bits. En Android 7 o posterior podés registrar tu dispositivo. Las sesiones requieren Android 10 o posterior.</p></article>
   </section>
   {% if support %}<p class="suave">Soporte · {{ support }}</p>{% endif %}
 </div>
