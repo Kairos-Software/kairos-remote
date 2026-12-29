@@ -10,8 +10,8 @@
     <div class="ceja">Ficha del equipo</div>
     <h1>{{ equipo.alias|default:equipo.nombre_equipo|default:"Sin nombre" }}</h1>
     <div class="meta">
-      {% if equipo.cuenta %}<span class="chip"><svg class="ico s"><use href="#i-usuario"/></svg>Cuenta · {{ equipo.cuenta.username }}</span>{% endif %}
-      {% if equipo.sesion_cuenta and equipo.sesion_cuenta_id != equipo.cuenta_id %}<span class="chip tenue">Sesión en la app · {{ equipo.sesion_cuenta.username }}</span>{% endif %}
+      {% if equipo.cuenta %}<span class="chip"><svg class="ico s"><use href="#i-usuario"/></svg>Cuenta · {% if equipo.cuenta.is_superuser and not user.is_superuser %}Restringida{% else %}{{ equipo.cuenta.username }}{% endif %}</span>{% endif %}
+      <span class="chip tenue">Sesión en la app · {% if equipo.sesion_cuenta.is_superuser and not user.is_superuser %}Restringida{% else %}{{ equipo.sesion_cuenta.username|default:"Sin sesión" }}{% endif %}</span>
       {% include 'dispositivos/presencia.html' with device=equipo disabled_label='Dado de baja' only %}
       {% if equipo.cliente %}<span class="chip"><svg class="ico s"><use href="#i-clientes"/></svg>{{ equipo.cliente }}</span>{% else %}<span class="chip" style="color:var(--ambar)">Sin cliente asignado</span>{% endif %}
       {% if equipo.ultima_senal %}<span class="chip"><svg class="ico s"><use href="#i-reloj"/></svg>Última señal hace {{ equipo.ultima_senal|timesince }}</span>{% endif %}
@@ -89,7 +89,7 @@
           <div class="campos pares">
             {% for f in formulario %}{% include 'campo.html' %}{% endfor %}
           </div>
-          <small class="suave">Dejá las contraseñas vacías para conservar las guardadas. Estos cambios solo se aplican a la ficha.</small>
+          <small class="suave">Dejá las contraseñas vacías para conservar las guardadas.</small>
           <button class="boton" type="submit"><svg class="ico s"><use href="#i-check"/></svg>Guardar cambios</button>
         </form>
       {% else %}
@@ -131,6 +131,14 @@
         <button class="boton {% if equipo.baja %}secundario{% else %}peligro{% endif %}" type="submit">{% if equipo.baja %}Reactivar{% else %}Dar de baja{% endif %}</button>
       </form>
     </section>
+    {% endif %}
+    {% if perms.dispositivos.delete_equipo %}
+    <form method="post" action="{% url 'equipment_delete' equipo.pk %}" class="tarjeta pila zona-riesgo">{% csrf_token %}
+      <h2>Eliminar equipo definitivamente</h2>
+      <p>Se borrará el historial de sesiones y el ID {{ equipo.codigo_formateado }} quedará libre. Esta acción es permanente.</p>
+      <label class="confirmar"><input type="checkbox" name="confirmo" value="si" required> Confirmo la eliminación del equipo</label>
+      <button class="boton peligro" type="submit"><svg class="ico s"><use href="#i-borrar"/></svg>Eliminar equipo definitivamente</button>
+    </form>
     {% endif %}
   </div>
 </div>

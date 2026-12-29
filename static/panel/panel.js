@@ -116,6 +116,21 @@
     }
     updateSelection(form);
   });
+  // Ventanas de confirmación: un botón con data-abrir="id" abre el <dialog> con ese id.
+  document.addEventListener('click', event => {
+    const opener = event.target.closest('[data-abrir]');
+    if (opener) {
+      const dialog = document.getElementById(opener.dataset.abrir);
+      if (dialog && dialog.showModal) dialog.showModal();
+    }
+    // Un clic en el fondo oscuro (fuera del contenido) cierra la ventana.
+    if (event.target.matches('dialog[open]')) {
+      const box = event.target.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) {
+        event.target.close();
+      }
+    }
+  });
   document.addEventListener('click', event => {
     const open = event.target.closest('[data-eliminar]');
     if (open) open.form.querySelector('dialog').showModal();

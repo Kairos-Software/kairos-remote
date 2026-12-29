@@ -42,3 +42,14 @@ Pedido del propietario: más moderno, futurista y profesional, conservando la es
   - App: 1366×715, 820×620, 380×700, Recientes y Ajustes.
   - Panel: 1440×900 y 390×844, sin desplazamiento horizontal.
 - **Pendiente:** llevar las tarjetas de vidrio a Ajustes de Windows y a Android.
+
+## 049 · Panel web «Órbita» (sucesor de «Nébula» en el panel)
+Pedido del propietario: un panel más moderno, elegante, profesional y futurista. La app de Windows conserva «Nébula».
+- **Base:** casi negro (#02050d a #060c1c) con aurora cian arriba a la derecha y violeta abajo a la izquierda, retícula de puntos y un halo que se desplaza muy despacio (se apaga con «reducir movimiento»).
+- **Superficies:** vidrio oscuro con borde en degradado (cian → tenue → violeta) en tarjetas, menú, cabecera, avisos y ventanas de confirmación.
+- **Estructura:** menú lateral y cabecera **flotantes** (separados 14 px del borde, esquinas de 24 y 18 px). La cabecera muestra la ruta («Panel › Equipos»).
+- **Acento:** degradado #00f0ff → #2b8cff → #7b5cff. El botón principal tiene un destello al pasar el mouse. El elemento activo del menú lleva una barra y un punto luminosos.
+- **Indicadores:** los cuatro colores del anillo, con línea superior, halo del mismo color y cifra en degradado.
+- **Tipografía:** Segoe UI Variable (Display en títulos, Text en el resto). Rótulos, cabeceras de tabla y datos técnicos en Cascadia Mono, en mayúsculas espaciadas.
+- **Peligro:** clases `zona-peligro` y `boton peligro` en rojo, para eliminar.
+- **Validado:** 1440×900 y 375×812 (Equipos, ficha, Clientes, Roles, Usuarios, Gestor de IDs, Descargas e Ingresar).

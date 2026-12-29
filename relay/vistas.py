@@ -53,10 +53,11 @@ def gestor(request):
     """Gestor de IDs: qué IDs existen, cuáles están conectados al relay o en
     sesión, el hardware y los usuarios de cada equipo, y la configuración del relay."""
     config = ServerConfig.objects.filter(pk=1).first() or ServerConfig(pk=1)
-    formulario = ConfigRelayForm(request.POST or None, instance=config)
+    formulario = ConfigRelayForm(request.POST if request.method == 'POST' else None, instance=config)
     if request.method == 'POST':
         if formulario.is_valid():
-            formulario.save()
+            # No sobrescribir la señal del relay ni los ajustes del panel si cambiaron en paralelo.
+            ServerConfig.objects.update_or_create(pk=1, defaults=formulario.cleaned_data)
             messages.success(request, 'Configuración del relay guardada. Rige en menos de 30 segundos.')
             return redirect('gestor_ids')
     ahora = timezone.now()

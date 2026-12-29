@@ -30,9 +30,9 @@ ANDROID_FILES = {'android': 'KairosRemote-android.apk', 'android-control': 'Kair
 
 @section_required('clientes')
 def clients(request, pk=None):
-    instance = get_object_or_404(Cliente, pk=pk) if pk else None
-    can_edit = request.user.has_perm('dispositivos.change_cliente' if pk else 'dispositivos.add_cliente')
-    if not can_edit and (pk or request.method == 'POST'):
+    instance = get_object_or_404(Cliente, pk=pk) if pk is not None else None
+    can_edit = request.user.has_perm('dispositivos.change_cliente' if instance else 'dispositivos.add_cliente')
+    if not can_edit and (instance or request.method == 'POST'):
         raise PermissionDenied
     form = ClientForm(request.POST if request.method == 'POST' else None, instance=instance)
     if request.method == 'POST' and form.is_valid():
@@ -78,8 +78,8 @@ def client_action(request):
 @require_POST
 def client_delete(request, pk):
     client = get_object_or_404(Cliente, pk=pk)
-    if client.equipos.exists() and request.POST.get('confirmo') != 'si':
-        messages.error(request, f'Confirmá la eliminación de «{client}» desde el listado de clientes.')
+    if request.POST.get('confirmo') != 'si':
+        messages.error(request, f'Confirmá la eliminación de «{client}» para continuar.')
     else:
         client.delete()
         messages.success(request, f'Cliente «{client}» eliminado.')
@@ -91,7 +91,8 @@ def server_config(request):
     obj = ServerConfig.objects.filter(pk=1).first() or ServerConfig(pk=1)
     form = ConfigForm(request.POST if request.method == 'POST' else None, instance=obj)
     if request.method == 'POST' and form.is_valid():
-        form.save()
+        # El Gestor y la señal del relay escriben otros campos de la misma fila.
+        ServerConfig.objects.update_or_create(pk=1, defaults=form.cleaned_data)
         messages.success(request, 'Configuración guardada. Los equipos reciben el intervalo en la próxima señal.')
         return redirect('server_config')
     return render(request, 'dispositivos/config.html', dict(seccion='configuracion', form=form,
@@ -220,7 +221,23 @@ def versions(request):
             else:
                 messages.success(request, 'Borrador guardado. La distribución sigue desactivada.')
                 return redirect('versions')
-    drafts = ReleaseDraft.objects.defer('payload').order_by('-created')[:20] if allowed else []
+    drafts = []
+    if allowed:
+        rows = ReleaseDraft.objects.defer('payload').order_by('-created', '-pk')
+        drafts = Paginator(rows, 20).get_page(request.GET.get('pagina'))
     versions = Equipo.objects.activos().values('version_kairos', 'arquitectura').annotate(
         total=Count('pk')).order_by('version_kairos', 'arquitectura')
     return render(request, 'dispositivos/versions.html', dict(seccion='versiones', versions=versions, form=form if allowed else None, drafts=drafts))
+
+
+@section_required('versiones')
+@permission_required('dispositivos.add_releasedraft', raise_exception=True)
+@require_POST
+def draft_delete(request, pk):
+    draft = get_object_or_404(ReleaseDraft.objects.defer('payload'), pk=pk)
+    if request.POST.get('confirmo') != 'si':
+        messages.error(request, 'Confirmá la eliminación del borrador para continuar.')
+    else:
+        draft.delete()
+        messages.success(request, f'Borrador {draft.version} ({draft.arch}) eliminado.')
+    return redirect('versions')

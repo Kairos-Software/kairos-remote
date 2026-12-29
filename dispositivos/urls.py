@@ -15,9 +15,11 @@ urlpatterns = [
     path('descargas/', manage.downloads, name='downloads'),
     path('descargas/<slug:arch>/', manage.download, name='download'),
     path('versiones/', manage.versions, name='versions'),
+    path('versiones/<int:pk>/eliminar/', manage.draft_delete, name='draft_delete'),
     path('configuracion/', manage.server_config, name='server_config'),
     path('', RedirectView.as_view(pattern_name='equipos', permanent=False)),
     path('equipos/', vistas.equipos, name='equipos'),
     path('equipos/<uuid:pk>/', vistas.ficha, name='ficha'),
+    path('equipos/<uuid:pk>/eliminar/', vistas.equipment_delete, name='equipment_delete'),
     path('equipos/<uuid:pk>/baja/', vistas.cambiar_baja, name='cambiar_baja'),
 ]

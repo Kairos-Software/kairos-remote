@@ -20,7 +20,7 @@ from django.views.decorators.http import require_POST
 from proyecto.panel import section_required
 from relay.models import Sesion
 
-from .forms import EquipoForm, FiltroEquiposForm
+from .forms import EquipoForm, FiltroEquiposForm, active_accounts
 from .models import Cliente, Equipo, online_cutoff
 from .secretos import audit_password, cipher
 
@@ -39,6 +39,7 @@ def equipos(request):
     return render(request, 'dispositivos/equipos.html', {
         'contadores': contadores, 'filtro': filtro, 'pagina': pagina, 'seccion': 'equipos',
         'parametros': parametros.urlencode(), 'graficos': graficos(activos, contadores),
+        'cuentas': active_accounts(request.user).only('username'),
     })
 
 
@@ -48,7 +49,7 @@ def equipment_page(request):
     base = Equipo.objects.select_related('cliente', 'cuenta').only(
         'alias', 'nombre_equipo', 'codigo', 'baja', 'sistema', 'version_sistema', 'arquitectura',
         'ultima_senal', 'en_linea_desde', 'bateria', 'cargando',
-        'cliente__apellido', 'cliente__nombre', 'cliente__numero', 'cuenta__username')
+        'cliente__apellido', 'cliente__nombre', 'cliente__numero', 'cuenta__username', 'cuenta__is_superuser')
     lista = base.activos()
     if filtro.is_valid():
         if filtro.cleaned_data['estado'] == 'baja':
@@ -57,8 +58,11 @@ def equipment_page(request):
             lista = lista.filter(cuenta=request.user)
         q = filtro.cleaned_data['q'].strip()
         if q:
+            cuenta = Q(cuenta__username__icontains=q)
+            if not request.user.is_superuser:
+                cuenta &= Q(cuenta__is_superuser=False)
             condicion = (Q(alias__icontains=q) | Q(nombre_equipo__icontains=q) | Q(cliente__nombre__icontains=q)
-                         | Q(cliente__apellido__icontains=q) | Q(cuenta__username__icontains=q))
+                         | Q(cliente__apellido__icontains=q) | cuenta)
             digitos = re.sub(r'[\s.-]', '', q)
             if digitos.isdecimal() and len(digitos) <= 9:
                 condicion |= Q(codigo=int(digitos)) if len(digitos) == 9 else Q(codigo__startswith=digitos)
@@ -117,13 +121,13 @@ def ficha(request, pk):
     if request.method == 'POST':
         if not puede_editar:
             raise PermissionDenied
-        formulario = EquipoForm(request.POST, instance=equipo)
+        formulario = EquipoForm(request.POST, instance=equipo, editor=request.user)
         if formulario.is_valid():
             formulario.save()
             messages.success(request, 'Datos del equipo guardados.')
             return redirect('ficha', pk=equipo.pk)
     else:
-        formulario = EquipoForm(instance=equipo)
+        formulario = EquipoForm(instance=equipo, editor=request.user) if puede_editar else None
     return render(request, 'dispositivos/ficha.html', {
         'equipo': equipo, 'secretos': [('usuario', 'Contraseña de usuario', bool(equipo.usuario_cifrado)),
                                       ('remoto', 'Contraseña de acceso remoto', bool(equipo.remoto_cifrado))],
@@ -182,12 +186,37 @@ def selected_ids(request, page):
     return [visible[value] for value in ids]
 
 
+def _delete_equipment(request, rows):
+    """La vista ya bloqueó los equipos en su transacción. El historial se borra junto al ID."""
+    if request.POST.get('confirmo') != 'si':
+        messages.error(request, 'Confirmá la eliminación para continuar.')
+        return
+    sessions, _ = Sesion.objects.filter(Q(tecnico__in=rows) | Q(receptor__in=rows)).delete()
+    with connection.cursor() as cursor:
+        cursor.execute("SET LOCAL kairos.eliminar_equipo = 'si'")
+        count, _ = rows.delete()
+        cursor.execute("SET LOCAL kairos.eliminar_equipo = 'no'")
+    messages.success(request, f'Equipos eliminados · {count}. Sesiones eliminadas · {sessions}.')
+
+
+@section_required('equipos')
+@permission_required('dispositivos.delete_equipo', raise_exception=True)
+@require_POST
+@transaction.atomic
+def equipment_delete(request, pk):
+    rows = Equipo.objects.filter(pk=pk)
+    get_object_or_404(rows.select_for_update().only('pk'))
+    _delete_equipment(request, rows)
+    return redirect('equipos')
+
+
 @section_required('equipos')
 @require_POST
 @transaction.atomic
 def equipment_action(request):
     action = request.POST.get('accion')
-    permissions = {'asignar': 'change_equipo', 'desactivar': 'dar_baja_equipo',
+    permissions = {'asignar': 'change_equipo', 'agregar_cuenta': 'change_equipo',
+                   'quitar_cuenta': 'change_equipo', 'desactivar': 'dar_baja_equipo',
                    'reactivar': 'dar_baja_equipo', 'eliminar': 'delete_equipo'}
     if action not in permissions or not request.user.has_perm('dispositivos.' + permissions[action]):
         raise PermissionDenied
@@ -198,7 +227,7 @@ def equipment_action(request):
     ids = selected_ids(request, page)
     if not ids:
         return back
-    # Tomar primero el cliente, como en el borrado de clientes que desvincula equipos.
+    # Bloquear cliente o cuenta antes de los equipos, igual que al desvincular por borrado.
     if action == 'asignar':
         value = request.POST.get('cliente')
         if value == '':
@@ -211,6 +240,15 @@ def equipment_action(request):
         else:
             messages.error(request, 'Elegí un cliente válido o «Sin asignar».')
             return back
+    elif action == 'agregar_cuenta':
+        value = request.POST.get('cuenta', '')
+        if not re.fullmatch('[1-9][0-9]{0,9}', value) or int(value) >= 2**31:
+            messages.error(request, 'Elegí una cuenta válida.')
+            return back
+        account = active_accounts(request.user).select_for_update().filter(pk=value).first()
+        if not account:
+            messages.error(request, 'La cuenta no está disponible. Elegí una cuenta activa.')
+            return back
     rows = Equipo.objects.filter(pk__in=ids)
     if len(list(rows.order_by('pk').select_for_update().values_list('pk', flat=True))) != len(ids):
         messages.error(request, 'Cambió el listado. Volvé a seleccionar los equipos.')
@@ -218,6 +256,9 @@ def equipment_action(request):
     if action == 'asignar':
         count = rows.update(cliente=client)
         result = 'Asignación actualizada'
+    elif action in ('agregar_cuenta', 'quitar_cuenta'):
+        count = rows.update(cuenta=account if action == 'agregar_cuenta' else None)
+        result = 'Equipos agregados a la cuenta' if action == 'agregar_cuenta' else 'Equipos quitados de la cuenta'
     elif action == 'desactivar':
         count = rows.activos().update(baja=timezone.now())
         result = 'Equipos desactivados'
@@ -225,15 +266,7 @@ def equipment_action(request):
         count = rows.filter(baja__isnull=False).update(baja=None)
         result = 'Equipos reactivados'
     else:
-        if request.POST.get('confirmo') != 'si':
-            messages.error(request, 'Confirmá la eliminación para continuar.')
-            return back
-        sessions, _ = Sesion.objects.filter(Q(tecnico_id__in=ids) | Q(receptor_id__in=ids)).delete()
-        with connection.cursor() as cursor:
-            cursor.execute("SET LOCAL kairos.eliminar_equipo = 'si'")
-            count, _ = rows.delete()
-            cursor.execute("SET LOCAL kairos.eliminar_equipo = 'no'")
-        messages.success(request, f'Equipos eliminados · {count}. Sesiones eliminadas · {sessions}.')
+        _delete_equipment(request, rows)
         return back
     messages.success(request, f'{result} · {count}')
     return back

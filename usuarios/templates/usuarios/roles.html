@@ -29,7 +29,10 @@
         </div>
       </div>
     {% endfor %}
-    {% if puede_editar %}<div class="pie"><span class="espacio"></span><a class="boton secundario chico" href="{% url 'rol_editar' fila.rol.pk %}"><svg class="ico s"><use href="#i-editar"/></svg>Editar rol</a></div>{% endif %}
+    {% if puede_editar or perms.auth.delete_group %}<div class="pie"><span class="espacio"></span>
+      {% if perms.auth.delete_group %}{% include 'usuarios/eliminar.html' with grupo=fila.rol %}{% endif %}
+      {% if puede_editar %}<a class="boton secundario chico" href="{% url 'rol_editar' fila.rol.pk %}"><svg class="ico s"><use href="#i-editar"/></svg>Editar rol</a>{% endif %}
+    </div>{% endif %}
   </article>
   {% endfor %}
 </div>

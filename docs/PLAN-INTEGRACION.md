@@ -19,9 +19,9 @@ Origen **Panel** o **Cliente** significa que se encontró implementación en Kai
 |---|---|---|---|---|
 | 01 | Código permanente, UUID y estado de registro | Panel + Cliente | **Django:** alta automática `POST /api/v1/enroll` idempotente, ID atómico, colisiones y bajas sin reutilización, probada con concurrencia real (entrada 021). **App Win32:** se registra sola, guarda el token con DPAPI y conserva el ID (entrada 022) | Registro central. Dos altas simultáneas de una misma instalación devuelven el mismo código. |
 | 01 | Resolver el ID público de Kairos contra su registro propio | Kairos Remote | Resolución interna probada en PostgreSQL | Una instalación activa por código. No existe mapeo con identificadores de terceros. |
-| 02 | Usuarios técnicos, ingreso, salida y administración | Panel | Ingreso, salida, usuarios y «Mi cuenta» con pantallas propias del panel; `/admin/` eliminado (entrada 027) | Panel. Separar la cuenta de quien opera de la identidad del dispositivo. |
-| 02 | Roles y excepciones individuales | Panel | Roles con editor gráfico de permisos en español; Técnico, Supervisor y Administrador iniciales, verificados en cada vista (entradas 021 y 027) | Verificar permisos en cada operación del servidor, incluso sin interfaz. |
-| 02 | Clientes, asignación, alias y equipos sin cliente | Panel + Capturas | Clientes con alta, edición y eliminación en el panel; alias y cliente en la ficha; la señal nunca los pisa (entradas 021 y 027) | Ficha. Editar el alias conserva el código y el historial. |
+| 02 | Usuarios técnicos, ingreso, salida y administración | Panel | Ingreso, salida, alta, edición y eliminación con confirmación. «Mi cuenta» permite editar datos personales y contraseña (049) | Panel. Separar la cuenta de quien opera de la identidad del dispositivo. |
+| 02 | Roles y excepciones individuales | Panel | Alta, edición, permisos y secciones por rol. La eliminación protege el acceso propio a Usuarios y Roles (049) | Verificar permisos en cada operación del servidor, incluso sin interfaz. |
+| 02 | Clientes, asignación, alias y equipos sin cliente | Panel + Capturas | Alta y edición de clientes. Eliminación de clientes y equipos desde la edición y por lote. Cuenta asignable por ficha o lote sin cambiar la sesión en la app (049) | Ficha. Editar el alias conserva el código y el historial. |
 | 02 | Inventario de SO, nombre de equipo, CPU, memoria y versiones de producto y motor | Panel | La app de Windows informa nombre del equipo, versión de Windows, arquitectura del sistema y versión de la app (entrada 022). Faltan CPU y memoria | Ficha técnica. Actualizar datos técnicos sin pisar campos manuales. Minimizar información personal. |
 | 02 | Presencia, última actividad y versión de inventario | Panel | `POST /api/v1/heartbeat`; en línea si hubo señal en los últimos 60 s (entrada 021) | Pasar a desconectado tras vencer el plazo. No confundir presencia con sesión activa. |
 | 02 | Búsqueda y filtros por cliente, estado, sin asignar y contadores | Panel | Hecho en Equipos, con pruebas (entrada 021) | Panel. Comprobar filtros combinados y listas vacías. |
@@ -90,7 +90,7 @@ Consultar también diseno_kairos_remote/GUIA-INTERFAZ.md, archivo/registro_labor
 
 ## 025 · Distribución
 
-Carga privada de ZIP en Versiones. Faltan firma, publicación, instalador y actualización administrada. Ver docs/PANEL.md.
+Carga privada y eliminación confirmada de borradores ZIP y APK en Versiones (049). La publicación firmada sigue pendiente. Ver docs/PANEL.md.
 
 ## 026 · Pruebas multiplataforma
 Android Kotlin 0.1.0 con alta y señal en primer plano programadas, sin validar en dispositivo. El panel permite descargar el APK de prueba y guardar borradores APK. Administración integrada visualmente. Windows muestra la vigencia de cada opción. Piloto en despliegue/README.md.

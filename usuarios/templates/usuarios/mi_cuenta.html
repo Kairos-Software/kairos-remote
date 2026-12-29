@@ -15,6 +15,11 @@
       <div class="dato"><svg class="ico"><use href="#i-reloj"/></svg><div><span>Último ingreso</span><b>{{ user.last_login|date:"d/m/Y H:i"|default:"—" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-calendario"/></svg><div><span>Cuenta creada</span><b>{{ user.date_joined|date:"d/m/Y" }}</b></div></div>
     </div>
+    <form method="post" action="{% url 'editar_datos' %}" class="pila">{% csrf_token %}
+      <h2>Datos personales</h2>
+      {% for f in datos %}{% include 'campo.html' %}{% endfor %}
+      <button class="boton" type="submit"><svg class="ico s"><use href="#i-check"/></svg>Guardar datos</button>
+    </form>
   </section>
   <form method="post" class="tarjeta pila">{% csrf_token %}
     <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja"><svg class="ico"><use href="#i-candado"/></svg></span><div><h2>Cambiar contraseña</h2><p>Al menos 10 caracteres.</p></div></div>

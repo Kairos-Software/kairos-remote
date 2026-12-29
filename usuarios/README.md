@@ -6,14 +6,25 @@ App de Django sin modelos propios: usa los usuarios y grupos de Django (`auth`).
 |---|---|---|
 | Usuarios | `/usuarios/` | Ver usuarios |
 | Alta y edición de usuario | `/usuarios/nuevo/`, `/usuarios/<id>/` | Ver usuarios y crear o editar usuarios |
+| Eliminar usuario | `/usuarios/<id>/eliminar/` | Ver usuarios y eliminar usuarios |
 | Roles y permisos | `/roles/` | Ver roles |
 | Alta y edición de rol | `/roles/nuevo/`, `/roles/<id>/` | Ver roles y crear o editar roles |
+| Eliminar rol | `/roles/<id>/eliminar/` | Ver roles y eliminar roles |
 | Personalizar panel | `/roles/personalizar/` | Superusuario o Administrador con acceso a Roles |
 | Mi cuenta | `/mi-cuenta/` | Ninguno: cualquier usuario que ingresó |
+| Guardar nombre, apellido y correo propios | `/mi-cuenta/datos/` | Sesión iniciada |
 
 - `views.py` contiene el catálogo de permisos en español (`PERMISOS`) y las reglas de seguridad: nadie puede desactivarse ni quitarse el acceso a Usuarios, y solo un superusuario ve superusuarios.
 - `templates/usuarios/` tiene las pantallas.
 - `tests/` tiene las pruebas.
+
+## Eliminación y perfil · 049
+
+El listado y el editor ofrecen la misma confirmación. Para eliminar se exige POST con CSRF y `confirmo=si`. La migración `dispositivos.0012` agrega `auth.delete_user` y `auth.delete_group` únicamente a Administrador si conserva `auth.change_user`.
+
+- Antes de eliminar una cuenta se cuentan los equipos afectados una sola vez. Se limpian los vínculos de esa cuenta en `cuenta` y `sesion_cuenta`. Se conservan los equipos. Nadie puede eliminarse ni eliminar al último superusuario activo.
+- Eliminar un rol conserva a sus usuarios y borra su configuración de secciones. Salvo el superusuario, quien elimina un rol propio debe conservar los accesos de lectura y edición que tenía en Usuarios y Roles. Se consideran los demás roles y los permisos directos.
+- Mi cuenta guarda los datos personales por separado del cambio de contraseña. No permite cambiar el nombre de usuario, el estado ni los permisos.
 
 ## Secciones del panel · 047
 

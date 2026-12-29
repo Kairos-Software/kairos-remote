@@ -34,7 +34,10 @@
         </div></td>
         <td data-rotulo="Estado">{% if u.is_active %}<span class="estado en-linea">Activo</span>{% else %}<span class="estado baja">Desactivado</span>{% endif %}</td>
         <td data-rotulo="Último ingreso" class="suave">{% if u.last_login %}hace {{ u.last_login|timesince }}{% else %}Nunca{% endif %}</td>
-        <td class="derecha">{% if puede_editar %}<a class="boton secundario chico" href="{% url 'usuario_editar' u.pk %}"><svg class="ico s"><use href="#i-editar"/></svg>Editar</a>{% endif %}</td>
+        <td class="derecha">
+          {% if puede_editar %}<a class="boton secundario chico" href="{% url 'usuario_editar' u.pk %}"><svg class="ico s"><use href="#i-editar"/></svg>Editar</a>{% endif %}
+          {% if perms.auth.delete_user and u.pk != user.pk %}{% include 'usuarios/eliminar.html' with cuenta=u %}{% endif %}
+        </td>
       </tr>
     {% endfor %}
     </tbody>

@@ -6,7 +6,7 @@
     <div class="ceja">Organización</div>
     {% include 'encabezado_seccion.html' with item=request.panel.sections.clientes %}
   </div>
-  {% if can_edit and editing %}<div class="acciones"><a class="boton secundario" href="{% url 'clients' %}"><svg class="ico s"><use href="#i-mas"/></svg>Nuevo cliente</a></div>{% endif %}
+  {% if perms.dispositivos.add_cliente and editing %}<div class="acciones"><a class="boton secundario" href="{% url 'clients' %}"><svg class="ico s"><use href="#i-mas"/></svg>Nuevo cliente</a></div>{% endif %}
 </div>
 
 <form method="get" class="tarjeta filtros" role="search" action="{% url 'clients' %}">
@@ -59,6 +59,7 @@
   </section>
 
   {% if can_edit %}
+  <div class="pila">
   <form class="tarjeta pila" method="post">{% csrf_token %}
     <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja"><svg class="ico"><use href="#{% if editing %}i-editar{% else %}i-mas{% endif %}"/></svg></span>
       <div><h2>{% if editing %}Editar cliente{% else %}Nuevo cliente{% endif %}</h2><p>{% if editing %}N.º {{ form.instance.numero }}{% else %}El número se genera al guardar.{% endif %}</p></div></div>
@@ -69,6 +70,15 @@
       {% if editing %}<a class="boton secundario" href="{% url 'clients' %}">Cancelar</a>{% endif %}
     </div>
   </form>
+  {% if editing and perms.dispositivos.delete_cliente %}
+  <form class="tarjeta pila zona-riesgo" method="post" action="{% url 'client_delete' editing %}">{% csrf_token %}
+    <h2>Eliminar cliente</h2>
+    <p>Los equipos de este cliente quedarán sin cliente asignado.</p>
+    <label class="confirmar"><input type="checkbox" name="confirmo" value="si" required> Confirmo que quiero eliminar al cliente N.º {{ form.instance.numero }}</label>
+    <button class="boton peligro" type="submit"><svg class="ico s"><use href="#i-borrar"/></svg>Eliminar cliente</button>
+  </form>
+  {% endif %}
+  </div>
   {% endif %}
 </div>
 {% endblock %}

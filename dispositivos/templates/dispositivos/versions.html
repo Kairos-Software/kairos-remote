@@ -53,15 +53,36 @@
   <div class="tarjeta-titulo"><span class="icono-caja ambar"><svg class="ico"><use href="#i-versiones"/></svg></span>
     <div><h2>En revisión</h2><p>Borradores privados. La publicación firmada está pendiente.</p></div></div>
   <table class="lista">
-    <thead><tr><th>Versión</th><th>Plataforma</th><th>Responsable</th><th>Fecha</th><th>SHA-256</th></tr></thead>
+    <thead><tr><th>Versión</th><th>Plataforma</th><th>Responsable</th><th>Fecha</th><th>SHA-256</th><th></th></tr></thead>
     <tbody>{% for item in drafts %}
       <tr><td><span class="chip acento mono">{{ item.version }}</span></td>
           <td data-rotulo="Plataforma">{% if item.arch == 'apk' %}Android{% else %}Windows {{ item.arch }}{% endif %}</td>
           <td data-rotulo="Responsable" class="suave">{{ item.author }}</td>
           <td data-rotulo="Fecha" class="suave">{{ item.created|date:"d/m/Y H:i" }}</td>
-          <td data-rotulo="SHA-256"><span class="codigo" title="{{ item.digest }}">{{ item.digest|truncatechars:17 }}<button type="button" data-copiar="{{ item.digest }}" title="Copiar" aria-label="Copiar SHA-256"><svg class="ico s"><use href="#i-copiar"/></svg></button></span></td></tr>
+          <td data-rotulo="SHA-256"><span class="codigo" title="{{ item.digest }}">{{ item.digest|truncatechars:17 }}<button type="button" data-copiar="{{ item.digest }}" title="Copiar" aria-label="Copiar SHA-256"><svg class="ico s"><use href="#i-copiar"/></svg></button></span></td>
+          <td class="derecha">
+            <button class="boton peligro icono chico" type="button" data-abrir="eliminar-borrador-{{ item.pk }}" title="Eliminar borrador" aria-label="Eliminar borrador {{ item.version }}"><svg class="ico s"><use href="#i-borrar"/></svg></button>
+            <dialog id="eliminar-borrador-{{ item.pk }}" aria-labelledby="eliminar-borrador-{{ item.pk }}-titulo">
+              <form method="post" action="{% url 'draft_delete' item.pk %}" class="pila">{% csrf_token %}
+                <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja rojo"><svg class="ico"><use href="#i-borrar"/></svg></span>
+                  <div><h2 id="eliminar-borrador-{{ item.pk }}-titulo">¿Eliminar el borrador {{ item.version }}?</h2><p>{% if item.arch == 'apk' %}Android{% else %}Windows {{ item.arch }}{% endif %} · subido por {{ item.author }}</p></div></div>
+                <label class="confirmar"><input type="checkbox" name="confirmo" value="si" required> Confirmo la eliminación definitiva</label>
+                <div class="acciones">
+                  <button class="boton secundario" type="button" data-cancelar>Cancelar</button>
+                  <button class="boton peligro" type="submit"><svg class="ico s"><use href="#i-borrar"/></svg>Eliminar</button>
+                </div>
+              </form>
+            </dialog>
+          </td></tr>
     {% endfor %}</tbody>
   </table>
+  {% if drafts.paginator.num_pages > 1 %}
+    <div class="paginas">
+      {% if drafts.has_previous %}<a href="?pagina={{ drafts.previous_page_number }}">Anterior</a>{% endif %}
+      <span>Página {{ drafts.number }} de {{ drafts.paginator.num_pages }}</span>
+      {% if drafts.has_next %}<a href="?pagina={{ drafts.next_page_number }}">Siguiente</a>{% endif %}
+    </div>
+  {% endif %}
 </section>
 {% endif %}
 {% endblock %}

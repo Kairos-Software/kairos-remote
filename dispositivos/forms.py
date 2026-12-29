@@ -1,6 +1,14 @@
 from django import forms
+from django.contrib.auth.models import User
 
 from .models import Cliente, Equipo
+
+
+def active_accounts(editor):
+    accounts = User.objects.filter(is_active=True).order_by('username')
+    if not editor.is_superuser:
+        accounts = accounts.filter(is_superuser=False)
+    return accounts
 
 
 class FiltroEquiposForm(forms.Form):
@@ -17,6 +25,10 @@ class FiltroEquiposForm(forms.Form):
 class EquipoForm(forms.ModelForm):
     """Solo datos manuales: el ID y los datos técnicos no se editan desde el panel."""
 
+    field_order = ['alias', 'cliente', 'cuenta', 'tipo']
+    # El modelo mantiene editable=False para impedir cambios implícitos de cuenta.
+    cuenta = forms.ChoiceField(label='Cuenta a la que está agregado', required=False,
+                               help_text='Cambia en qué cuenta aparece el equipo. La sesión en la app sigue igual.')
     clave_usuario = forms.CharField(label='Contraseña de usuario', required=False, max_length=256, strip=False,
                                     widget=forms.PasswordInput(attrs={'autocomplete': 'new-password'}))
     clave_remoto = forms.CharField(label='Contraseña de acceso remoto', required=False, max_length=256, strip=False,
@@ -27,9 +39,18 @@ class EquipoForm(forms.ModelForm):
         fields = ['alias', 'cliente', 'tipo', 'marca', 'modelo_manual', 'serie', 'parte']
         widgets = {'alias': forms.TextInput(attrs={'placeholder': 'Ej.: Caja 2 de Farmacia Centro'})}
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, editor, **kwargs):
         super().__init__(*args, **kwargs)
+        choices = [(str(pk), name) for pk, name in active_accounts(editor).values_list('pk', 'username')]
+        current = str(self.instance.cuenta_id) if self.instance.cuenta_id else ''
+        if current and current not in dict(choices):
+            # Una cuenta inactiva o restringida se puede conservar sin ofrecerla para otras altas.
+            current = 'conservar'
+            choices.insert(0, (current, 'Conservar la cuenta actual'))
+        self.fields['cuenta'].choices = [('', 'Sin agregar a ninguna cuenta'), *choices]
+        self.initial['cuenta'] = current
         self.fields['cliente'].empty_label = 'Sin asignar'
+        self.fields['tipo'].choices = [('', 'Sin especificar'), *[c for c in self.fields['tipo'].choices if c[0]]]
         self.initial['marca'] = self.instance.marca or self.instance.fabricante
         self.initial['modelo_manual'] = self.instance.modelo_manual or self.instance.modelo
 
@@ -37,6 +58,9 @@ class EquipoForm(forms.ModelForm):
         from .secretos import cipher
         obj = super().save(commit=False)
         fields = list(self.Meta.fields)
+        if 'cuenta' in self.data and 'cuenta' in self.changed_data:
+            obj.cuenta_id = int(self.cleaned_data['cuenta']) if self.cleaned_data['cuenta'] else None
+            fields.append('cuenta')
         for key in ('usuario', 'remoto'):
             value = self.cleaned_data['clave_' + key]
             if value:

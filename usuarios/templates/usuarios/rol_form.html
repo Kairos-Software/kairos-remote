@@ -48,4 +48,7 @@
     <a class="boton secundario" href="{% url 'roles' %}">Cancelar</a>
   </div>
 </form>
+{% if rol and perms.auth.delete_group %}
+  {% include 'usuarios/eliminar.html' with grupo=rol ficha=True %}
+{% endif %}
 {% endblock %}

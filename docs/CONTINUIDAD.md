@@ -4,7 +4,19 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 048 · Claude (con ChatGPT/Codex) · 2026-12-29
+**Actualizado:** entrada 049 · Claude (con ChatGPT/Codex) · 2026-12-29
+
+**Novedad 049 (panel web):**
+- **Crear, modificar y eliminar** desde el panel:
+  - usuarios y roles (eliminación nueva, con ventana de confirmación);
+  - clientes (botón Eliminar también en la edición);
+  - equipos: eliminación desde la ficha y cuenta a la que está agregado, en la ficha o por lote;
+  - borradores de Versiones;
+  - nombre, apellido y correo en Mi cuenta.
+- **Reglas:** nadie se elimina a sí mismo; no se puede eliminar al último superusuario activo; un rol propio no se elimina si con eso se pierde el acceso a Usuarios o Roles. Permisos nuevos «Eliminar usuarios» y «Eliminar roles» para Administrador (migración `dispositivos.0012_permisos_eliminar`).
+- **Diseño «Órbita»:** menú y cabecera flotantes de vidrio, bordes en degradado, aurora cian y violeta, indicadores con halo, ventanas de confirmación propias y ruta en la cabecera. Ver diseno_kairos_remote/GUIA-INTERFAZ.md (049).
+
+**Antecedentes de las aplicaciones y del despliegue**
 
 **Novedad 048 (Windows 0.5.6):**
 - **Imagen nítida y fluida.** Se encontraron y corrigieron las causas del pixelado, también en la misma red:
@@ -128,8 +140,9 @@
 - Instalación por usuario sin elevación (039).
 
 **Próximo paso:**
-1. Que el propietario pruebe la 0.5.6 con dos PC y pase una captura de la barra del visor (resolución, Mbps y FPS). Si con eso todavía no alcanza, el paso siguiente es la conexión directa en la misma red (LAN) y después UDP.
-2. Llevar el flujo a Android (VIDEO_ACK, CURSOR, codificador por hardware) y seguir la lista del propietario (entrada 041):
+1. Que el propietario revise el panel nuevo (diseño y eliminaciones) en kairosremote.grupokairosarg.com.
+2. Que el propietario pruebe la 0.5.6 con dos PC y pase una captura de la barra del visor (resolución, Mbps y FPS). Si con eso todavía no alcanza, el paso siguiente es la conexión directa en la misma red (LAN) y después UDP.
+3. Llevar el flujo a Android (VIDEO_ACK, CURSOR, codificador por hardware) y seguir la lista del propietario (entrada 041):
    - portapapeles de texto y archivos;
    - aviso al copiar el ID en el panel;
    - pegar el ID en las apps;
@@ -2120,3 +2133,55 @@ Despliegue (pedido del propietario):
 - Panel y relay en 671aa36: servicios activos, `/salud/` ok y `/api/v1/actualizacion` sin token responde 401.
 - Descargas sirve los `.exe` 0.5.6 (`1fdd3cbc…` x86 y `66d31485…` x64), con los hashes descargados iguales a los locales.
 - Las PC con 0.5.5 instalada deberían actualizarse solas (a los 90 s de abrir o cada 6 h): es la primera prueba real de la actualización automática.
+
+## 049 · Claude (con ChatGPT/Codex) · Panel: crear, modificar y eliminar, y diseño «Órbita»
+Pedido del usuario: «que en el panel web se pueda crear, modificar o eliminar las cosas que se pueden hacer, por ejemplo usuarios, equipos, roles, clientes, etc. Controlá y resolvelo, y mejorá el diseño haciéndolo más moderno, elegante, profesional y futurista».
+Decisiones del propietario: ninguna nueva.
+Cambios y archivos:
+- **Revisión:**
+  - Clientes ya se podían crear, editar y eliminar.
+  - Faltaba eliminar usuarios, roles y borradores de Versiones.
+  - Los equipos solo se eliminaban por lote, y no se podía elegir desde el panel la cuenta a la que está agregado un equipo.
+- **Codex (copia aparte, revisada por Claude):**
+  - `usuarios/views.py` y `urls.py`: `usuario_eliminar` y `rol_eliminar`, solo por POST, con confirmación y permisos nuevos `auth.delete_user` y `auth.delete_group`.
+  - Reglas: nadie se elimina a sí mismo, no se elimina al último superusuario activo y un rol propio no se elimina si con eso se pierde el acceso a Usuarios o Roles.
+  - Mi cuenta: edición de nombre, apellido y correo (`editar_datos`).
+  - `dispositivos/`:
+    - `equipment_delete` desde la ficha, con la misma transacción que el borrado por lote;
+    - campo «Cuenta a la que está agregado» en la ficha;
+    - acciones por lote «Agregar a una cuenta» y «Quitar de la cuenta»;
+    - `draft_delete` en Versiones, paginada;
+    - botón Eliminar en la edición de clientes.
+  - Migración `0012_permisos_eliminar`: da los dos permisos nuevos solo al rol Administrador que ya edita usuarios. `apps.py` ya no vuelve a crear los roles iniciales en cada migrate.
+  - `relay/vistas.py`: el Gestor de IDs guarda solo sus campos, sin pisar la señal del relay.
+  - Pruebas: `usuarios/tests/test_eliminacion.py` y `dispositivos/tests/test_crud.py`.
+- **Claude:**
+  - Diseño «Órbita» en `static/panel/kairos.css`:
+    - fondo casi negro con aurora;
+    - menú y cabecera flotantes de vidrio con borde en degradado, y ruta en la cabecera (`templates/base.html`);
+    - indicadores con halo, botones con destello, tablas con cabecera en mono;
+    - estilo global de `dialog` y la clase `zona-peligro`;
+    - línea de escaneo en Ingresar.
+  - Ventanas de confirmación con `data-abrir` (`static/panel/panel.js`, `usuarios/templates/usuarios/eliminar.html` y Versiones), en lugar de los desplegables dentro de las filas.
+  - En la ficha, «Cuenta» al lado de «Cliente» y «Sin especificar» en Tipo de equipo.
+  - Guía de interfaz 049.
+Pruebas ejecutadas y resultado real:
+- `manage.py test usuarios dispositivos api relay proyecto --keepdb`: `Ran 219 tests … OK (skipped=10)`.
+- Revisión en el navegador local (1440×900 y 375×812): Equipos, ficha, Clientes, Roles, Usuarios, Gestor de IDs, Descargas e Ingresar. Se eliminó de punta a punta un usuario creado para la prueba y se abrió la selección por lote con cuenta. Los usuarios de prueba se borraron al terminar.
+- `probar-todo.ps1`:
+  - Primera corrida: FALLA en «Panel: pruebas» porque PostgreSQL de desarrollo perdió un archivo WAL. Al reiniciarlo quedó trabado en el apagado («could not rename … Permission denied»), así que se detuvo en modo inmediato.
+  - Segunda corrida:
+```
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)      Ran 219 tests … OK (skipped=10)
+OK     Android: compilar APK (app_movil\compilar.ps1)
+Falla el cliente Android contra el relay  (OperationalError: server closed the connection unexpectedly)
+```
+  - La falla vino de PostgreSQL de desarrollo, que en ese momento también usaba Codex desde otra copia (entrada 050). Esta entrada no toca Android, el relay ni el motor. La corrida completa se repite en la entrada 050.
+Límites, riesgos o pendientes: los motores de Windows no se volvieron a compilar en esta entrada, porque no cambiaron. La migración 0012 ya no recrea roles iniciales que se hayan eliminado.
+Próximo paso: entrada 050 (Windows en la bandeja al cerrar y Android al nivel de Windows).
+

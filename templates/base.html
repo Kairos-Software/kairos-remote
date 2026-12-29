@@ -6,8 +6,8 @@
   <meta name="color-scheme" content="dark">
   <title>{% block titulo %}Panel{% endblock %} · Kairos Remote</title>
   <link rel="icon" href="{% static 'panel/icono.svg' %}" type="image/svg+xml">
-  <link rel="stylesheet" href="{% static 'panel/kairos.css' %}?v=47">
-  <script src="{% static 'panel/panel.js' %}?v=47" defer></script>
+  <link rel="stylesheet" href="{% static 'panel/kairos.css' %}?v=51">
+  <script src="{% static 'panel/panel.js' %}?v=51" defer></script>
 </head>
 <body>
 {% include 'iconos.html' %}
@@ -38,6 +38,7 @@
     <header class="cabecera">
       <button class="boton secundario icono boton-menu" type="button" data-menu aria-controls="lateral" aria-label="Abrir menú"><svg class="ico"><use href="#i-menu"/></svg></button>
       <a class="logo-movil" href="{% url request.panel.home %}"><img src="{% static 'panel/logo.svg' %}" alt="Kairos Remote"></a>
+      <div class="migas">Panel{% for item in request.panel.menu %}{% if item.key == seccion %}<svg class="ico s" aria-hidden="true"><use href="#i-flecha-der"/></svg><b>{{ item.name }}</b>{% endif %}{% endfor %}{% if seccion == 'cuenta' %}<svg class="ico s" aria-hidden="true"><use href="#i-flecha-der"/></svg><b>Mi cuenta</b>{% endif %}</div>
       {% if 'equipos' in request.panel.visible %}
       <form class="buscador" method="get" action="{% url 'equipos' %}" role="search">
         <svg class="ico s"><use href="#i-buscar"/></svg>

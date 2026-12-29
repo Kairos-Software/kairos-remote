@@ -8,15 +8,17 @@ Los permisos se verifican en cada vista del servidor. Reglas de seguridad:
 from django import forms
 from django.contrib import messages
 from django.contrib.auth import password_validation, update_session_auth_hash
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.models import Group, Permission, User
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 
-from dispositivos.models import PanelText, PanelVisibility
+from dispositivos.models import Equipo, PanelText, PanelVisibility
 from proyecto.panel import SECTIONS, default_sections, enabled_sections, section_required, visible_sections
 
 # Catálogo de permisos que se pueden asignar a un rol, agrupados por área.
@@ -39,16 +41,18 @@ PERMISOS = [
         ('dispositivos.delete_cliente', 'Eliminar clientes y desvincular sus equipos'),
     ]),
     ('Versiones y servidor', [
-        ('dispositivos.add_releasedraft', 'Subir versiones para revisión'),
+        ('dispositivos.add_releasedraft', 'Subir y eliminar borradores de versiones'),
         ('dispositivos.change_serverconfig', 'Cambiar la configuración del servidor'),
     ]),
     ('Usuarios y roles', [
         ('auth.view_user', 'Ver usuarios'),
         ('auth.add_user', 'Crear usuarios'),
         ('auth.change_user', 'Editar usuarios y contraseñas'),
+        ('auth.delete_user', 'Eliminar usuarios'),
         ('auth.view_group', 'Ver roles'),
         ('auth.add_group', 'Crear roles'),
         ('auth.change_group', 'Editar roles'),
+        ('auth.delete_group', 'Eliminar roles'),
     ]),
 ]
 CODIGOS = [c for _, items in PERMISOS for c, _ in items]
@@ -72,6 +76,13 @@ def codigo_de(permiso):
 
 
 # ---- Formularios --------------------------------------------------------------------
+
+class DatosForm(forms.ModelForm):
+    class Meta:
+        model = User
+        fields = ['first_name', 'last_name', 'email']
+        labels = {'first_name': 'Nombre', 'last_name': 'Apellido', 'email': 'Correo electrónico'}
+
 
 class UsuarioForm(forms.ModelForm):
     roles = forms.ModelMultipleChoiceField(queryset=Group.objects.order_by('name'), required=False,
@@ -211,9 +222,18 @@ def _visibles(usuario):
     return qs if usuario.is_superuser else qs.filter(is_superuser=False)
 
 
+def _con_equipos(usuarios):
+    # Una sola cuenta puede figurar en ambos vínculos del mismo equipo. Contarlo una vez.
+    equipos = Equipo.objects.filter(Q(cuenta=OuterRef('pk')) | Q(sesion_cuenta=OuterRef('pk')))
+    total = equipos.order_by().values(grupo=Value(1)).annotate(n=Count('pk')).values('n')
+    return usuarios.annotate(total_equipos=Coalesce(Subquery(total), 0))
+
+
 @section_required('usuarios')
 def usuarios(request):
     lista = _visibles(request.user).prefetch_related('groups').order_by('-is_active', 'username')
+    if request.user.has_perm('auth.delete_user'):
+        lista = _con_equipos(lista)
     return render(request, 'usuarios/usuarios.html', {
         'seccion': 'usuarios', 'usuarios': lista,
         'activos': lista.filter(is_active=True).count(),
@@ -225,10 +245,10 @@ def usuarios(request):
 
 @section_required('usuarios')
 def usuario_form(request, pk=None):
-    permiso = 'auth.change_user' if pk else 'auth.add_user'
+    permiso = 'auth.change_user' if pk is not None else 'auth.add_user'
     if not request.user.has_perm(permiso):
         raise PermissionDenied
-    instancia = get_object_or_404(_visibles(request.user), pk=pk) if pk else User()
+    instancia = get_object_or_404(_con_equipos(_visibles(request.user)), pk=pk) if pk is not None else User()
     form = UsuarioForm(request.POST or None, instance=instancia, editor=request.user)
     if request.method == 'POST' and form.is_valid():
         usuario = form.save()
@@ -239,6 +259,29 @@ def usuario_form(request, pk=None):
     return render(request, 'usuarios/usuario_form.html', {
         'seccion': 'usuarios', 'form': form, 'usuario_editado': instancia if pk else None,
     })
+
+
+@section_required('usuarios')
+@permission_required('auth.delete_user', raise_exception=True)
+@require_POST
+@transaction.atomic
+def usuario_eliminar(request, pk):
+    # Bloquear en el mismo orden si dos superusuarios intentan eliminarse entre sí.
+    activos = []
+    if request.user.is_superuser:
+        activos = list(User.objects.select_for_update().filter(is_superuser=True, is_active=True)
+                       .order_by('pk').values_list('pk', flat=True))
+    usuario = get_object_or_404(_visibles(request.user).select_for_update(), pk=pk)
+    if request.POST.get('confirmo') != 'si':
+        messages.error(request, 'Confirmá la eliminación del usuario para continuar.')
+    elif activos == [usuario.pk]:
+        messages.error(request, 'No podés eliminar al último superusuario activo.')
+    elif usuario.pk == request.user.pk:
+        messages.error(request, 'No podés eliminar tu propia cuenta.')
+    else:
+        usuario.delete()
+        messages.success(request, f'Usuario «{usuario.username}» eliminado.')
+    return redirect('usuarios')
 
 
 @section_required('roles')
@@ -258,10 +301,10 @@ def roles(request):
 
 @section_required('roles')
 def rol_form(request, pk=None):
-    permiso = 'auth.change_group' if pk else 'auth.add_group'
+    permiso = 'auth.change_group' if pk is not None else 'auth.add_group'
     if not request.user.has_perm(permiso):
         raise PermissionDenied
-    instancia = get_object_or_404(Group, pk=pk) if pk else Group()
+    instancia = get_object_or_404(Group.objects.annotate(miembros=Count('user')), pk=pk) if pk is not None else Group()
     form = RolForm(request.POST or None, instance=instancia)
     if request.method == 'POST' and form.is_valid():
         rol = form.save()
@@ -280,6 +323,42 @@ def rol_form(request, pk=None):
     })
 
 
+def _pierde_acceso(usuario, rol):
+    if usuario.is_superuser or not usuario.groups.filter(pk=rol.pk).exists():
+        return False
+    restantes = usuario.groups.exclude(pk=rol.pk)
+    secciones = enabled_sections(restantes)
+    codigos = restantes.filter(permissions__content_type__app_label='auth').values_list(
+        'permissions__codename', flat=True)
+    permisos = usuario.get_user_permissions() | {'auth.' + codigo for codigo in codigos}
+    visibles = visible_sections(usuario)
+    for clave, modelo in [('usuarios', 'user'), ('roles', 'group')]:
+        if clave in visibles:
+            if clave not in secciones or f'auth.view_{modelo}' not in permisos:
+                return True
+            editar = f'auth.change_{modelo}'
+            if usuario.has_perm(editar) and editar not in permisos:
+                return True
+    return False
+
+
+@section_required('roles')
+@permission_required('auth.delete_group', raise_exception=True)
+@require_POST
+@transaction.atomic
+def rol_eliminar(request, pk):
+    editor = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk)
+    rol = get_object_or_404(Group.objects.select_for_update(), pk=pk)
+    if request.POST.get('confirmo') != 'si':
+        messages.error(request, 'Confirmá la eliminación del rol para continuar.')
+    elif _pierde_acceso(editor, rol):
+        messages.error(request, 'No podés eliminar un rol que te deja sin acceso a Usuarios o a Roles.')
+    else:
+        rol.delete()
+        messages.success(request, f'Rol «{rol.name}» eliminado. Se conservaron las cuentas de sus usuarios.')
+    return redirect('roles')
+
+
 @section_required('roles')
 def customize_panel(request):
     if not request.panel.can_customize:
@@ -295,14 +374,29 @@ def customize_panel(request):
 @login_required
 def mi_cuenta(request):
     form = PasswordChangeForm(request.user, request.POST or None)
-    for campo, texto in (('old_password', 'Contraseña actual'), ('new_password1', 'Nueva contraseña'),
-                         ('new_password2', 'Repetir nueva contraseña')):
-        form.fields[campo].label = texto
     if request.method == 'POST' and form.is_valid():
         update_session_auth_hash(request, form.save())
         messages.success(request, 'Contraseña actualizada.')
         return redirect('mi_cuenta')
+    return _cuenta(request, form, DatosForm(instance=request.user))
+
+
+@login_required
+@require_POST
+def editar_datos(request):
+    datos = DatosForm(request.POST, instance=request.user)
+    if datos.is_valid():
+        datos.instance.save(update_fields=datos.Meta.fields)
+        messages.success(request, 'Datos personales actualizados.')
+        return redirect('mi_cuenta')
+    return _cuenta(request, PasswordChangeForm(request.user), datos)
+
+
+def _cuenta(request, form, datos):
+    for campo, texto in (('old_password', 'Contraseña actual'), ('new_password1', 'Nueva contraseña'),
+                         ('new_password2', 'Repetir nueva contraseña')):
+        form.fields[campo].label = texto
     return render(request, 'usuarios/mi_cuenta.html', {
-        'seccion': 'cuenta', 'form': form,
+        'seccion': 'cuenta', 'form': form, 'datos': datos,
         'roles_propios': request.user.groups.order_by('name'),
     })

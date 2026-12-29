@@ -1,0 +1,28 @@
+{% comment %}Eliminar un usuario (cuenta) o un rol (grupo) con una ventana de confirmación.
+ficha=True: bloque «zona de peligro» al pie del formulario de edición. Si no, un botón de ícono para listados.{% endcomment %}
+{% if ficha %}
+<section class="zona-peligro">
+  <h2><svg class="ico s"><use href="#i-alerta"/></svg>Eliminar {% if cuenta %}usuario{% else %}rol{% endif %}</h2>
+  <p>{% if cuenta %}La cuenta «{{ cuenta.username }}» deja de existir. Los equipos se conservan.{% else %}El rol «{{ grupo.name }}» deja de existir. Sus usuarios conservan las cuentas y los permisos de sus demás roles.{% endif %}</p>
+  <div class="acciones"><button class="boton peligro" type="button" data-abrir="eliminar-{% if cuenta %}usuario-{{ cuenta.pk }}{% else %}rol-{{ grupo.pk }}{% endif %}{% if ficha %}-ficha{% endif %}"><svg class="ico s"><use href="#i-borrar"/></svg>Eliminar {% if cuenta %}usuario{% else %}rol{% endif %}</button></div>
+</section>
+{% else %}
+<button class="boton peligro icono chico" type="button" data-abrir="eliminar-{% if cuenta %}usuario-{{ cuenta.pk }}{% else %}rol-{{ grupo.pk }}{% endif %}{% if ficha %}-ficha{% endif %}" title="Eliminar" aria-label="Eliminar {% if cuenta %}{{ cuenta.username }}{% else %}{{ grupo.name }}{% endif %}"><svg class="ico s"><use href="#i-borrar"/></svg></button>
+{% endif %}
+<dialog id="eliminar-{% if cuenta %}usuario-{{ cuenta.pk }}{% else %}rol-{{ grupo.pk }}{% endif %}{% if ficha %}-ficha{% endif %}" aria-labelledby="eliminar-{% if cuenta %}usuario-{{ cuenta.pk }}{% else %}rol-{{ grupo.pk }}{% endif %}{% if ficha %}-ficha{% endif %}-titulo">
+  <form method="post" class="pila" action="{% if cuenta %}{% url 'usuario_eliminar' cuenta.pk %}{% else %}{% url 'rol_eliminar' grupo.pk %}{% endif %}">
+    {% csrf_token %}
+    <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja rojo"><svg class="ico"><use href="#i-borrar"/></svg></span>
+      <div><h2 id="eliminar-{% if cuenta %}usuario-{{ cuenta.pk }}{% else %}rol-{{ grupo.pk }}{% endif %}{% if ficha %}-ficha{% endif %}-titulo">¿Eliminar {% if cuenta %}el usuario «{{ cuenta.username }}»{% else %}el rol «{{ grupo.name }}»{% endif %}?</h2></div></div>
+    {% if cuenta %}
+      <p>Equipos afectados: {{ cuenta.total_equipos|default:0 }}. Se quitan los vínculos con esta cuenta y su sesión iniciada en la app. Los equipos se conservan.</p>
+    {% else %}
+      <p>Usuarios con este rol: {{ grupo.miembros|default:0 }}. Conservan sus cuentas y los permisos de sus demás roles.</p>
+    {% endif %}
+    <label class="confirmar"><input type="checkbox" name="confirmo" value="si" required> Confirmo la eliminación definitiva</label>
+    <div class="acciones">
+      <button class="boton secundario" type="button" data-cancelar>Cancelar</button>
+      <button class="boton peligro" type="submit"><svg class="ico s"><use href="#i-borrar"/></svg>Eliminar</button>
+    </div>
+  </form>
+</dialog>

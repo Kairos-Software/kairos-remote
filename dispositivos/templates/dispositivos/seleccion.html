@@ -12,6 +12,14 @@
         </select>
         <button class="boton chico" name="accion" value="asignar">Asignar cliente</button>
       </div>
+      <div class="acciones asignar">
+        <select name="cuenta" aria-label="Cuenta para la selección">
+          <option value="">Elegí una cuenta</option>
+          {% for cuenta in cuentas %}<option value="{{ cuenta.pk }}">{{ cuenta.username }}</option>{% endfor %}
+        </select>
+        <button class="boton chico" name="accion" value="agregar_cuenta">Agregar a una cuenta</button>
+        <button class="boton secundario chico" name="accion" value="quitar_cuenta">Quitar de la cuenta</button>
+      </div>
       {% endif %}
       {% if perms.dispositivos.dar_baja_equipo %}
         {% if request.GET.estado == 'baja' %}

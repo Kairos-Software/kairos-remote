@@ -45,4 +45,7 @@
     <a class="boton secundario" href="{% url 'usuarios' %}">Cancelar</a>
   </div>
 </form>
+{% if usuario_editado and usuario_editado.pk != user.pk and perms.auth.delete_user %}
+  {% include 'usuarios/eliminar.html' with cuenta=usuario_editado ficha=True %}
+{% endif %}
 {% endblock %}

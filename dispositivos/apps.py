@@ -2,8 +2,8 @@ from django.apps import AppConfig
 from django.db.models.signals import post_migrate
 
 # Roles iniciales (grupos de Django). Se ajustan desde el panel, en Roles.
-GESTION_CUENTAS = ['auth.view_user', 'auth.add_user', 'auth.change_user',
-                   'auth.view_group', 'auth.add_group', 'auth.change_group']
+GESTION_CUENTAS = ['auth.view_user', 'auth.add_user', 'auth.change_user', 'auth.delete_user',
+                   'auth.view_group', 'auth.add_group', 'auth.change_group', 'auth.delete_group']
 ROLES = {
     'Técnico': ['view_equipo', 'view_cliente', 'relay.view_sesion'],
     'Supervisor': ['view_equipo', 'change_equipo', 'view_cliente', 'add_cliente', 'change_cliente',
@@ -25,6 +25,11 @@ def buscar_permisos(Permission, codigos):
 
 
 def crear_roles(sender, **kwargs):
+    # Después de la instalación, migrar no debe recrear un rol eliminado o renombrado.
+    # flush (incluidas las pruebas) no envía plan y vuelve a cargar los datos iniciales.
+    if 'plan' in kwargs and not any(m.app_label == 'dispositivos' and m.name == '0001_initial'
+                                    and not backwards for m, backwards in kwargs['plan']):
+        return
     from django.apps import apps
     from django.contrib.auth.management import create_permissions
     from django.contrib.auth.models import Group, Permission

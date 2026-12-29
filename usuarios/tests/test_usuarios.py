@@ -109,14 +109,14 @@ class CuentasTests(TestCase):
         self.assertEqual(sorted(rol.permissions.values_list('codename', flat=True)), ['view_equipo', 'view_user'])
         # Un permiso fuera del catálogo no se puede asignar desde el panel...
         r = self.client.post(reverse('rol_editar', args=[rol.pk]), {'name': 'Mesa de ayuda',
-                                                                     'permisos': ['auth.delete_user']})
+                                                                     'permisos': ['auth.delete_permission']})
         self.assertEqual(r.status_code, 200)
-        self.assertFalse(rol.permissions.filter(codename='delete_user').exists())
+        self.assertFalse(rol.permissions.filter(codename='delete_permission').exists())
         # ...pero si el rol ya lo tenía, editarlo no lo borra.
-        rol.permissions.add(Permission.objects.get(codename='delete_user'))
+        rol.permissions.add(Permission.objects.get(codename='delete_permission'))
         self.client.post(reverse('rol_editar', args=[rol.pk]), {'name': 'Mesa de ayuda',
                                                                  'permisos': ['dispositivos.view_cliente']})
-        self.assertEqual(sorted(rol.permissions.values_list('codename', flat=True)), ['delete_user', 'view_cliente'])
+        self.assertEqual(sorted(rol.permissions.values_list('codename', flat=True)), ['delete_permission', 'view_cliente'])
         self.assertContains(self.client.get(reverse('roles')), 'Mesa de ayuda')
 
     def test_mi_cuenta(self):
@@ -141,6 +141,8 @@ class CuentasTests(TestCase):
         self.assertEqual(self.client.get(reverse('client_delete', args=[libre.pk])).status_code, 405)
         self.client.post(reverse('client_delete', args=[ocupado.pk]))
         self.client.post(reverse('client_delete', args=[libre.pk]))
+        self.assertEqual(Cliente.objects.count(), 2)
+        self.client.post(reverse('client_delete', args=[libre.pk]), {'confirmo': 'si'})
         self.assertEqual(list(Cliente.objects.values_list('nombre', flat=True)), ['Ocupado'])
 
     def test_paginas_del_panel(self):

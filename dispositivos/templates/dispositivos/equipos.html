@@ -104,7 +104,7 @@
           <div><b>{{ e.alias|default:e.nombre_equipo|default:"Sin nombre" }}</b><small>{{ e.sistema_legible|default:"—" }}{% if e.arquitectura %} · {{ e.arquitectura }}{% endif %}</small></div>
         </div></td>
         <td data-rotulo="Cliente">{% if e.cliente %}<span class="chip">{{ e.cliente }}</span>{% else %}<span class="chip" style="color:var(--ambar)">Sin asignar</span>{% endif %}</td>
-        <td data-rotulo="Cuenta">{{ e.cuenta.username|default:"—" }}</td>
+        <td data-rotulo="Cuenta">{% if e.cuenta.is_superuser and not user.is_superuser %}Cuenta restringida{% else %}{{ e.cuenta.username|default:"—" }}{% endif %}</td>
         <td data-rotulo="ID"><span class="codigo">{{ e.codigo_formateado }}<button type="button" data-copiar="{{ e.codigo }}" title="Copiar ID" aria-label="Copiar ID"><svg class="ico s"><use href="#i-copiar"/></svg></button></span></td>
         <td data-rotulo="Estado"><div class="chips presencia">{% include 'dispositivos/presencia.html' with device=e disabled_label='Desactivado' only %}</div></td>
         <td data-rotulo="Última señal" class="suave">{% if e.ultima_senal %}<span title="{{ e.ultima_senal|date:'d/m/Y H:i:s' }}">hace {{ e.ultima_senal|timesince }}</span>{% else %}—{% endif %}</td>
