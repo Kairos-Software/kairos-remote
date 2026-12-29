@@ -1730,4 +1730,10 @@ Límites, riesgos o pendientes:
 - **60 FPS:** a 1080p consume bastante CPU en el equipo asistido; si no alcanza, el flujo baja los cuadros solo.
 - **Android** sigue sin «Mis equipos» y sin el flujo nuevo.
 
+Despliegue (pedido del propietario):
+- Respaldo `20261229-141745`.
+- Panel y relay en 0030ce3, sin migraciones, servicios activos y `/salud/` ok.
+- Las rutas nuevas responden 401 sin token.
+- Descargas: `.exe` 0.5.2 (`7b0bf280…` y `275cb054…`) y APK 0.4.3 (`fe24696e…`), con los hashes descargados iguales a los locales.
+
 Próximo paso: que el propietario pruebe la 0.5.2 en dos PC (nitidez, 60 FPS, escribir y pegar el ID) y «Mis equipos» con su cuenta.
