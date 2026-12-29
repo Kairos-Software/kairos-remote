@@ -15,8 +15,8 @@ Django 5.2 LTS + PostgreSQL. Dominio del panel en producción **https://kairosre
   - **Ingreso** con usuario y contraseña.
   - **Equipos:** tablero con indicadores (registrados, en línea, sin conexión y por asignar), gráficos de disponibilidad, versiones y clientes, búsqueda por alias, nombre, cliente o ID, filtros y lista que se actualiza sola cada 30 s.
   - **Ficha del equipo:** datos técnicos (incluidos CPU y RAM), alias y cliente, baja y reactivación con confirmación, y botón para copiar el ID.
-  - **Gestor de IDs** (entrada 032, solo Administradores, permiso «Gestor de IDs»): todos los IDs con su estado en el relay (conectado, en sesión y con quién, sin conexión o de baja), marca y modelo, sistema, procesador, memoria, discos y usuarios. Filtros por estado y sistema, búsqueda por ID, equipo, usuario, marca o procesador, y la **configuración del relay**: aceptar sesiones nuevas, tiempo para aceptar y solicitudes por minuto. Muestra si el relay está en funcionamiento (señal cada 30 s).
-  - **Ficha del equipo:** también discos con particiones y espacio libre, y los usuarios (estos solo para Administradores).
+  - **Gestor de IDs** (entrada 032, por omisión solo para Administrador, permiso «Gestor de IDs»): todos los IDs con su estado en el relay (conectado, en sesión y con quién, sin conexión o de baja), marca y modelo, sistema, procesador, memoria, discos y usuarios. Filtros por estado y sistema, búsqueda por ID, equipo, usuario, marca o procesador, y la **configuración del relay**: aceptar sesiones nuevas, tiempo para aceptar y solicitudes por minuto. Muestra si el relay está en funcionamiento (señal cada 30 s).
+  - **Ficha del equipo:** también discos con particiones y espacio libre, y los usuarios (requieren acceso al Gestor de IDs).
   - **Sesiones** (entrada 031): historial que registra el relay, con indicadores del día, búsqueda por ID y filtro por estado. Ver [relay/README.md](../relay/README.md).
   - **Clientes:** alta, edición, búsqueda y eliminación múltiple. Sus equipos quedan sin asignar.
   - **Versiones:** equipos por versión y carga de borradores privados (ZIP de Windows o APK). Reconstruir los ZIP locales con `python scripts/empaquetar_prueba.py` desde la raíz; apuntan a localhost y son solo de laboratorio.
@@ -27,6 +27,30 @@ Django 5.2 LTS + PostgreSQL. Dominio del panel en producción **https://kairosre
   - **Mi cuenta:** datos propios y cambio de contraseña.
   - `/admin/` ya no existe: devuelve 404. Los permisos se verifican en el servidor en cada vista.
 - Ver [la prueba en Windows](../app_windows/README.md).
+
+## Secciones y textos del panel · 047
+
+En **Roles y permisos → Nuevo rol** o **Editar rol**, cada interruptor de **Secciones del panel** controla la visibilidad de un apartado. Marcá también los permisos que correspondan y guardá el rol. El cambio rige en la siguiente solicitud. Los nombres de esta tabla son los originales.
+
+| Sección | Visible inicialmente para | Permiso de entrada |
+|---|---|---|
+| Equipos | Todos los roles | `dispositivos.view_equipo` |
+| Clientes | Todos los roles | `dispositivos.view_cliente` |
+| Sesiones | Todos los roles | `relay.view_sesion` |
+| Descargas | Todos los roles | Ninguno para ver la página |
+| Gestor de IDs | Administrador | `relay.gestionar_ids` |
+| Versiones | Administrador | `dispositivos.view_equipo` |
+| Configuración | Administrador | `dispositivos.change_serverconfig` |
+| Usuarios | Administrador | `auth.view_user` |
+| Roles y permisos | Administrador | `auth.view_group` |
+
+El superusuario ve todo. Para las demás cuentas se combinan las secciones de todos sus roles y se comprueba el permiso de Django del usuario. Puede venir de otro rol. Un interruptor por sí solo nunca concede permisos. Por ejemplo, Técnico puede ver Equipos y tiene oculto Versiones pese a que ambos comparten el permiso de lectura.
+
+- Ocultar una sección quita sus enlaces y devuelve **403** al abrir sus rutas, incluidas fichas, formularios, acciones y archivos. Las acciones conservan sus permisos adicionales. La búsqueda superior depende de Equipos.
+- Al ingresar se abre la primera sección disponible. Sin secciones o sin rol queda **Mi cuenta**. Mi cuenta y Cerrar sesión están siempre disponibles con sesión iniciada.
+- Sin iniciar sesión, la página de **Descargas** sigue siendo pública. Los archivos conservan los controles de descarga pública y autorización. Con sesión iniciada se exige además que el rol muestre Descargas.
+- **Roles y permisos → Personalizar panel** (`/roles/personalizar/`) está disponible para el superusuario y para los miembros de Administrador con acceso a Roles. El nombre del menú (40 caracteres) cambia también el título y el encabezado. La descripción admite 240 caracteres. Son textos globales, incluso en la portada pública de Descargas. Se muestran como texto plano. Para volver al original, vaciá un campo o pulsá **Restablecer** en la sección y luego **Guardar cambios**.
+- La migración `dispositivos.0010_secciones_panel` inicializa los grupos existentes sin modificar permisos. Los grupos nuevos heredan los mismos valores iniciales. Solo cambia el panel web. La API de las aplicaciones mantiene sus controles independientes.
 
 ## Gestión de equipos y clientes · 039 y 042
 
@@ -146,7 +170,7 @@ Son opcionales:
 Se activan cookies seguras, HSTS y redirección a HTTPS. La base PostgreSQL de producción debe crearse en UTF-8, con una configuración regional que convierta mayúsculas y minúsculas Unicode (por ejemplo `es_AR.UTF-8` o `C.UTF-8` builtin). El despliegue (Gunicorn, Nginx y systemd en la VPS) se preparará en su propia etapa, sin tocar soporte.grupokairosarg.com.
 
 ## Versiones · 025
-Aplicar migrate (0004). Un superusuario o un operador con view_equipo y add_releasedraft puede subir en /versiones/ un ZIP de hasta 32 MiB con bin/KairosRemote.exe y bin/kairos_core.dll, versión numérica de tres componentes y arquitectura. Los grupos Administrador existentes requieren asignación explícita del permiso. Los nuevos lo reciben al crearse.
+Aplicar migrate (0004). Un superusuario o un operador con Versiones visible y los permisos view_equipo y add_releasedraft puede subir en /versiones/ un ZIP de hasta 32 MiB con bin/KairosRemote.exe y bin/kairos_core.dll, versión numérica de tres componentes y arquitectura. Los grupos Administrador existentes requieren asignación explícita del permiso. Los nuevos lo reciben al crearse.
 El borrador se conserva en PostgreSQL con autor, fecha y SHA-256. La comprobación de nombres no acredita autenticidad ni arquitectura. Nunca se extrae, publica ni sirve el borrador. Para probar usar los ZIP de laboratorio generados por empaquetar_prueba.py. No distribuirlos fuera de esta PC.
 
 ### Antes del piloto VPS

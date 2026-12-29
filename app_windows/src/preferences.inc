@@ -3,7 +3,7 @@ struct Option {
     const wchar_t* key;
     const wchar_t* caption;
     const wchar_t* description;
-    const wchar_t* values[4];
+    const wchar_t* values[5];
     int value;
     int draft = 0;
 };
@@ -31,9 +31,12 @@ Group groups[] = {
         SWITCH("nocopy", "Impedir copiar el ID", "Desactivar el botón y el atajo Ctrl+C de Inicio.")}},
     {L"Pantalla", {
         {L"quality", L"Calidad", L"Tasa de video al compartir esta pantalla.", {L"Equilibrada · 8 Mbps", L"Alta · 14 Mbps", L"Ahorro · 3 Mbps"}, 0},
-        {L"captureFps", L"Cuadros por segundo", L"Máximo al compartir. Las imágenes repetidas se omiten.", {L"30 FPS", L"20 FPS", L"15 FPS", L"60 FPS"}, 0}}},
+        {L"captureFps", L"Cuadros por segundo", L"Máximo al compartir. Las imágenes repetidas se omiten.", {L"30 FPS", L"20 FPS", L"15 FPS", L"60 FPS", L"Automático · hasta 60"}, 0}}},
     {L"Cuenta", {{L"account", L"Cuenta del panel", L"Vinculá este equipo con tu usuario.", {L"Iniciar sesión"}, 0}}},
-    {L"Acerca de", {}}
+    // Entrada 047: actualizaciones. Por omisión se instalan solas cuando no hay una sesión.
+    {L"Acerca de", {
+        SWITCH("manualUpdate", "Solo actualizar a mano", "Al apagarlo, las versiones nuevas se instalan solas."),
+        {L"checkUpdate", L"Buscar actualizaciones", L"Consulta el panel e instala la versión nueva si hay.", {L"Comprobar ahora"}, 0}}}
 };
 #undef SWITCH
 bool settingsOpen = false;
@@ -61,9 +64,9 @@ void discardPreferences() {
 
 SessionOptions sessionOptions(int Option::*source = &Option::value) {
     // El orden guarda compatibilidad con los Ajustes ya guardados (0 = 30 FPS); 60 FPS desde la entrada 044.
-    constexpr uint32_t fps[] = {30, 20, 15, 60}, kbps[] = {8000, 14000, 3000};  // entrada 045: más tasa, texto nítido
+    constexpr uint32_t fps[] = {30, 20, 15, 60, 60}, kbps[] = {8000, 14000, 3000};  // entrada 045: más tasa, texto nítido
     return {groups[Security].fields[0].*source != 0, fps[groups[Display].fields[1].*source],
-            kbps[groups[Display].fields[0].*source]};
+            kbps[groups[Display].fields[0].*source], groups[Display].fields[1].*source == 4};
 }
 
 void loadPreferences() {
@@ -73,7 +76,7 @@ void loadPreferences() {
         const int fallback = &field == &groups[Security].fields[0] ?
             !GetPrivateProfileIntW(L"Kairos", L"block", 0, preferences.c_str()) : 0;
         const UINT n = GetPrivateProfileIntW(L"Kairos", field.key, fallback, preferences.c_str());
-        field.value = n < 4 && field.values[n] ? static_cast<int>(n) : fallback;
+        field.value = n < 5 && field.values[n] ? static_cast<int>(n) : fallback;
     }
     groups[General].fields[startupField].value = installation::startup();
     wchar_t name[131]{};
@@ -85,6 +88,7 @@ void loadPreferences() {
     discardPreferences();
     isInstalled = installation::installed() && !installation::outdated();  // más vieja: se ofrece actualizar
     g_sesiones.options = sessionOptions();
+    set_auto_update(groups[About].fields[0].value == 0);
 }
 
 // Las API de perfil escriben en ANSI salvo que el archivo ya tenga BOM UTF-16.
@@ -162,6 +166,7 @@ bool applyPreferences(bool (*update)(SessionOptions) = update_session_options) {
             savedName = draftName;
             setDeviceName(savedName);
             g_sesiones.options = options;
+            set_auto_update(groups[About].fields[0].value == 0);
             if (focused >= applyFocus) focused = 0;
             settingsMessage = L"Cambios guardados";
             return true;
@@ -215,6 +220,11 @@ void changePreference(int i) {
         else showDialog(DialogMode::Access);
         return;
     }
+    if (selected == About && i == 1) {
+        if (leer_vista().updateBusy) return;
+        if (!check_update(true)) settingsMessage = L"Se necesita una conexión segura con el panel.";
+        return;
+    }
     if (selected == Account) {
         const Vista v = leer_vista();
         if (v.accountBusy) return;
@@ -223,7 +233,7 @@ void changePreference(int i) {
         else if (!change_account(nullptr, nullptr)) settingsMessage = L"No se pudo cerrar la sesión.";
         return;
     }
-    const int next = (field.draft + 1) % 4;
+    const int next = (field.draft + 1) % 5;
     field.draft = field.values[next] ? next : 0;
 }
 uint32_t accent() {

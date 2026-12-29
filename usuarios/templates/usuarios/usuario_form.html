@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}{% if usuario_editado %}Editar usuario{% else %}Nuevo usuario{% endif %}{% endblock %}
 {% block contenido %}
-<a class="volver" href="{% url 'usuarios' %}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Volver a Usuarios</a>
+<a class="volver" href="{% url 'usuarios' %}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Volver a {{ request.panel.sections.usuarios.name }}</a>
 <div class="encabezado">
   <div>
     <div class="ceja">Accesos</div>
@@ -24,7 +24,7 @@
     </section>
     <section class="tarjeta pila">
       <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja ambar"><svg class="ico"><use href="#i-escudo"/></svg></span>
-        <div><h2>Roles</h2><p>Los permisos de cada rol se ven y cambian en <a href="{% url 'roles' %}">Roles y permisos</a>.</p></div></div>
+        <div><h2>Roles</h2>{% if 'roles' in request.panel.visible %}<p>Los permisos de cada rol se ven y cambian en <a href="{% url 'roles' %}">{{ request.panel.sections.roles.name }}</a>.</p>{% endif %}</div></div>
       <div class="opciones">
         {% for opcion in form.roles %}
           <label class="opcion" for="{{ opcion.id_for_label }}">{{ opcion.tag }}{{ opcion.choice_label }}</label>

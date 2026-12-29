@@ -5,7 +5,7 @@ import re
 from cryptography.fernet import InvalidToken
 
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required, permission_required
+from django.contrib.auth.decorators import permission_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import connection, transaction
@@ -17,6 +17,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from proyecto.panel import section_required
 from relay.models import Sesion
 
 from .forms import EquipoForm, FiltroEquiposForm
@@ -24,8 +25,7 @@ from .models import Cliente, Equipo, online_cutoff
 from .secretos import audit_password, cipher
 
 
-@login_required
-@permission_required('dispositivos.view_equipo', raise_exception=True)
+@section_required('equipos')
 def equipos(request):
     activos = Equipo.objects.activos().select_related('cliente')
     contadores = {
@@ -109,8 +109,7 @@ def graficos(activos, contadores):
     }
 
 
-@login_required
-@permission_required('dispositivos.view_equipo', raise_exception=True)
+@section_required('equipos')
 @sensitive_post_parameters('clave_usuario', 'clave_remoto')
 def ficha(request, pk):
     equipo = get_object_or_404(Equipo.objects.select_related('cliente', 'cuenta'), pk=pk)
@@ -130,11 +129,11 @@ def ficha(request, pk):
                                       ('remoto', 'Contraseña de acceso remoto', bool(equipo.remoto_cifrado))],
         'formulario': formulario, 'puede_editar': puede_editar,
         'puede_dar_baja': request.user.has_perm('dispositivos.dar_baja_equipo'), 'seccion': 'equipos',
-        've_usuarios': request.user.has_perm('relay.gestionar_ids'),
+        've_usuarios': 'gestor' in request.panel.visible,
     })
 
 
-@login_required
+@section_required('equipos')
 @permission_required('dispositivos.dar_baja_equipo', raise_exception=True)
 @require_POST
 def cambiar_baja(request, pk):
@@ -152,8 +151,8 @@ def cambiar_baja(request, pk):
     return redirect('ficha', pk=equipo.pk)
 
 
-@login_required
-@permission_required(['dispositivos.view_equipo', 'dispositivos.ver_contrasenas'], raise_exception=True)
+@section_required('equipos')
+@permission_required('dispositivos.ver_contrasenas', raise_exception=True)
 @require_POST
 @never_cache
 @sensitive_variables()
@@ -183,8 +182,7 @@ def selected_ids(request, page):
     return [visible[value] for value in ids]
 
 
-@login_required
-@permission_required('dispositivos.view_equipo', raise_exception=True)
+@section_required('equipos')
 @require_POST
 @transaction.atomic
 def equipment_action(request):

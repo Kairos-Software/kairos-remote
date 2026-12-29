@@ -8,12 +8,16 @@ Los permisos se verifican en cada vista del servidor. Reglas de seguridad:
 from django import forms
 from django.contrib import messages
 from django.contrib.auth import password_validation, update_session_auth_hash
-from django.contrib.auth.decorators import login_required, permission_required
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.models import Group, Permission, User
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
+
+from dispositivos.models import PanelText, PanelVisibility
+from proyecto.panel import SECTIONS, default_sections, enabled_sections, section_required, visible_sections
 
 # Catálogo de permisos que se pueden asignar a un rol, agrupados por área.
 PERMISOS = [
@@ -111,8 +115,10 @@ class UsuarioForm(forms.ModelForm):
             if datos.get('is_active') is False:
                 self.add_error('is_active', 'No podés desactivar tu propia cuenta.')
             if not self.editor.is_superuser:
-                roles = datos.get('roles') or []
-                if not any(r.permissions.filter(codename='change_user').exists() for r in roles):
+                roles = datos.get('roles')
+                if (not roles or 'usuarios' not in enabled_sections(roles)
+                        or not roles.filter(permissions__codename='view_user').exists()
+                        or not roles.filter(permissions__codename='change_user').exists()):
                     self.add_error('roles', 'No podés quitarte el acceso a Usuarios.')
         return datos
 
@@ -127,6 +133,8 @@ class UsuarioForm(forms.ModelForm):
 
 
 class RolForm(forms.ModelForm):
+    sections = forms.MultipleChoiceField(choices=[(s.key, s.name) for s in SECTIONS], required=False,
+                                        widget=forms.CheckboxSelectMultiple)
     permisos = forms.MultipleChoiceField(choices=[(c, ETIQUETAS[c]) for c in CODIGOS], required=False,
                                          widget=forms.CheckboxSelectMultiple)
 
@@ -137,10 +145,22 @@ class RolForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        initial = default_sections(self.instance.name)
         if self.instance.pk:
+            initial = enabled_sections(Group.objects.filter(pk=self.instance.pk))
             self.fields['permisos'].initial = [codigo_de(p) for p in
                                                self.instance.permissions.select_related('content_type')]
+        self.fields['sections'].initial = list(initial)
 
+    def clean_sections(self):
+        # El marcador distingue apagar todo de enviar un formulario anterior a la entrada 047.
+        if 'sections' not in self.data and 'sections_present' not in self.data:
+            if not self.instance.pk:
+                return default_sections(self.cleaned_data.get('name'))
+            return self.fields['sections'].initial
+        return self.cleaned_data['sections']
+
+    @transaction.atomic
     def save(self, commit=True):
         rol = super().save()
         catalogo = permisos_catalogo()
@@ -148,7 +168,40 @@ class RolForm(forms.ModelForm):
         # Se conservan permisos ajenos al catálogo que el rol ya tuviera.
         ajenos = [p for p in rol.permissions.select_related('content_type') if codigo_de(p) not in ETIQUETAS]
         rol.permissions.set(elegidos + ajenos)
+        PanelVisibility.objects.update_or_create(group=rol, defaults={'sections': self.cleaned_data['sections']})
         return rol
+
+
+class PanelTextForm(forms.Form):
+    def __init__(self, texts, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.rows = []
+        for section in SECTIONS:
+            text = texts.get(section.key) or PanelText(key=section.key)
+            name, description = 'name_' + section.key, 'description_' + section.key
+            self.fields[name] = forms.CharField(
+                label='Nombre del menú', max_length=40, required=False, initial=text.name,
+                widget=forms.TextInput(attrs={'placeholder': section.name}))
+            self.fields[description] = forms.CharField(
+                label='Descripción de la página', max_length=240, required=False, initial=text.description,
+                widget=forms.Textarea(attrs={'placeholder': section.description, 'rows': 3}))
+            self.rows.append((section, self[name], self[description]))
+
+    @transaction.atomic
+    def save(self):
+        for section, name, description in self.rows:
+            # Solo un campo enviado vacío restablece el valor. Omitirlo conserva el anterior.
+            values = {field: self.cleaned_data[bound.name] for field, bound in
+                      [('name', name), ('description', description)]
+                      if bound.name in self.data and bound.name in self.changed_data}
+            if not values:
+                continue
+            if any(values.values()):
+                PanelText.objects.update_or_create(key=section.key, defaults=values)
+            else:
+                rows = PanelText.objects.filter(key=section.key)
+                rows.update(**values)
+                rows.filter(name='', description='').delete()
 
 
 # ---- Vistas -------------------------------------------------------------------------
@@ -158,8 +211,7 @@ def _visibles(usuario):
     return qs if usuario.is_superuser else qs.filter(is_superuser=False)
 
 
-@login_required
-@permission_required('auth.view_user', raise_exception=True)
+@section_required('usuarios')
 def usuarios(request):
     lista = _visibles(request.user).prefetch_related('groups').order_by('-is_active', 'username')
     return render(request, 'usuarios/usuarios.html', {
@@ -171,7 +223,7 @@ def usuarios(request):
     })
 
 
-@login_required
+@section_required('usuarios')
 def usuario_form(request, pk=None):
     permiso = 'auth.change_user' if pk else 'auth.add_user'
     if not request.user.has_perm(permiso):
@@ -189,8 +241,7 @@ def usuario_form(request, pk=None):
     })
 
 
-@login_required
-@permission_required('auth.view_group', raise_exception=True)
+@section_required('roles')
 def roles(request):
     lista = Group.objects.annotate(miembros=Count('user')).prefetch_related('permissions__content_type')
     filas = []
@@ -205,7 +256,7 @@ def roles(request):
     })
 
 
-@login_required
+@section_required('roles')
 def rol_form(request, pk=None):
     permiso = 'auth.change_group' if pk else 'auth.add_group'
     if not request.user.has_perm(permiso):
@@ -215,12 +266,30 @@ def rol_form(request, pk=None):
     if request.method == 'POST' and form.is_valid():
         rol = form.save()
         messages.success(request, f'Rol «{rol.name}» guardado.')
+        # Django conserva los permisos en la instancia que autorizó esta solicitud.
+        if (not request.user.is_superuser and request.user.groups.filter(pk=rol.pk).exists()
+                and 'roles' not in visible_sections(User.objects.get(pk=request.user.pk))):
+            return redirect('mi_cuenta')
         return redirect('roles')
     elegidos = set(form['permisos'].value() or [])
+    visible = set(form['sections'].value() or [])
+    sections = [(s, s.key in visible, ETIQUETAS.get(s.permission)) for s in request.panel.sections.values()]
     areas = [(area, [(c, t, c in elegidos) for c, t in items]) for area, items in PERMISOS]
     return render(request, 'usuarios/rol_form.html', {
-        'seccion': 'roles', 'form': form, 'areas': areas, 'rol': instancia if pk else None,
+        'seccion': 'roles', 'form': form, 'areas': areas, 'rol': instancia if pk else None, 'sections': sections,
     })
+
+
+@section_required('roles')
+def customize_panel(request):
+    if not request.panel.can_customize:
+        raise PermissionDenied
+    form = PanelTextForm(request.panel.texts, request.POST if request.method == 'POST' else None)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        messages.success(request, 'Textos del panel guardados.')
+        return redirect('customize_panel')
+    return render(request, 'usuarios/personalizar.html', {'seccion': 'roles', 'form': form})
 
 
 @login_required

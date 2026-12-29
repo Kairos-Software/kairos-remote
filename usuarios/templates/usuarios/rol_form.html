@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}{% if rol %}Editar rol{% else %}Nuevo rol{% endif %}{% endblock %}
 {% block contenido %}
-<a class="volver" href="{% url 'roles' %}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Volver a Roles</a>
+<a class="volver" href="{% url 'roles' %}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Volver a {{ request.panel.sections.roles.name }}</a>
 <div class="encabezado">
   <div>
     <div class="ceja">Accesos</div>
@@ -12,6 +12,26 @@
 <form method="post" class="pila">{% csrf_token %}
   {% for e in form.non_field_errors %}<div class="error-form"><svg class="ico s"><use href="#i-alerta"/></svg>{{ e }}</div>{% endfor %}
   <section class="tarjeta" style="max-width:560px">{% include 'campo.html' with f=form.name %}</section>
+  <section class="tarjeta pila">
+    <div class="tarjeta-titulo">
+      <span class="icono-caja"><svg class="ico"><use href="#i-tablero"/></svg></span>
+      <div><h2>Secciones del panel</h2>
+        <p>Elegí qué apartados muestra este rol. Para entrar también hace falta el permiso correspondiente. Si otro rol muestra la sección, seguirá disponible.</p>
+      </div>
+    </div>
+    <input type="hidden" name="sections_present" value="1">
+    <div class="opciones">
+      {% for section, checked, permission in sections %}
+        <label class="interruptor">
+          <input type="checkbox" role="switch" name="sections" value="{{ section.key }}"{% if checked %} checked{% endif %}>
+          <span>{{ section.name }}<small>Mostrar en el panel</small>
+            <small>{% if permission %}Requiere «{{ permission }}»{% else %}Sin permiso adicional para ver la página{% endif %}</small>
+          </span>
+        </label>
+      {% endfor %}
+    </div>
+    {% for e in form.sections.errors %}<div class="error-form">{{ e }}</div>{% endfor %}
+  </section>
   {% for area, items in areas %}
   <section class="tarjeta pila">
     <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja {% cycle '' 'ambar' 'azul' 'verde' %}"><svg class="ico"><use href="#{% cycle 'i-equipo' 'i-clientes' 'i-versiones' 'i-usuarios' %}"/></svg></span><div><h2>{{ area }}</h2></div></div>

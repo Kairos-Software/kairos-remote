@@ -1,15 +1,16 @@
 {% extends 'base.html' %}
-{% block titulo %}Equipos{% endblock %}
+{% block titulo %}{{ request.panel.sections.equipos.name }}{% endblock %}
 {% block contenido %}
 <div class="encabezado">
   <div>
     <div class="ceja">Centro de soporte</div>
-    <h1>Equipos</h1>
-    <p>Cada instalación de Kairos Remote aparece sola al abrir la aplicación por primera vez. El estado se actualiza en vivo.</p>
+    {% include 'encabezado_seccion.html' with item=request.panel.sections.equipos %}
   </div>
+  {% if 'descargas' in request.panel.visible %}
   <div class="acciones">
     <a class="boton secundario" href="{% url 'downloads' %}"><svg class="ico s"><use href="#i-descarga"/></svg>Descargar la app</a>
   </div>
+  {% endif %}
 </div>
 
 <div data-vivo>
@@ -114,7 +115,7 @@
         <div class="icono-caja"><svg class="ico"><use href="#{% if contadores.registrados %}i-buscar{% else %}i-senal{% endif %}"/></svg></div>
         {% if contadores.registrados %}<h3>Sin resultados</h3><p>Ningún equipo coincide con la búsqueda.</p>
         {% else %}<h3>Todavía no hay equipos</h3><p>Aparecen solos cuando se instala y abre Kairos Remote en un dispositivo.</p>
-        <p style="margin-top:14px"><a class="boton" href="{% url 'downloads' %}"><svg class="ico s"><use href="#i-descarga"/></svg>Descargar la app</a></p>{% endif %}
+        {% if 'descargas' in request.panel.visible %}<p style="margin-top:14px"><a class="boton" href="{% url 'downloads' %}"><svg class="ico s"><use href="#i-descarga"/></svg>Descargar la app</a></p>{% endif %}{% endif %}
       </div></td></tr>
     {% endfor %}
     </tbody>

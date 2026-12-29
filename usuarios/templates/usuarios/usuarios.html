@@ -1,11 +1,10 @@
 {% extends "base.html" %}
-{% block titulo %}Usuarios{% endblock %}
+{% block titulo %}{{ request.panel.sections.usuarios.name }}{% endblock %}
 {% block contenido %}
 <div class="encabezado">
   <div>
     <div class="ceja">Accesos</div>
-    <h1>Usuarios</h1>
-    <p>Personas que pueden ingresar al panel. Lo que cada una puede hacer depende de sus roles.</p>
+    {% include 'encabezado_seccion.html' with item=request.panel.sections.usuarios %}
   </div>
   {% if puede_crear %}<div class="acciones"><a class="boton" href="{% url 'usuario_nuevo' %}"><svg class="ico s"><use href="#i-mas"/></svg>Nuevo usuario</a></div>{% endif %}
 </div>
@@ -13,7 +12,9 @@
 <section class="grilla tres">
   <div class="tarjeta kpi cian"><div class="fila"><span class="rotulo">Usuarios</span><span class="icono-caja"><svg class="ico"><use href="#i-usuarios"/></svg></span></div><span class="valor">{{ usuarios|length }}</span></div>
   <div class="tarjeta kpi verde"><div class="fila"><span class="rotulo">Pueden ingresar</span><span class="icono-caja"><svg class="ico"><use href="#i-check"/></svg></span></div><span class="valor">{{ activos }}</span></div>
-  <a class="tarjeta kpi ambar" href="{% url 'roles' %}"><div class="fila"><span class="rotulo">Roles</span><span class="icono-caja"><svg class="ico"><use href="#i-escudo"/></svg></span></div><span class="valor">{{ total_roles }}</span><div class="pie">Ver los permisos de cada rol</div></a>
+  {% if 'roles' in request.panel.visible %}
+  <a class="tarjeta kpi ambar" href="{% url 'roles' %}"><div class="fila"><span class="rotulo">{{ request.panel.sections.roles.name }}</span><span class="icono-caja"><svg class="ico"><use href="#i-escudo"/></svg></span></div><span class="valor">{{ total_roles }}</span><div class="pie">Ver los permisos de cada rol</div></a>
+  {% endif %}
 </section>
 
 <section class="tarjeta">

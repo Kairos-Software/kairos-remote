@@ -2,8 +2,8 @@
   <section class="portada">
     <div>
       <div class="ceja">Asistencia remota</div>
-      <h1>Kairos <span>Remote</span></h1>
-      <p>Conectate a otra pantalla y resolvé el problema junto a quien está del otro lado.</p>
+      <h1>{% if request.panel.sections.descargas.heading %}{{ request.panel.sections.descargas.heading }}{% else %}Kairos <span>Remote</span>{% endif %}</h1>
+      <p>{{ request.panel.sections.descargas.description }}</p>
       <p class="instruccion">Abrí la app, compartí el ID de tu equipo con alguien de confianza y aceptá la solicitud.</p>
     </div>
     <svg class="orbita" viewBox="0 0 510 266" fill="none" aria-hidden="true">

@@ -4,7 +4,7 @@ from hashlib import sha256
 from django import forms
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required, permission_required
+from django.contrib.auth.decorators import permission_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
@@ -13,6 +13,8 @@ from django.forms import modelform_factory
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST, require_safe
+
+from proyecto.panel import section_required
 
 from .forms import ClientForm
 from .models import ReleaseDraft, Cliente, Equipo, ServerConfig
@@ -26,8 +28,7 @@ ANDROID = {'android': 'Android 7 o posterior', 'android-control': 'Control de An
 ANDROID_FILES = {'android': 'KairosRemote-android.apk', 'android-control': 'KairosRemote-control-android.apk'}
 
 
-@login_required
-@permission_required('dispositivos.view_cliente', raise_exception=True)
+@section_required('clientes')
 def clients(request, pk=None):
     instance = get_object_or_404(Cliente, pk=pk) if pk else None
     can_edit = request.user.has_perm('dispositivos.change_cliente' if pk else 'dispositivos.add_cliente')
@@ -53,8 +54,8 @@ def client_page(request):
     return Paginator(matches.order_by('apellido', 'nombre', 'numero'), 50).get_page(request.GET.get('pagina'))
 
 
-@login_required
-@permission_required(['dispositivos.view_cliente', 'dispositivos.delete_cliente'], raise_exception=True)
+@section_required('clientes')
+@permission_required('dispositivos.delete_cliente', raise_exception=True)
 @require_POST
 @transaction.atomic
 def client_action(request):
@@ -72,7 +73,7 @@ def client_action(request):
     return redirect('clients')
 
 
-@login_required
+@section_required('clientes')
 @permission_required('dispositivos.delete_cliente', raise_exception=True)
 @require_POST
 def client_delete(request, pk):
@@ -85,8 +86,7 @@ def client_delete(request, pk):
     return redirect('clients')
 
 
-@login_required
-@permission_required('dispositivos.change_serverconfig', raise_exception=True)
+@section_required('configuracion')
 def server_config(request):
     obj = ServerConfig.objects.filter(pk=1).first() or ServerConfig(pk=1)
     form = ConfigForm(request.POST if request.method == 'POST' else None, instance=obj)
@@ -151,6 +151,7 @@ def catalog():
     return rows
 
 
+@section_required('descargas')
 @require_safe
 def downloads(request):
     conf = ServerConfig.objects.filter(pk=1).first() or ServerConfig()
@@ -159,6 +160,7 @@ def downloads(request):
                   enabled=enabled, support=conf.support))
 
 
+@section_required('descargas')
 @require_safe
 def download(request, arch):
     if not (request.user.has_perm('dispositivos.view_equipo') or
@@ -199,8 +201,7 @@ class DraftForm(forms.Form):
         return file.read()
 
 
-@login_required
-@permission_required('dispositivos.view_equipo', raise_exception=True)
+@section_required('versiones')
 def versions(request):
     allowed = request.user.is_superuser or request.user.has_perm('dispositivos.add_releasedraft')
     form = DraftForm(request.POST, request.FILES) if request.method == 'POST' else DraftForm()

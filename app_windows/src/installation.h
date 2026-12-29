@@ -13,6 +13,8 @@ bool current();
 bool startup();
 bool set_startup(bool enabled);
 bool install();
+// Entrada 047: instala (o actualiza) la copia del usuario desde otro .exe, por ejemplo uno descargado.
+bool install_from(const std::wstring& source);
 bool uninstall();
 bool launch();
 // Entrada 042: lanza la copia instalada con una opción (por ejemplo /segundo-plano).

@@ -278,7 +278,15 @@ input::placeholder, textarea::placeholder { color: #5f7899; }
 .interruptor small { display: block; color: var(--tenue); font-weight: 400; }
 
 /* Opciones seleccionables (roles y permisos). */
-.opciones { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.opciones { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.nav a span, .encabezado, .portada, .interruptor span, .volver, .rotulo { overflow-wrap: anywhere; }
+.encabezado .acciones .boton { height: auto; min-height: 42px; white-space: normal; overflow-wrap: anywhere; }
+.textos-panel .tarjeta-titulo { flex-wrap: wrap; margin: 0; }
+.textos-panel .campos { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.textos-panel .campo { min-width: 0; }
+@media (max-width: 760px) {
+  .textos-panel .campos { grid-template-columns: minmax(0, 1fr); }
+}
 .opcion { position: relative; display: flex; align-items: center; gap: 12px; margin: 0; padding: 13px 14px; border-radius: 14px;
           cursor: pointer; color: var(--texto); font-weight: 500; background: rgba(4, 12, 26, .5); border: 1px solid var(--linea);
           transition: border-color .15s, background .15s; }

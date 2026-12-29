@@ -1,11 +1,10 @@
 {% extends "base.html" %}
-{% block titulo %}Configuración{% endblock %}
+{% block titulo %}{{ request.panel.sections.configuracion.name }}{% endblock %}
 {% block contenido %}
 <div class="encabezado">
   <div>
     <div class="ceja">Plataforma</div>
-    <h1>Configuración del servidor</h1>
-    <p>Ajustes comunes a todos los equipos. Los ajustes personales se cambian en la aplicación de cada dispositivo.</p>
+    {% include 'encabezado_seccion.html' with item=request.panel.sections.configuracion %}
   </div>
 </div>
 <div class="grilla lado">

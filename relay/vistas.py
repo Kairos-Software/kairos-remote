@@ -1,20 +1,19 @@
-"""Pantallas del relay en el panel: Sesiones (historial) y Gestor de IDs (Administradores)."""
+"""Pantallas del relay en el panel: Sesiones (historial) y Gestor de IDs."""
 from django import forms
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required, permission_required
 from django.core.paginator import Paginator
 from django.db.models import Exists, F, OuterRef, Q
 from django.shortcuts import redirect, render
 from django.utils import timezone
 
 from dispositivos.models import Equipo, ServerConfig
+from proyecto.panel import section_required
 
 from .models import Sesion
 
 
-@login_required
-@permission_required('relay.view_sesion', raise_exception=True)
+@section_required('sesiones')
 def sesiones(request):
     todas = Sesion.objects.select_related('tecnico', 'receptor')
     inicio_dia = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -49,10 +48,9 @@ class ConfigRelayForm(forms.ModelForm):
         fields = ['relay_acepta_sesiones', 'relay_espera_respuesta', 'relay_solicitudes_minuto']
 
 
-@login_required
-@permission_required('relay.gestionar_ids', raise_exception=True)
+@section_required('gestor')
 def gestor(request):
-    """Gestor de IDs (solo Administradores): qué IDs existen, cuáles están conectados al relay o en
+    """Gestor de IDs: qué IDs existen, cuáles están conectados al relay o en
     sesión, el hardware y los usuarios de cada equipo, y la configuración del relay."""
     config = ServerConfig.objects.filter(pk=1).first() or ServerConfig(pk=1)
     formulario = ConfigRelayForm(request.POST or None, instance=config)

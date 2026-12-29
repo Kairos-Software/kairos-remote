@@ -1,4 +1,4 @@
 {% extends "base.html" %}
-{% block titulo %}Descargas{% endblock %}
+{% block titulo %}{{ request.panel.sections.descargas.name }}{% endblock %}
 {% block contenido %}{% include 'dispositivos/descargas_cuerpo.html' %}{% endblock %}
 {% block publico %}{% include 'dispositivos/descargas_cuerpo.html' %}{% endblock %}

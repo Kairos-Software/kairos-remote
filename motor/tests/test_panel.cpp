@@ -142,6 +142,60 @@ std::string http(const char* status_line, const std::string& body, bool with_len
     return r + "\r\n" + body;
 }
 
+// Entrada 047: consultar y descargar la última versión de Windows.
+void test_update() {
+    char buffer[2048];
+    size_t n = 0;
+    CHECK(kr_panel_build_update_request(0, "kairos.test", kToken, "x64", buffer, sizeof buffer, &n) == KR_OK);
+    std::string req(buffer, n);
+    CHECK(req.find("POST /api/v1/actualizacion HTTP/1.0\r\n") == 0 && body_of(req) == R"({"arquitectura":"x64"})");
+    CHECK(kr_panel_build_update_request(1, "kairos.test", kToken, "x86", buffer, sizeof buffer, &n) == KR_OK);
+    req.assign(buffer, n);
+    CHECK(req.find("POST /api/v1/actualizacion/descargar HTTP/1.0\r\n") == 0);
+    CHECK(kr_panel_build_update_request(0, "kairos.test", kToken, "arm", buffer, sizeof buffer, &n) == KR_ERR_ARGUMENT);
+    CHECK(kr_panel_build_update_request(0, "kairos.test", kToken, nullptr, buffer, sizeof buffer, &n) == KR_ERR_ARGUMENT);
+    const uint8_t zero[KR_DEVICE_TOKEN_SIZE] = {};
+    CHECK(kr_panel_build_update_request(0, "kairos.test", zero, "x64", buffer, sizeof buffer, &n) == KR_ERR_ARGUMENT);
+
+    kr_update_info info{};
+    auto run = [&](const std::string& body, const char* status = "HTTP/1.0 200 OK") {
+        const auto response = http(status, body);
+        return kr_panel_parse_update_info(reinterpret_cast<const uint8_t*>(response.data()), response.size(), 0, &info);
+    };
+    const std::string hash(64, 'a');
+    CHECK(run(R"({"version": "0.5.9", "sha256": ")" + hash + R"(", "tamano": 2298368})") == KR_OK &&
+          info.http_status == 200 && !std::strcmp(info.version, "0.5.9") && info.size == 2298368 && info.sha256[63] == 'a');
+    CHECK(run(R"({"version":"0.6.0","sha256":")" + hash + R"(","tamano":1,"nuevo":{"x":1}})") == KR_OK);  // campo nuevo
+    for (const std::string& bad : std::vector<std::string>{R"({"version":"0.5.9","sha256":")" + hash + R"("})",
+                                  R"({"version":"0.5.9;x","sha256":")" + hash + R"(","tamano":1})",
+                                  R"({"version":"0.5.9","sha256":")" + std::string(64, 'G') + R"(","tamano":1})",
+                                  R"({"version":"0.5.9","sha256":"abc","tamano":1})",
+                                  R"({"version":"0.5.9","sha256":")" + hash + R"(","tamano":0})",
+                                  R"({"version":"0.5.9","sha256":")" + hash + R"(","tamano":99999999})",
+                                  R"({"version":"","sha256":")" + hash + R"(","tamano":1})", std::string("[]")})
+        CHECK(run(bad) == KR_ERR_FORMAT && !*info.version);
+    CHECK(run(R"({"error":"sin_paquete"})", "HTTP/1.0 404 Not Found") == KR_OK && info.http_status == 404 &&
+          !std::strcmp(info.error, "sin_paquete"));
+    CHECK(kr_panel_parse_update_info(nullptr, 0, 0, nullptr) == KR_ERR_ARGUMENT);
+
+    // La descarga: el .exe queda entero dentro de la respuesta.
+    const std::string file(300000, 'K');
+    std::string response = "HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " +
+                           std::to_string(file.size()) + "\r\n\r\n" + file;
+    int status = 0;
+    size_t offset = 0, length = 0;
+    const auto* bytes = reinterpret_cast<const uint8_t*>(response.data());
+    CHECK(kr_panel_parse_update_file(bytes, response.size() - 1, 0, &status, &offset, &length) == KR_NEED_MORE);
+    CHECK(kr_panel_parse_update_file(bytes, response.size() - 1, 1, &status, &offset, &length) == KR_ERR_FORMAT);
+    CHECK(kr_panel_parse_update_file(bytes, response.size(), 0, &status, &offset, &length) == KR_OK && status == 200 &&
+          length == file.size() && response.compare(offset, length, file) == 0);
+    std::string big = "HTTP/1.0 200 OK\r\nContent-Length: 99999999\r\n\r\n";  // más de 12 MB: rechazado
+    CHECK(kr_panel_parse_update_file(reinterpret_cast<const uint8_t*>(big.data()), big.size(), 0, &status, &offset,
+                                     &length) == KR_ERR_FORMAT);
+    CHECK(kr_panel_parse_update_file(bytes, response.size(), 0, nullptr, &offset, &length) == KR_ERR_ARGUMENT);
+    std::printf("actualización: pedidos, versión y descarga\n");
+}
+
 void test_account() {
     kr_panel_reply r{};
     auto run = [&](const std::string& body) { return parse(http("HTTP/1.0 200 OK", body), 0, &r); };
@@ -533,6 +587,7 @@ int main() {
     test_build_truncates_by_code_points();
     test_build_rejects_invalid();
     test_account();
+    test_update();
     test_devices();
     test_battery();
     test_parse_ok();

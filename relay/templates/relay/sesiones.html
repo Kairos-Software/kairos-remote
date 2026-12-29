@@ -1,11 +1,10 @@
 {% extends 'base.html' %}
-{% block titulo %}Sesiones{% endblock %}
+{% block titulo %}{{ request.panel.sections.sesiones.name }}{% endblock %}
 {% block contenido %}
 <div class="encabezado">
   <div>
     <div class="ceja">Centro de soporte</div>
-    <h1>Sesiones</h1>
-    <p>Cada pedido de asistencia queda registrado: quién lo hizo, a qué equipo, qué permisos se concedieron y cómo terminó.</p>
+    {% include 'encabezado_seccion.html' with item=request.panel.sections.sesiones %}
   </div>
 </div>
 
@@ -59,9 +58,9 @@
         <td class="suave" data-rotulo="Fecha"><span title="{{ s.solicitada|date:'d/m/Y H:i:s' }}">{{ s.solicitada|date:"d/m H:i" }}</span></td>
         <td data-rotulo="Técnico"><div class="principal-celda">
           <span class="dispositivo-ico"><svg class="ico"><use href="#i-equipo"/></svg></span>
-          <div><b><a href="{% url 'ficha' s.tecnico.pk %}">{{ s.tecnico.alias|default:s.tecnico.nombre_equipo|default:"Sin nombre" }}</a></b><small class="tenue">{{ s.tecnico.codigo_formateado }}</small></div>
+          <div><b>{% if 'equipos' in request.panel.visible %}<a href="{% url 'ficha' s.tecnico.pk %}">{% endif %}{{ s.tecnico.alias|default:s.tecnico.nombre_equipo|default:"Sin nombre" }}{% if 'equipos' in request.panel.visible %}</a>{% endif %}</b><small class="tenue">{{ s.tecnico.codigo_formateado }}</small></div>
         </div></td>
-        <td data-rotulo="Equipo asistido">{% if s.receptor %}<div><b><a href="{% url 'ficha' s.receptor.pk %}">{{ s.receptor.alias|default:s.receptor.nombre_equipo|default:"Sin nombre" }}</a></b><br><small class="tenue">{{ s.receptor.codigo_formateado }}</small></div>{% else %}<span class="tenue">{{ s.codigo_destino_formateado }}</span>{% endif %}</td>
+        <td data-rotulo="Equipo asistido">{% if s.receptor %}<div><b>{% if 'equipos' in request.panel.visible %}<a href="{% url 'ficha' s.receptor.pk %}">{% endif %}{{ s.receptor.alias|default:s.receptor.nombre_equipo|default:"Sin nombre" }}{% if 'equipos' in request.panel.visible %}</a>{% endif %}</b><br><small class="tenue">{{ s.receptor.codigo_formateado }}</small></div>{% else %}<span class="tenue">{{ s.codigo_destino_formateado }}</span>{% endif %}</td>
         <td data-rotulo="Estado"><span class="estado{% if s.estado == 'activa' %} en-linea{% elif s.estado == 'finalizada' %} info{% elif s.estado == 'cortada' or s.estado == 'rechazada' %} baja{% elif s.estado != 'solicitada' %} aviso{% endif %}">{{ s.get_estado_display }}</span>{% if s.fin_por %}<br><small class="tenue">Terminó: {{ s.get_fin_por_display|lower }}</small>{% endif %}</td>
         <td data-rotulo="Permisos" class="suave">{{ s.permisos_texto }}</td>
         <td data-rotulo="Duración" class="suave">{% if s.duracion_texto %}{{ s.duracion_texto }}{% if s.estado == 'activa' %} (en curso){% endif %}{% else %}—{% endif %}</td>

@@ -2,6 +2,16 @@
 (function () {
   'use strict';
 
+  // Restablecer solo prepara los campos. Guardar confirma todos los cambios juntos.
+  document.querySelectorAll('[data-restablecer]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var section = button.closest('section');
+      section.querySelector('input[type=text]').value = '';
+      section.querySelector('textarea').value = '';
+      section.querySelector('input[type=text]').focus();
+    });
+  });
+
   // Menú lateral en pantallas chicas.
   document.addEventListener('click', function (e) {
     if (e.target.closest('[data-menu]')) document.body.classList.toggle('menu-abierto');

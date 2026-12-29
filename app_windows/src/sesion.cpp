@@ -345,6 +345,13 @@ unsigned __stdcall hilo_captura(void*) {
             }
             cursorTick = t0 ? t0 : 1;
         }
+        // Entrada 047, FPS automáticos: 60 mientras alguien usa el mouse o el teclado (también lo que llega del
+        // técnico, que Windows cuenta como entrada) y 15 en reposo. El codificador queda abierto a 60.
+        uint32_t ritmo = options.fps;
+        if (options.autoFps) {
+            LASTINPUTINFO ultima{sizeof ultima};
+            ritmo = GetLastInputInfo(&ultima) && GetTickCount() - ultima.dwTime > 3000 ? 15 : 60;
+        }
         if (fps != options.fps || kbps != options.kbps) {
             kr_encoder_close(enc);
             enc = nullptr;
@@ -441,7 +448,7 @@ unsigned __stdcall hilo_captura(void*) {
             }
         }
         // Plazos absolutos para que la granularidad del reloj no se sume en cada cuadro.
-        deadline += frequency.QuadPart / fps;
+        deadline += frequency.QuadPart / (ritmo ? ritmo : fps);
         QueryPerformanceCounter(&tick);
         const LONGLONG remaining = deadline - tick.QuadPart;
         if (remaining <= 0) { deadline = tick.QuadPart; continue; }

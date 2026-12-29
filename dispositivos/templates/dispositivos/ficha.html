@@ -2,7 +2,7 @@
 {% load kairos %}
 {% block titulo %}Equipo {{ equipo.codigo_formateado }}{% endblock %}
 {% block contenido %}
-<a class="volver" href="{% url 'equipos' %}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Volver a Equipos</a>
+<a class="volver" href="{% url 'equipos' %}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Volver a {{ request.panel.sections.equipos.name }}</a>
 
 <section class="tarjeta heroe">
   <span class="dispositivo-ico{% if equipo.en_linea %} en-linea{% endif %}"><svg class="ico"><use href="#{% if equipo.sistema == 'android' %}i-movil{% else %}i-equipo{% endif %}"/></svg></span>
@@ -75,7 +75,7 @@
         {% empty %}<span class="tenue">{% if equipo.sistema == 'android' %}Android no permite que una app lea los usuarios del teléfono.{% else %}Sin informar.{% endif %}</span>{% endfor %}
       </div>
     {% else %}
-      <p class="tenue">Solo los Administradores ven los usuarios de los equipos (Gestor de IDs).</p>
+      <p class="tenue">Tu cuenta no tiene acceso a los usuarios de este equipo.</p>
     {% endif %}
   </section>
   </div>

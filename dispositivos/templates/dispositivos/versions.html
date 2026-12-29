@@ -1,13 +1,14 @@
 {% extends "base.html" %}
-{% block titulo %}Versiones{% endblock %}
+{% block titulo %}{{ request.panel.sections.versiones.name }}{% endblock %}
 {% block contenido %}
 <div class="encabezado">
   <div>
     <div class="ceja">Plataforma</div>
-    <h1>Versiones de la app</h1>
-    <p>Qué versión usa cada equipo y los paquetes en revisión. Sin firma verificada, ningún paquete se distribuye a los equipos.</p>
+    {% include 'encabezado_seccion.html' with item=request.panel.sections.versiones %}
   </div>
-  <div class="acciones"><a class="boton secundario" href="{% url 'downloads' %}"><svg class="ico s"><use href="#i-descarga"/></svg>Descargas</a></div>
+  {% if 'descargas' in request.panel.visible %}
+  <div class="acciones"><a class="boton secundario" href="{% url 'downloads' %}"><svg class="ico s"><use href="#i-descarga"/></svg>{{ request.panel.sections.descargas.name }}</a></div>
+  {% endif %}
 </div>
 
 <div class="grilla lado">

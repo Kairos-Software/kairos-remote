@@ -174,6 +174,14 @@ void testPreferences() {
     changePreference(0);
     changePreference(1);
     CHECK(sessionOptions().accept && sessionOptions().fps == 30 && sessionOptions().kbps == 8000);
+    {  // entrada 047: «Automático» queda en 60 FPS con el ritmo variable
+        const int previo = groups[Display].fields[1].value;
+        groups[Display].fields[1].value = 4;
+        CHECK(sessionOptions().autoFps && sessionOptions().fps == 60);
+        groups[Display].fields[1].value = 3;
+        CHECK(!sessionOptions().autoFps && sessionOptions().fps == 60);
+        groups[Display].fields[1].value = previo;
+    }
     CHECK(GetFileAttributesW(preferences.c_str()) == INVALID_FILE_ATTRIBUTES);
     selected = General;
     focused = nameField;

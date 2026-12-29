@@ -1,11 +1,10 @@
 {% extends "base.html" %}
-{% block titulo %}Clientes{% endblock %}
+{% block titulo %}{{ request.panel.sections.clientes.name }}{% endblock %}
 {% block contenido %}
 <div class="encabezado">
   <div>
     <div class="ceja">Organización</div>
-    <h1>Clientes</h1>
-    <p>Buscá un contacto, consultá sus equipos o actualizá sus datos.</p>
+    {% include 'encabezado_seccion.html' with item=request.panel.sections.clientes %}
   </div>
   {% if can_edit and editing %}<div class="acciones"><a class="boton secundario" href="{% url 'clients' %}"><svg class="ico s"><use href="#i-mas"/></svg>Nuevo cliente</a></div>{% endif %}
 </div>
@@ -36,7 +35,7 @@
         </div>
         <p class="notas">{{ c.notas|default:"Sin notas"|truncatechars:110 }}</p>
         <div class="pie">
-          {% if perms.dispositivos.view_equipo %}<a class="chip acento" href="{% url 'equipos' %}?cliente={{ c.pk }}"><svg class="ico s"><use href="#i-equipo"/></svg>{{ c.total }} equipo{{ c.total|pluralize }}</a>{% else %}<span class="chip">{{ c.total }} equipo{{ c.total|pluralize }}</span>{% endif %}
+          {% if 'equipos' in request.panel.visible %}<a class="chip acento" href="{% url 'equipos' %}?cliente={{ c.pk }}"><svg class="ico s"><use href="#i-equipo"/></svg>{{ c.total }} equipo{{ c.total|pluralize }}</a>{% else %}<span class="chip">{{ c.total }} equipo{{ c.total|pluralize }}</span>{% endif %}
           <span class="espacio"></span>
           {% if perms.dispositivos.change_cliente %}<a class="boton secundario icono chico" href="{% url 'client_edit' c.pk %}" title="Editar" aria-label="Editar {{ c.nombre_completo }}"><svg class="ico s"><use href="#i-editar"/></svg></a>{% endif %}
         </div>

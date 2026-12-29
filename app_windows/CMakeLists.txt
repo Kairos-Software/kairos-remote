@@ -15,7 +15,7 @@ set_target_properties(kairos_remote PROPERTIES
     OUTPUT_NAME KairosRemote
     # Ejecutable autónomo en build/<preset>/Release.
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-target_link_libraries(kairos_remote PRIVATE kairos_core ws2_32 advapi32 crypt32 netapi32 gdiplus ole32 uuid shell32 user32 gdi32 version)
+target_link_libraries(kairos_remote PRIVATE kairos_core ws2_32 advapi32 crypt32 netapi32 gdiplus ole32 uuid shell32 user32 gdi32 version bcrypt)
 
 if(MSVC)
     set_property(TARGET kairos_remote PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -47,7 +47,7 @@ if(KAIROS_BUILD_TESTS)
         src/installation.cpp src/conexion.cpp src/identidad.cpp src/inventario.cpp marca.rc)
     target_include_directories(kairos_ui_tests PRIVATE src)
     set_target_properties(kairos_ui_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-    target_link_libraries(kairos_ui_tests PRIVATE kairos_core ws2_32 advapi32 crypt32 netapi32 gdiplus ole32 uuid shell32 user32 gdi32 version)
+    target_link_libraries(kairos_ui_tests PRIVATE kairos_core ws2_32 advapi32 crypt32 netapi32 gdiplus ole32 uuid shell32 user32 gdi32 version bcrypt)
     if(MSVC)
         target_compile_options(kairos_ui_tests PRIVATE /W4 /WX ${_kairos_estricto} /utf-8)
         target_link_options(kairos_ui_tests PRIVATE /MANIFEST:NO /SUBSYSTEM:CONSOLE,${_kairos_subsistema})

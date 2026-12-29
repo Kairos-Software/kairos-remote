@@ -68,6 +68,10 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dp
             value = L"Cerrar sesión";
         }
         if (selected == Account && v.accountBusy) value = L"En curso…";
+        if (selected == About && i == 1) {  // entrada 047: estado de la búsqueda de actualizaciones
+            if (!v.updateMessage.empty()) desc = v.updateMessage;
+            if (v.updateBusy) value = L"En curso…";
+        }
         const bool toggle = !wcscmp(field.values[0], L"No");
         const bool name = selected == General && i == nameField;
         const REAL inset = narrow ? 10.f : 18.f * u;
@@ -102,10 +106,10 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dp
     }
     if (selected == About) {
         const std::string ver = kr_version();
-        RectF box(x, y + title, width, line * 2);
+        RectF box(x, y + title + 2 * line, width, line);  // debajo de las dos opciones de actualización
         tarjetaVidrio(g, box, 15 * u, accent());
-        label(RectF(x, box.Y, width, line), L"Kairos Remote para Windows", 22 * u, kTexto, true, StringAlignmentCenter);
-        label(RectF(x, box.Y + line * .7f, width, line), L"Grupo Kairos  ·  Versión " + std::wstring(ver.begin(), ver.end()),
+        label(RectF(x, box.Y, width, line * .55f), L"Kairos Remote para Windows", 20 * u, kTexto, true, StringAlignmentCenter);
+        label(RectF(x, box.Y + line * .45f, width, line * .5f), L"Grupo Kairos  ·  Versión " + std::wstring(ver.begin(), ver.end()),
               15 * u, accent(), false, StringAlignmentCenter);
     }
     const auto& note = selected == Account && settingsMessage.empty() ? v.accountMessage : settingsMessage;

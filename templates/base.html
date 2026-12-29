@@ -6,32 +6,22 @@
   <meta name="color-scheme" content="dark">
   <title>{% block titulo %}Panel{% endblock %} · Kairos Remote</title>
   <link rel="icon" href="{% static 'panel/icono.svg' %}" type="image/svg+xml">
-  <link rel="stylesheet" href="{% static 'panel/kairos.css' %}?v=42">
-  <script src="{% static 'panel/panel.js' %}?v=42" defer></script>
+  <link rel="stylesheet" href="{% static 'panel/kairos.css' %}?v=47">
+  <script src="{% static 'panel/panel.js' %}?v=47" defer></script>
 </head>
 <body>
 {% include 'iconos.html' %}
 {% if user.is_authenticated %}
 <div class="app">
   <aside class="lateral" id="lateral" aria-label="Menú principal">
-    <a class="logo" href="{% url 'equipos' %}"><img src="{% static 'panel/logo.svg' %}" alt="Kairos Remote"></a>
+    <a class="logo" href="{% url request.panel.home %}"><img src="{% static 'panel/logo.svg' %}" alt="Kairos Remote"></a>
     <nav class="nav">
-      <div class="nav-grupo">Soporte</div>
-      {% if perms.dispositivos.view_equipo %}<a href="{% url 'equipos' %}" class="{% if seccion == 'equipos' %}activo{% endif %}"><svg class="ico"><use href="#i-tablero"/></svg>Equipos</a>{% endif %}
-      {% if perms.dispositivos.view_cliente %}<a href="{% url 'clients' %}" class="{% if seccion == 'clientes' %}activo{% endif %}"><svg class="ico"><use href="#i-clientes"/></svg>Clientes</a>{% endif %}
-      {% if perms.relay.view_sesion %}<a href="{% url 'sesiones' %}" class="{% if seccion == 'sesiones' %}activo{% endif %}"><svg class="ico"><use href="#i-reloj"/></svg>Sesiones</a>{% endif %}
-      <a href="{% url 'downloads' %}" class="{% if seccion == 'descargas' %}activo{% endif %}"><svg class="ico"><use href="#i-descarga"/></svg>Descargas</a>
-      {% if perms.dispositivos.view_equipo or perms.dispositivos.change_serverconfig or perms.relay.gestionar_ids %}
-        <div class="nav-grupo">Plataforma</div>
-        {% if perms.relay.gestionar_ids %}<a href="{% url 'gestor_ids' %}" class="{% if seccion == 'gestor' %}activo{% endif %}"><svg class="ico"><use href="#i-huella"/></svg>Gestor de IDs</a>{% endif %}
-        {% if perms.dispositivos.view_equipo %}<a href="{% url 'versions' %}" class="{% if seccion == 'versiones' %}activo{% endif %}"><svg class="ico"><use href="#i-versiones"/></svg>Versiones</a>{% endif %}
-        {% if perms.dispositivos.change_serverconfig %}<a href="{% url 'server_config' %}" class="{% if seccion == 'configuracion' %}activo{% endif %}"><svg class="ico"><use href="#i-ajustes"/></svg>Configuración</a>{% endif %}
-      {% endif %}
-      {% if perms.auth.view_user or perms.auth.view_group %}
-        <div class="nav-grupo">Accesos</div>
-        {% if perms.auth.view_user %}<a href="{% url 'usuarios' %}" class="{% if seccion == 'usuarios' %}activo{% endif %}"><svg class="ico"><use href="#i-usuarios"/></svg>Usuarios</a>{% endif %}
-        {% if perms.auth.view_group %}<a href="{% url 'roles' %}" class="{% if seccion == 'roles' %}activo{% endif %}"><svg class="ico"><use href="#i-escudo"/></svg>Roles y permisos</a>{% endif %}
-      {% endif %}
+      {% for item in request.panel.menu %}
+        {% ifchanged item.group %}<div class="nav-grupo">{{ item.group }}</div>{% endifchanged %}
+        <a href="{% url item.url %}"{% if seccion == item.key %} class="activo" aria-current="page"{% endif %}>
+          <svg class="ico" aria-hidden="true"><use href="#i-{{ item.icon }}"/></svg><span>{{ item.name }}</span>
+        </a>
+      {% endfor %}
     </nav>
     <div class="lateral-pie">
       <div class="perfil">
@@ -47,8 +37,8 @@
   <div class="principal">
     <header class="cabecera">
       <button class="boton secundario icono boton-menu" type="button" data-menu aria-controls="lateral" aria-label="Abrir menú"><svg class="ico"><use href="#i-menu"/></svg></button>
-      <a class="logo-movil" href="{% url 'equipos' %}"><img src="{% static 'panel/logo.svg' %}" alt="Kairos Remote"></a>
-      {% if perms.dispositivos.view_equipo %}
+      <a class="logo-movil" href="{% url request.panel.home %}"><img src="{% static 'panel/logo.svg' %}" alt="Kairos Remote"></a>
+      {% if 'equipos' in request.panel.visible %}
       <form class="buscador" method="get" action="{% url 'equipos' %}" role="search">
         <svg class="ico s"><use href="#i-buscar"/></svg>
         <input type="search" name="q" placeholder="Buscar por ID, equipo, alias o cliente" aria-label="Buscar equipos" value="{{ request.GET.q|default:'' }}">

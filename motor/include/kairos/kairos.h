@@ -462,6 +462,24 @@ KR_API kr_status kr_panel_build_device_request(kr_device_op op, const char* host
 KR_API kr_status kr_panel_parse_device_response(kr_device_op op, const uint8_t* data, size_t size,
     int peer_closed, kr_panel_device* devices, size_t capacity, kr_device_reply* reply);
 
+/* ---- Actualización de la app (entrada 047) ---------------------------------
+ * POST /api/v1/actualizacion y /api/v1/actualizacion/descargar con {"arquitectura":"x86"|"x64"}. */
+#define KR_PANEL_MAX_UPDATE (12u * 1024u * 1024u)
+typedef struct kr_update_info {
+    int http_status;
+    char version[33];     /* "0.5.4"; solo cifras y puntos */
+    char sha256[65];      /* 64 hexadecimales en minúscula */
+    uint32_t size;        /* bytes, hasta KR_PANEL_MAX_UPDATE */
+    char error[151];      /* si http_status no es 200 */
+} kr_update_info;
+
+KR_API kr_status kr_panel_build_update_request(int download, const char* host,
+    const uint8_t token[KR_DEVICE_TOKEN_SIZE], const char* arch, char* out, size_t out_size, size_t* written);
+KR_API kr_status kr_panel_parse_update_info(const uint8_t* data, size_t size, int peer_closed, kr_update_info* info);
+/* Ubica el .exe dentro de la respuesta de la descarga. KR_NEED_MORE mientras falten bytes. */
+KR_API kr_status kr_panel_parse_update_file(const uint8_t* data, size_t size, int peer_closed, int* http_status,
+                                            size_t* offset, size_t* length);
+
 typedef struct kr_panel_reply {
     char account[601];   /* hasta 150 caracteres UTF-8 */
     char name[1205];     /* nombre y apellido del panel */

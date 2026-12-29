@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block titulo %}Personalizar panel{% endblock %}
+{% block contenido %}
+<a class="volver" href="{% url 'roles' %}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Volver a {{ request.panel.sections.roles.name }}</a>
+<div class="encabezado">
+  <div>
+    <div class="ceja">Accesos</div>
+    <h1>Personalizar panel</h1>
+    <p>Los textos se aplican a todos los roles y a la página pública de descargas. Usá hasta 40 caracteres para el nombre y 240 para la descripción. Dejá un campo vacío o elegí «Restablecer» y guardá los cambios para recuperar los originales.</p>
+  </div>
+</div>
+<form method="post" class="pila textos-panel">{% csrf_token %}
+  {% for section, name, description in form.rows %}
+    <section class="tarjeta pila">
+      <div class="tarjeta-titulo">
+        <span class="icono-caja"><svg class="ico"><use href="#i-{{ section.icon }}"/></svg></span>
+        <h2>{{ section.name }}</h2>
+        <span class="espacio"></span>
+        <button type="button" class="boton secundario chico" data-restablecer aria-label="Restablecer {{ section.name }}">Restablecer</button>
+      </div>
+      <div class="campos">
+        {% include 'campo.html' with f=name %}
+        {% include 'campo.html' with f=description %}
+      </div>
+    </section>
+  {% endfor %}
+  <div class="acciones">
+    <button class="boton" type="submit"><svg class="ico s"><use href="#i-check"/></svg>Guardar cambios</button>
+    <a class="boton secundario" href="{% url 'roles' %}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

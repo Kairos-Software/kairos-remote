@@ -783,7 +783,7 @@ kr_status read_http(const uint8_t* data, size_t size, int peer_closed, size_t li
         while (vend > v && (vend[-1] == ' ' || vend[-1] == '\t')) --vend;
         if (iequals(text + line, name_len, "transfer-encoding")) return KR_ERR_FORMAT;
         if (iequals(text + line, name_len, "content-length")) {
-            if (v == vend || vend - v > 7) return KR_ERR_FORMAT;
+            if (v == vend || vend - v > 8) return KR_ERR_FORMAT;  // hasta 99 MB (actualizaciones, entrada 047)
             size_t n = 0;
             for (const char* d = v; d < vend; ++d) {
                 if (*d < '0' || *d > '9') return KR_ERR_FORMAT;
@@ -860,3 +860,80 @@ extern "C" kr_status kr_panel_parse_response(const uint8_t* data, size_t size, i
     reply->http_status = status;
     return KR_OK;
 }
+
+// ---- Actualización de la app (entrada 047) ----------------------------------------
+
+extern "C" kr_status kr_panel_build_update_request(int download, const char* host, const uint8_t* token,
+    const char* arch, char* out, size_t out_size, size_t* written) try {
+    if (written) *written = 0;
+    if (!written || !out || !host || !valid_host(host) || !token || !arch ||
+        (std::strcmp(arch, "x86") != 0 && std::strcmp(arch, "x64") != 0)) return KR_ERR_ARGUMENT;
+    uint8_t any = 0;
+    for (size_t i = 0; i < KR_DEVICE_TOKEN_SIZE; ++i) any |= token[i];
+    if (!any) return KR_ERR_ARGUMENT;
+    std::string body = std::string(R"({"arquitectura":")") + arch + "\"}";
+    return request(download ? "/api/v1/actualizacion/descargar" : "/api/v1/actualizacion", host, token, nullptr,
+                   body, out, out_size, written);
+} catch (...) { return KR_ERR_SYSTEM; }
+
+extern "C" kr_status kr_panel_parse_update_info(const uint8_t* data, size_t size, int peer_closed,
+                                                kr_update_info* info) try {
+    if (!info) return KR_ERR_ARGUMENT;
+    *info = {};
+    if (!data && size) return KR_ERR_ARGUMENT;
+    int status;
+    const char* body;
+    size_t len;
+    const auto result = read_http(data, size, peer_closed, KR_PANEL_MAX_RESPONSE, status, body, len);
+    if (result != KR_OK) return result;
+    Json j{body, body + len};
+    std::string key;
+    bool ok = j.take("{");
+    if (ok && status != 200) {
+        ok = status >= 400 && status <= 599 && j.field(key) && key == "error" && j.text(info->error) && *info->error;
+    } else if (ok) {
+        bool seenVersion = false, seenHash = false, seenSize = false;
+        do {
+            if (!j.field(key)) { ok = false; break; }
+            if (key == "version" && !seenVersion) {
+                ok = j.text(info->version) && *info->version;
+                for (const char* c = info->version; ok && *c; ++c) ok = (*c >= '0' && *c <= '9') || *c == '.';
+                seenVersion = true;
+            } else if (key == "sha256" && !seenHash) {
+                ok = j.text(info->sha256) && std::strlen(info->sha256) == 64;
+                for (const char* c = info->sha256; ok && *c; ++c) ok = (*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'f');
+                seenHash = true;
+            } else if (key == "tamano" && !seenSize) {
+                ok = j.integer(info->size, KR_PANEL_MAX_UPDATE) && info->size > 0;
+                seenSize = true;
+            } else {
+                ok = j.skip(0);  // campos nuevos del panel: se saltean
+            }
+        } while (ok && j.take(","));
+        ok = ok && seenVersion && seenHash && seenSize;
+    }
+    ok = ok && j.take("}");
+    j.ws();
+    if (!ok || j.p != j.end) {
+        *info = {};
+        return KR_ERR_FORMAT;
+    }
+    info->http_status = status;
+    return KR_OK;
+} catch (...) { *info = {}; return KR_ERR_SYSTEM; }
+
+extern "C" kr_status kr_panel_parse_update_file(const uint8_t* data, size_t size, int peer_closed, int* http_status,
+                                                size_t* offset, size_t* length) try {
+    if (!http_status || !offset || !length || (!data && size)) return KR_ERR_ARGUMENT;
+    *http_status = 0;
+    *offset = *length = 0;
+    int status;
+    const char* body;
+    size_t len;
+    const auto result = read_http(data, size, peer_closed, KR_PANEL_MAX_UPDATE + kMaxHeaders, status, body, len);
+    if (result != KR_OK) return result;
+    *http_status = status;
+    *offset = static_cast<size_t>(body - reinterpret_cast<const char*>(data));
+    *length = len;
+    return KR_OK;
+} catch (...) { return KR_ERR_SYSTEM; }

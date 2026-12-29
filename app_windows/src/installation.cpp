@@ -198,16 +198,18 @@ bool set_startup(bool enabled) {
     const auto cmd = command(installed() ? target() : module(), L"/segundo-plano");
     return !cmd.empty() && cmd.size() <= 260 && store(runKey, L"KairosRemote", cmd);
 }
-bool install() {
-    const auto path = target(), dir = directory(), source = module();
+bool install() { return install_from(module()); }
+
+bool install_from(const std::wstring& source) {
+    const auto path = target(), dir = directory();
     if (path.empty() || dir.empty() || source.empty() || path.size() >= MAX_PATH - 7) return false;
     const bool start = startup();
     const int status = SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
     if (status != ERROR_SUCCESS && status != ERROR_ALREADY_EXISTS) return false;
-    if (!current() && !replace_target(source, path)) return false;
+    if (_wcsicmp(source.c_str(), path.c_str()) != 0 && !replace_target(source, path)) return false;
     make_shortcut(path);  // sin acceso directo la app igual queda instalada y se inicia con Windows
     const std::wstring version = version_of(path);
-    const std::wstring shown = version.size() > 2 ? version.substr(0, version.rfind(L'.')) : L"0.5.4";
+    const std::wstring shown = version.size() > 2 ? version.substr(0, version.rfind(L'.')) : L"0.5.5";
     return store(uninstallKey, L"DisplayName", L"Kairos Remote") &&
         store(uninstallKey, L"Publisher", L"Grupo Kairos") &&
         store(uninstallKey, L"DisplayVersion", shown) &&

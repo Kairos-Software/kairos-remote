@@ -1,12 +1,11 @@
 {% extends 'base.html' %}
 {% load kairos %}
-{% block titulo %}Gestor de IDs{% endblock %}
+{% block titulo %}{{ request.panel.sections.gestor.name }}{% endblock %}
 {% block contenido %}
 <div class="encabezado">
   <div>
     <div class="ceja">Administración</div>
-    <h1>Gestor de IDs</h1>
-    <p>Todos los IDs de conexión registrados: cuáles están conectados al relay o en sesión ahora, y el equipo, el hardware y los usuarios que informa cada uno.</p>
+    {% include 'encabezado_seccion.html' with item=request.panel.sections.gestor %}
   </div>
 </div>
 
@@ -103,7 +102,7 @@
           {% elif e.relay_conectado %}<span class="estado en-linea">Conectado</span><br><small class="tenue">hace {{ e.relay_conectado|timesince }}</small>
           {% else %}<span class="estado">Sin conexión</span>{% if e.ultima_senal %}<br><small class="tenue">señal hace {{ e.ultima_senal|timesince }}</small>{% endif %}{% endif %}
         </td>
-        <td class="derecha"><a class="boton secundario chico" href="{% url 'ficha' e.pk %}">Detalle<svg class="ico s"><use href="#i-flecha-der"/></svg></a></td>
+        <td class="derecha">{% if 'equipos' in request.panel.visible %}<a class="boton secundario chico" href="{% url 'ficha' e.pk %}">Detalle<svg class="ico s"><use href="#i-flecha-der"/></svg></a>{% endif %}</td>
       </tr>
       {% endwith %}
     {% empty %}

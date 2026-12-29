@@ -36,6 +36,7 @@ struct EstadoSesion {
 struct SessionOptions {
     bool accept = true;
     uint32_t fps = 30, kbps = 8000;
+    bool autoFps = false;  // entrada 047: 60 FPS con actividad (mouse o teclado), 15 en reposo
 };
 bool update_session_options(SessionOptions options);
 struct ConfigSesiones {

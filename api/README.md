@@ -57,3 +57,10 @@ Las dos rutas requieren un equipo activo vinculado a una cuenta activa. Comparte
 - **Cada usuario ve solo sus equipos.** Con `{"version": 2, "todos": true}` un administrador (superusuario o rol Administrador) ve todos. Si mandó `todos`, la respuesta agrega `"administrador": bool`; sin `todos` no, porque la app 0.5.2 no acepta claves nuevas.
 - **Vincular por ID:** requiere `change_equipo`. Un equipo sin cuenta se puede agregar. Uno de otra cuenta, solo un administrador; si no, `409 vinculado_a_otra_cuenta`.
 - **Contraseña de un equipo ajeno:** solo un administrador.
+
+## Actualización de la app (entrada 047)
+
+- `POST /api/v1/actualizacion` con `{"arquitectura": "x86"|"x64"}` y el token del equipo devuelve `200 {"version", "sha256", "tamano"}`.
+  - Toma el `.exe` publicado en Descargas, que tiene que tener su `.sha256` correcto y su `.version`; si falta algo, `404 sin_paquete`.
+  - Límite: 10 consultas por hora por equipo.
+- `POST /api/v1/actualizacion/descargar` devuelve el `.exe`, con `X-Kairos-Sha256` y `X-Kairos-Version`. No depende de que Descargas esté habilitada para el público.

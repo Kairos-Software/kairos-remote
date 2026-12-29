@@ -9,6 +9,9 @@
 
 #include "identidad.h"
 #include "inventario.h"
+#include "installation.h"
+
+#include <bcrypt.h>
 
 #include <process.h>
 
@@ -27,6 +30,8 @@ struct Compartido {
     HANDLE parar = nullptr;
     HANDLE hilo = nullptr, accountEvent = nullptr;
     HANDLE deviceEvent = nullptr;
+    HANDLE updateEvent = nullptr;     // entrada 047
+    bool updateManual = false, autoUpdate = true;
     unsigned generation = 0;
     char devicePassword[129]{};
     std::unique_ptr<DeviceResult> pending, completed;
@@ -259,6 +264,143 @@ struct DeviceExchange {
     }
 };
 
+// ---- Actualización (entrada 047) ---------------------------------------------------------------
+
+void updateStatus(const std::wstring& text, bool busy) {
+    EnterCriticalSection(&g->cs);
+    g->vista.updateMessage = text;
+    g->vista.updateBusy = busy;
+    LeaveCriticalSection(&g->cs);
+    PostMessageW(g->ventana, g->mensaje, 0, 0);
+}
+
+// Un pedido HTTPS al panel con el TLS 1.3 del motor; lee hasta que parse diga que está completo.
+template <class Parse>
+bool httpsExchange(const char* request, size_t length, size_t limit, std::vector<uint8_t>& response, Parse parse) {
+    const auto& url = g->config.url;
+    if (!url.https) return false;
+    int error = 0;
+    SOCKET socket = conectar_socket(url, &g->cancelador, &error);
+    if (socket == INVALID_SOCKET) return false;
+    kr_tls* tls = nullptr;
+    struct Cierre {
+        SOCKET& s;
+        kr_tls*& t;
+        ~Cierre() {
+            kr_tls_free(t);
+            g->cancelador.desactivar();
+            if (s != INVALID_SOCKET) closesocket(s);
+        }
+    } cierre{socket, tls};
+    if (kr_tls_client_new_ca(url.host.c_str(), g->config.ca_pem.c_str(), DeviceExchange::writeSocket,
+                             DeviceExchange::readSocket, &socket, &tls) != KR_OK) return false;
+    const ULONGLONG deadline = GetTickCount64() + 120000;
+    kr_status status = KR_WANT_IO;
+    while (status == KR_WANT_IO && GetTickCount64() < deadline) status = kr_tls_handshake(tls);
+    if (status != KR_OK) return false;
+    for (size_t sent = 0; sent < length;) {
+        size_t n = 0;
+        status = kr_tls_write(tls, reinterpret_cast<const uint8_t*>(request) + sent, length - sent, &n);
+        if (status == KR_WANT_IO) continue;
+        if (status != KR_OK || !n || GetTickCount64() >= deadline) return false;
+        sent += n;
+    }
+    response.assign(limit, 0);
+    size_t used = 0;
+    while (used < response.size() && GetTickCount64() < deadline) {
+        size_t n = 0;
+        status = kr_tls_read(tls, response.data() + used, response.size() - used, &n);
+        if (status == KR_WANT_IO) continue;
+        if (status != KR_OK && status != KR_CLOSED) return false;
+        used += n;
+        const kr_status parsed = parse(response.data(), used, status == KR_CLOSED);
+        if (parsed == KR_NEED_MORE && status != KR_CLOSED) continue;
+        response.resize(used);
+        return parsed == KR_OK;
+    }
+    return false;
+}
+
+std::string sha256Hex(const uint8_t* data, size_t size) {
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    uint8_t digest[32];
+    std::string hex;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0) {
+        if (BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) >= 0 &&
+            BCryptHashData(hash, const_cast<PUCHAR>(data), static_cast<ULONG>(size), 0) >= 0 &&
+            BCryptFinishHash(hash, digest, sizeof digest, 0) >= 0) {
+            static const char* const d = "0123456789abcdef";
+            for (uint8_t b : digest) {
+                hex += d[b >> 4];
+                hex += d[b & 15];
+            }
+        }
+        if (hash) BCryptDestroyHash(hash);
+        BCryptCloseAlgorithmProvider(alg, 0);
+    }
+    return hex;
+}
+
+void processUpdate(const Identidad& id, bool manual) {
+    const char* arch = sizeof(void*) == 8 ? "x64" : "x86";
+    char request[KR_PANEL_MAX_REQUEST]{};
+    size_t length = 0;
+    const auto& url = g->config.url;
+    if (manual) updateStatus(L"Buscando una versión nueva…", true);
+    if (kr_panel_build_update_request(0, url.host_header.c_str(), id.token, arch, request, sizeof request, &length) !=
+        KR_OK) return updateStatus(L"No se pudo preparar la consulta.", false);
+    std::vector<uint8_t> response;
+    kr_update_info info{};
+    const bool ok = httpsExchange(request, length, KR_PANEL_MAX_RESPONSE, response,
+        [&](const uint8_t* d, size_t n, int closed) { return kr_panel_parse_update_info(d, n, closed, &info); });
+    SecureZeroMemory(request, sizeof request);
+    if (!ok) return updateStatus(manual ? L"No se pudo consultar el panel." : L"", false);
+    if (info.http_status != 200) {
+        return updateStatus(manual ? (info.http_status == 404 ? L"El panel no tiene una versión publicada." :
+                                                                L"El panel no respondió la consulta.") : L"", false);
+    }
+    const std::wstring remote(info.version, info.version + std::strlen(info.version));
+    const std::wstring running = installation::running_version();
+    if (installation::compare_versions(remote, running) <= 0) {
+        return updateStatus(manual ? L"Tenés la última versión (" + remote + L")." : L"", false);
+    }
+    // Automática: solo la copia instalada, que se reinicia sola cuando no hay sesión.
+    if (!manual && !installation::current()) {
+        return updateStatus(L"Hay una versión nueva (" + remote + L"). Instalala desde Ajustes.", false);
+    }
+    updateStatus(L"Descargando la versión " + remote + L"…", true);
+    if (kr_panel_build_update_request(1, url.host_header.c_str(), id.token, arch, request, sizeof request, &length) !=
+        KR_OK) return updateStatus(L"No se pudo preparar la descarga.", false);
+    int status = 0;
+    size_t offset = 0, size = 0;
+    const bool downloaded = httpsExchange(request, length, KR_PANEL_MAX_UPDATE + 8192, response,
+        [&](const uint8_t* d, size_t n, int closed) {
+            return kr_panel_parse_update_file(d, n, closed, &status, &offset, &size);
+        });
+    SecureZeroMemory(request, sizeof request);
+    if (!downloaded || status != 200 || size != info.size || sha256Hex(response.data() + offset, size) != info.sha256)
+        return updateStatus(L"La descarga no se pudo verificar. Se vuelve a intentar más tarde.", false);
+    wchar_t temp[MAX_PATH]{};
+    const DWORD tn = GetTempPathW(MAX_PATH, temp);
+    if (!tn || tn >= MAX_PATH - 40) return updateStatus(L"No hay carpeta temporal.", false);
+    const std::wstring file = std::wstring(temp) + L"KairosRemote-actualizacion-" + remote + L".exe";
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD written = 0;
+    const bool saved = h != INVALID_HANDLE_VALUE &&
+                       WriteFile(h, response.data() + offset, static_cast<DWORD>(size), &written, nullptr) &&
+                       written == size;
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    // La versión dentro del archivo también tiene que ser más nueva que la que corre.
+    const bool installed = saved && installation::compare_versions(installation::version_of(file), running) > 0 &&
+                           installation::install_from(file);
+    DeleteFileW(file.c_str());
+    if (!installed) return updateStatus(L"No se pudo instalar la versión " + remote + L".", false);
+    updateStatus(L"Versión " + remote + L" instalada. Kairos Remote se reinicia cuando no haya una sesión.", false);
+    // La ventana reacciona igual que cuando otro .exe actualizó la copia instalada (entrada 042).
+    PostMessageW(g->ventana, RegisterWindowMessageW(installation::kUpdatedMessage), 0, 0);
+}
+
 void processDevices(const Identidad& id) {
     EnterCriticalSection(&g->cs);
     auto work = std::move(g->pending);
@@ -309,6 +451,7 @@ unsigned __stdcall hilo_principal(void*) {
 
     DWORD espera_red = 5;
     DWORD intervalo = 30;
+    ULONGLONG proximaVersion = GetTickCount64() + 90 * 1000;
     bool registrado = false;
     bool caido = false;  // para anotar cuando vuelve la conexión
     char texto[256];
@@ -391,14 +534,23 @@ unsigned __stdcall hilo_principal(void*) {
             caido = true;
             espera_red = espera_red * 2 > 60 ? 60 : espera_red * 2;
         }
+        // Entrada 047: buscar actualizaciones a los 90 s de estar en línea y después cada 6 h.
+        if (registrado && GetTickCount64() >= proximaVersion) {
+            proximaVersion = GetTickCount64() + 6ull * 3600 * 1000;
+            EnterCriticalSection(&g->cs);
+            const bool automatica = g->autoUpdate;
+            LeaveCriticalSection(&g->cs);
+            if (automatica) processUpdate(id, false);
+        }
         const ULONGLONG deadline = GetTickCount64() + siguiente * 1000;
-        HANDLE signals[] = {g->parar, g->accountEvent, g->deviceEvent};
+        HANDLE signals[] = {g->parar, g->accountEvent, g->deviceEvent, g->updateEvent};
         for (;;) {
             const ULONGLONG now = GetTickCount64();
             if (now >= deadline) break;
-            const DWORD event = WaitForMultipleObjects(3, signals, FALSE, static_cast<DWORD>(deadline - now));
+            const DWORD event = WaitForMultipleObjects(4, signals, FALSE, static_cast<DWORD>(deadline - now));
             if (event == WAIT_OBJECT_0 + 1) process_account(id);
             else if (event == WAIT_OBJECT_0 + 2) processDevices(id);
+            else if (event == WAIT_OBJECT_0 + 3) processUpdate(id, true);
             else break;
         }
     }
@@ -418,7 +570,8 @@ bool iniciar_trabajador(const Configuracion& config, HWND ventana, UINT mensaje)
     g->parar = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     g->accountEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g->deviceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (!g->parar || !g->accountEvent || !g->deviceEvent) return false;
+    g->updateEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g->parar || !g->accountEvent || !g->deviceEvent || !g->updateEvent) return false;
     g->hilo = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, hilo_principal, nullptr, 0, nullptr));
     return g->hilo != nullptr;
 }
@@ -436,10 +589,32 @@ void detener_trabajador(DWORD espera_ms) {
     SecureZeroMemory(g->password, sizeof g->password);
     if (g->accountEvent) CloseHandle(g->accountEvent);
     if (g->deviceEvent) CloseHandle(g->deviceEvent);
+    if (g->updateEvent) CloseHandle(g->updateEvent);
     if (g->parar != nullptr) CloseHandle(g->parar);
     DeleteCriticalSection(&g->cs);
     delete g;
     g = nullptr;
+}
+
+bool check_update(bool manual) {
+    if (!g || !g->updateEvent || !g->config.url.https) return false;
+    EnterCriticalSection(&g->cs);
+    const bool ready = g->vista.estado == Estado::EnLinea && !g->vista.updateBusy;
+    if (ready) {
+        g->updateManual = manual;
+        g->vista.updateBusy = true;
+        g->vista.updateMessage = L"Buscando una versión nueva…";
+    }
+    LeaveCriticalSection(&g->cs);
+    if (ready) SetEvent(g->updateEvent);
+    return ready;
+}
+
+void set_auto_update(bool enabled) {
+    if (!g) return;
+    EnterCriticalSection(&g->cs);
+    g->autoUpdate = enabled;
+    LeaveCriticalSection(&g->cs);
 }
 
 bool change_account(const char* user, const char* password) {

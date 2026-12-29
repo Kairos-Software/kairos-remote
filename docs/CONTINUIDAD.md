@@ -4,7 +4,12 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 046 · Claude · 2026-12-29
+**Actualizado:** entrada 047 · Claude (con ChatGPT/Codex) · 2026-12-29
+
+**Novedad 047 (Windows 0.5.5):**
+- **Actualización automática:** la app instalada busca versión nueva a los 90 s y cada 6 h, la descarga con su token, verifica el SHA-256 y se reinicia cuando no hay sesión. En Ajustes → Acerca de están «Comprobar ahora» y «Solo actualizar a mano».
+- **FPS «Automático · hasta 60»:** 60 con actividad de mouse o teclado y 15 en reposo. El codificador mide el tiempo real de cada cuadro.
+- **Panel personalizable por rol:** qué secciones ve cada rol y los textos de cada sección. «Versiones» y la administración quedan solo para el rol Administrador.
 
 **Novedad 046 (Windows 0.5.4):** resolución dinámica. Con una red lenta, el equipo asistido achica la imagen al 75 % o al 50 % antes de codificarla, en lugar de mandar la completa con bloques, y la vuelve a subir cuando la red se recupera.
 
@@ -1912,3 +1917,98 @@ Límites, riesgos o pendientes:
 Despliegue: la 0.5.3 se publicó en la entrada 045 (respaldo `20261229-154947`; `.exe` `3fdc2fe6…` y `e8f6f751…`). La 0.5.4 solo cambia la app: el repositorio de la VPS se actualizó a 414fabd, sin reiniciar servicios, y Descargas sirve los `.exe` 0.5.4 (`5862bb06…` y `837c4895…`), con los hashes descargados iguales a los locales.
 
 Próximo paso: probar 0.5.4 entre dos PC, con una de ellas en una red lenta (por ejemplo, datos del celular).
+
+## 047 · Claude (con ChatGPT/Codex) · Actualización automática, FPS automáticos y panel personalizable por rol
+Pedido del usuario:
+- Volvió a compartir la recomendación de WebRTC, Coturn, escalado, FPS adaptativos y GCC, con los datos de la VPS.
+- «Que cuando conecta detecte según la velocidad de internet qué tecnología utilizar.»
+- «FPS 10 o 15 sin movimiento y 30 o 60 automáticamente, o en Ajustes de manera manual.»
+- «En Ajustes, comprobar nueva versión, así uno de manera manual también puede actualizar el programa en caso que no se haya actualizado de manera automática.»
+- «Que Versiones solo aparezca para los administradores… o en la configuración de tipo de usuarios todo lo que está en el panel, si se desea mostrar o no y lo que dice cada apartado… el panel totalmente personalizable dependiendo del tipo de usuario.»
+- «Si Codex se queda sin tokens, fijate hasta dónde quedó y continuá todo desde Claude.»
+
+Decisiones del propietario:
+- Las de arriba.
+- La comprobación automática queda encendida por omisión y se puede apagar.
+
+Diagnóstico: en la captura de «Versiones» ningún equipo tenía la 0.5.4 (había 0.4.0, 0.5.0, 0.5.1 y 0.5.2). Las mejoras de imagen no llegaban porque nadie actualizaba: lo resuelve la actualización automática.
+
+Cambios y archivos:
+- **API** (`api/views.py`, `urls.py`, `README.md` y `tests/test_actualizacion.py`): `POST /api/v1/actualizacion` y `/descargar`.
+- **Motor:**
+  - `kairos.h` y `panel.cpp`: `kr_panel_build_update_request`, `kr_panel_parse_update_info` (versión, SHA-256 de 64 hexadecimales, tamaño de hasta 12 MB; los campos nuevos se saltean) y `kr_panel_parse_update_file`;
+  - Content-Length de hasta 8 cifras;
+  - pruebas en `test_panel.cpp`.
+- **Codificador** (`video_vp8.cpp`): el pts sale del reloj real, así el control de tasa acierta con FPS variables.
+- **App de Windows:**
+  - `installation.*`: `install_from`;
+  - `trabajador.*`: `processUpdate` busca, descarga por TLS 1.3, verifica el SHA-256 con BCrypt (Vista o posterior) y que la versión del archivo sea más nueva, instala y avisa a la ventana, que se reinicia cuando no hay sesión (mecanismo de la entrada 042);
+  - la búsqueda automática solo actualiza la copia instalada en uso; la manual también instala una portable;
+  - `check_update` y `set_auto_update`;
+  - `preferences.inc` y `settings_ui.inc`: «Acerca de» con «Solo actualizar a mano» y «Comprobar ahora» con su estado, y la quinta opción de FPS «Automático · hasta 60»;
+  - `sesion.h` y `sesion.cpp`: `autoFps`, 60 FPS si hubo entrada en los últimos 3 s (`GetLastInputInfo`, que incluye la del técnico) y 15 en reposo;
+  - `CMakeLists.txt`: bcrypt;
+  - prueba en `test_ui.cpp`.
+- **Panel por rol** (Codex):
+
+- `proyecto/panel.py`: catálogo único de las 9 secciones (nombre, descripción, URL, ícono y permiso) y `section_required` para las vistas;
+  - `dispositivos/models.py` y la migración `0010_secciones_panel`: visibilidad por rol y textos globales. Los roles existentes quedan así: Administrador ve todo; Técnico y Supervisor no ven Versiones, Gestor de IDs, Configuración, Usuarios ni Roles;
+  - `usuarios/`: interruptores en el formulario de rol y la página «Personalizar panel» (nombre del menú y descripción de cada sección, con Restablecer);
+  - menú dinámico en `templates/base.html` y `encabezado_seccion.html`;
+  - 403 en las vistas ocultas (`dispositivos/`, `relay/vistas.py`); Descargas sigue pública para quien no inició sesión;
+  - pruebas: «Ran 196 tests … OK (skipped=10)» en la base de Codex;
+  - Claude revisó el control de acceso y vio en local el formulario de rol y «Personalizar panel».
+
+- **Versión:** Windows 0.5.5.
+
+Sobre la tecnología según la velocidad, en esta versión ya se adaptan solos:
+- la tasa de bits, según cuánto tarda en llegar la confirmación de cada cuadro;
+- la resolución (100, 75 o 50 %);
+- los cuadros por segundo: el flujo frena si la red no da, más los FPS automáticos.
+
+UDP y P2P (Coturn) siguen como etapa aparte; la VPS no se tocó para eso.
+
+Pruebas ejecutadas y resultado real:
+- `manage.py test api`: «Ran 50 tests … OK».
+- win7-x64 y win7-x86: 10 de 10.
+- La prueba de video en esta PC: «pantalla 1920x1080: captura 20.8 ms, codificacion 11.4 ms por fotograma».
+- `scripts\probar-todo.ps1`:
+
+```
+Ran 196 tests in 27.221s
+30 pruebas, 0 fallas
+Ran 10 tests in 14.872s
+OK (skipped=10)
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Android: compilar APK (app_movil\compilar.ps1)
+OK     Android: protocolo y cliente del relay (app_movil\pruebas\probar.ps1)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+
+Límites, riesgos o pendientes:
+- **Actualización automática sin probar de punta a punta:** se probaron cada pieza (API, lectura de la respuesta, instalación en uso de la entrada 042) y la compilación. Se va a ver con la primera versión posterior a 0.5.5, porque las 0.5.4 y anteriores no tienen esta función: esta vez hay que instalar a mano.
+- **Sin probar en dos PC reales.**
+- **Android** sin cambios.
+
+Próximo paso: el propietario instala la 0.5.5 a mano en cada PC (por última vez). Desde ahí se actualizan solas.

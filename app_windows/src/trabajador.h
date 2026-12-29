@@ -26,6 +26,8 @@ struct Vista {
     int http_status = 0;
     std::wstring account, name, accountMessage;
     bool accountBusy = false;
+    std::wstring updateMessage;   // entrada 047: estado de la búsqueda de actualizaciones
+    bool updateBusy = false;
 };
 
 struct Configuracion {
@@ -41,6 +43,11 @@ bool iniciar_trabajador(const Configuracion& config, HWND ventana, UINT mensaje)
 // Pide terminar, corta la conexión en curso y espera hasta espera_ms.
 void detener_trabajador(DWORD espera_ms);
 Vista leer_vista();
+// Entrada 047: busca una versión nueva en el panel. manual = el botón de Ajustes (instala también una copia
+// portable); automática = cada 6 h, solo si la app instalada está en uso y no se pidió actualizar a mano.
+bool check_update(bool manual);
+void set_auto_update(bool enabled);
+
 // Ambos argumentos nulos solicitan cerrar sesión.
 bool change_account(const char* user, const char* password);
 

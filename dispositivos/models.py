@@ -217,3 +217,16 @@ class ReleaseDraft(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['version', 'arch'], name='unique_draft_arch')]
+
+
+class PanelVisibility(models.Model):
+    """Claves habilitadas por el rol. Una lista vacía oculta todas las secciones."""
+    group = models.OneToOneField('auth.Group', on_delete=models.CASCADE, related_name='panel_visibility')
+    sections = models.JSONField(default=list, blank=True)
+
+
+class PanelText(models.Model):
+    """Textos comunes del panel. Los campos vacíos heredan el catálogo."""
+    key = models.CharField(max_length=32, primary_key=True)
+    name = models.CharField(max_length=40, blank=True)
+    description = models.CharField(max_length=240, blank=True)

@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <new>
 #include <thread>
+#include <chrono>
 #include <vector>
 
 namespace {
@@ -77,7 +78,8 @@ struct kr_encoder {
     bool frame_ready = false;
     uint32_t width = 0, height = 0, fps = 0;
     vpx_codec_enc_cfg_t cfg{};  // la configuración vigente, para cambiar la tasa en vivo
-    int64_t pts = 0;
+    int64_t pts = -1;           // último pts entregado
+    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     std::vector<uint8_t> packet;
 };
 
@@ -167,7 +169,14 @@ extern "C" kr_status kr_encoder_encode(kr_encoder* e, const kr_image* image, int
     }
     bgra_to_i420(*image, e->frame);
     const vpx_enc_frame_flags_t flags = force_keyframe ? VPX_EFLAG_FORCE_KF : 0;
-    if (vpx_codec_encode(&e->codec, &e->frame, e->pts++, 1, flags, VPX_DL_REALTIME) != VPX_CODEC_OK) {
+    // Entrada 047: el tiempo de cada cuadro sale del reloj real. Con FPS variables (automáticos, pantalla
+    // quieta, red lenta) el control de tasa reparte los bits según el tiempo que pasó de verdad.
+    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - e->start);
+    int64_t pts = static_cast<int64_t>(us.count()) * e->fps / 1000000;
+    if (pts <= e->pts) pts = e->pts + 1;
+    const unsigned long duration = e->pts < 0 ? 1 : static_cast<unsigned long>(std::min<int64_t>(pts - e->pts, e->fps));
+    e->pts = pts;
+    if (vpx_codec_encode(&e->codec, &e->frame, pts, duration, flags, VPX_DL_REALTIME) != VPX_CODEC_OK) {
         return KR_ERR_SYSTEM;
     }
     e->packet.clear();

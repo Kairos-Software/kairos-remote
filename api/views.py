@@ -25,7 +25,7 @@ from django.conf import settings
 from django.contrib.auth import authenticate
 from django.db import DatabaseError, connection, transaction
 from django.db.models import Q
-from django.http import JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.debug import sensitive_variables
@@ -33,6 +33,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from dispositivos import servicios
 from dispositivos.models import Equipo, ServerConfig, online_cutoff
+from dispositivos.management_views import PLATFORMS, package, package_version
 from dispositivos.secretos import audit_link, audit_password, cipher
 
 MAX_CUERPO = 16 * 1024
@@ -433,6 +434,52 @@ def _device_link(source, data):
         target.save(update_fields=['cuenta'])
     audit_link(source.cuenta, target, link)
     return _respuesta(200, codigo=code, vinculado=link)
+
+
+@csrf_exempt
+@require_POST
+def actualizacion(request, descargar=False):
+    """Entrada 047: la app pregunta la última versión de Windows y la descarga con su token.
+
+    Cuerpo {"arquitectura": "x86"|"x64"}. Sin descargar: 200 {"version", "sha256", "tamano"}. Al descargar: el
+    .exe tal cual, con su SHA-256 en X-Kairos-Sha256 (la app lo compara con el que pidió antes).
+    """
+    token = _token(request)
+    if token is None:
+        return _error(401, 'token_invalido')
+    if len(request.body) > MAX_CUERPO:
+        return _error(413, 'cuerpo_demasiado_grande')
+    try:
+        data = json.loads(request.body.decode('utf-8'))
+    except (ValueError, RecursionError):
+        return _error(400, 'json_invalido')
+    if not isinstance(data, dict) or set(data) != {'arquitectura'} or data['arquitectura'] not in PLATFORMS:
+        return _error(400, 'json_invalido')
+    try:
+        equipo = servicios.buscar_por_token(token)
+        if equipo is None:
+            return _error(401, 'token_invalido')
+        if equipo.baja:
+            return _error(403, 'equipo_dado_de_baja')
+        if not servicios.permitir(f'actualizacion:{equipo.pk}', 10, 3600):
+            return _error(429, 'demasiadas_solicitudes')
+    except DatabaseError:
+        return _error(503, 'servicio_no_disponible')
+    arch = data['arquitectura']
+    try:
+        name, contenido, digest = package(arch)
+    except Http404:
+        return _error(404, 'sin_paquete')
+    version = package_version(name)
+    if not name.endswith('.exe') or not version:
+        return _error(404, 'sin_paquete')
+    if not descargar:
+        return _respuesta(200, version=version, sha256=digest, tamano=len(contenido))
+    respuesta = HttpResponse(contenido, content_type='application/octet-stream')
+    respuesta['X-Kairos-Sha256'] = digest
+    respuesta['X-Kairos-Version'] = version
+    respuesta['Cache-Control'] = 'no-store'
+    return respuesta
 
 
 @require_GET

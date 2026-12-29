@@ -99,7 +99,7 @@ class GestorIdsTests(TestCase):
         self.client.force_login(self.tecnico)
         r = self.client.get(reverse('ficha', args=[self.caja.pk]))
         self.assertContains(r, 'Samsung SSD')
-        self.assertContains(r, 'Solo los Administradores ven los usuarios')
+        self.assertContains(r, 'Tu cuenta no tiene acceso a los usuarios de este equipo')
         self.assertNotContains(r, 'Ejecuta la app')
 
     def test_filtro_tamano(self):
