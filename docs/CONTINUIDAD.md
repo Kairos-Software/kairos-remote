@@ -2113,3 +2113,10 @@ Límites, riesgos o pendientes:
 - **Android sin cambios.**
 
 Próximo paso: el propietario prueba la 0.5.6 con dos PC y manda una captura de la barra del visor.
+
+Despliegue (pedido del propietario):
+- Respaldo `20261229-195111` (18 tablas).
+- Migración `dispositivos.0011_sesion_cuenta` aplicada. Ningún equipo quedó agregado a una cuenta. Los 4 donde inició sesión gustavo figuran con «sesión: gustavo».
+- Panel y relay en 671aa36: servicios activos, `/salud/` ok y `/api/v1/actualizacion` sin token responde 401.
+- Descargas sirve los `.exe` 0.5.6 (`1fdd3cbc…` x86 y `66d31485…` x64), con los hashes descargados iguales a los locales.
+- Las PC con 0.5.5 instalada deberían actualizarse solas (a los 90 s de abrir o cada 6 h): es la primera prueba real de la actualización automática.
