@@ -2,6 +2,8 @@
 
     POST /api/v1/enroll     Alta automática en el primer arranque. Idempotente.
     POST /api/v1/heartbeat  Señal de presencia e inventario técnico (cada 30 s).
+    POST /api/v1/vincular   Verifica una cuenta y la vincula con la instalación.
+    POST /api/v1/desvincular  Quita el vínculo sin cambiar la identidad.
     GET  /salud/            Estado del servicio y de la base (para Nginx o monitoreo).
 
 Autenticación del dispositivo: `Authorization: Bearer <64 hex>`, un token aleatorio de 32 bytes
@@ -19,6 +21,8 @@ import json
 import re
 
 from django.conf import settings
+from django.contrib.auth import authenticate
+from django.views.decorators.debug import sensitive_variables
 from django.db import DatabaseError, connection
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -59,7 +63,7 @@ def ip_cliente(request):
 
 
 def _token(request):
-    coincidencia = TOKEN.match(request.META.get('HTTP_AUTHORIZATION', ''))
+    coincidencia = TOKEN.fullmatch(request.META.get('HTTP_AUTHORIZATION', ''))
     return bytes.fromhex(coincidencia.group(1)) if coincidencia else None
 
 
@@ -171,7 +175,7 @@ def enroll(request):
     except (servicios.SinCodigoDisponible, DatabaseError):
         return _error(503, 'servicio_no_disponible')
     return _respuesta(201 if nuevo else 200, codigo=equipo.codigo, nuevo=nuevo,
-                      intervalo=ServerConfig.interval())
+                      intervalo=ServerConfig.interval(), cuenta=equipo.cuenta.get_username() if equipo.cuenta_id else '')
 
 
 @csrf_exempt
@@ -195,7 +199,67 @@ def heartbeat(request):
         return _error(403, 'equipo_dado_de_baja')
     except DatabaseError:
         return _error(503, 'servicio_no_disponible')
-    return _respuesta(200, codigo=equipo.codigo, intervalo=ServerConfig.interval())
+    return _respuesta(200, codigo=equipo.codigo, intervalo=ServerConfig.interval(),
+                      cuenta=equipo.cuenta.get_username() if equipo.cuenta_id else '')
+
+
+@csrf_exempt
+@require_POST
+@sensitive_variables()
+def vincular(request):
+    return _link(request, True)
+
+
+@csrf_exempt
+@require_POST
+def desvincular(request):
+    return _link(request, False)
+
+
+@sensitive_variables()
+def _link(request, link):
+    token = _token(request)
+    if token is None:
+        return _error(401, 'token_invalido')
+    try:
+        equipo = servicios.buscar_por_token(token)
+        if equipo is None:
+            return _error(401, 'token_invalido')
+        if equipo.baja:
+            return _error(403, 'equipo_dado_de_baja')
+        user = None
+        if len(request.body) > MAX_CUERPO:
+            return _error(413, 'cuerpo_demasiado_grande')
+        if link or request.body:
+            try:
+                data = json.loads(request.body.decode('utf-8'))
+            except (ValueError, RecursionError):
+                return _error(400, 'json_invalido')
+            if not link and data != {}:
+                return _error(400, 'json_invalido')
+        if link:
+            if not isinstance(data, dict) or set(data) != {'usuario', 'clave'}:
+                return _error(400, 'json_invalido')
+            for field, limit in [('usuario', 150), ('clave', 128)]:
+                value = data[field]
+                if (not isinstance(value, str) or not 1 <= len(value) <= limit
+                        or re.search(r'[\x00\ud800-\udfff]', value)):
+                    return _error(400, 'json_invalido')
+            if not servicios.permitir(f'vincular:ip:{ip_cliente(request)}', 10, 600) or not servicios.permitir(
+                    f'vincular:equipo:{equipo.pk}', 10, 600):
+                return _error(429, 'demasiados_intentos')
+            user = authenticate(username=data['usuario'], password=data['clave'])
+            if not user or not user.is_active:
+                return _error(403, 'credenciales')
+        if not Equipo.objects.activos().filter(pk=equipo.pk).update(cuenta=user):
+            return _error(403, 'equipo_dado_de_baja')
+        result = dict(codigo=equipo.codigo, intervalo=ServerConfig.interval(),
+                      cuenta=user.get_username() if user else '')
+        if user:
+            result['nombre'] = user.get_full_name() or user.get_username()
+        return _respuesta(200, **result)
+    except DatabaseError:
+        return _error(503, 'servicio_no_disponible')
 
 
 @require_GET

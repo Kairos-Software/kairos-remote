@@ -32,7 +32,13 @@ struct EstadoSesion {
     uint32_t avisos = 0;      // aumenta con cada aviso nuevo
 };
 
+struct SessionOptions {
+    bool accept = true;
+    uint32_t fps = 30, kbps = 4000;
+};
+bool update_session_options(SessionOptions options);
 struct ConfigSesiones {
+    SessionOptions options;
     PanelUrl url;             // dirección del relay (https = TLS 1.3, http = solo este equipo)
     std::string ca_pem;       // raíces de confianza, las mismas del panel
     std::wstring carpeta;     // datos del equipo (identidad)
@@ -54,20 +60,13 @@ bool take_clipboard(std::string& text, uint32_t generation);
 inline bool clipboard_allowed(const EstadoSesion& state) {
     return (state.rol == Rol::Viendo || state.rol == Rol::Compartiendo) && (state.permisos & KR_PERM_CLIPBOARD);
 }
+void finish_clipboard(uint32_t generation, bool success);
 void terminar_sesion();
 
-// Último fotograma recibido (técnico), BGRA de arriba abajo, sin relleno entre filas. Llama a
-// dibujar con el bloqueo tomado: no hay copia.
-template <typename F>
-void con_fotograma(F dibujar);
-void bloquear_fotograma(const std::vector<uint8_t>** bgra, uint32_t* ancho, uint32_t* alto);
-void liberar_fotograma();
-
-template <typename F>
-void con_fotograma(F dibujar) {
-    const std::vector<uint8_t>* bgra = nullptr;
-    uint32_t ancho = 0, alto = 0;
-    bloquear_fotograma(&bgra, &ancho, &alto);
-    dibujar(*bgra, ancho, alto);
-    liberar_fotograma();
-}
+// Solo el hilo de interfaz conserva el cuadro visible. El intercambio con el
+// último cuadro decodificado no mantiene bloqueada la red durante el dibujo.
+struct ViewerFrame {
+    std::vector<uint8_t> pixels;
+    uint32_t width = 0, height = 0;
+};
+void latest_frame(ViewerFrame& visible, uint32_t generation);

@@ -124,7 +124,7 @@ extern "C" kr_status kr_encoder_open(uint32_t width, uint32_t height, uint32_t f
         return KR_ERR_SYSTEM;
     }
     e->codec_ready = true;
-    vpx_codec_control(&e->codec, VP8E_SET_CPUUSED, -12);  // tiempo real, prioriza velocidad
+    vpx_codec_control(&e->codec, VP8E_SET_CPUUSED, -14);  // tiempo real, prioriza velocidad
     vpx_codec_control(&e->codec, VP8E_SET_SCREEN_CONTENT_MODE, 1);
     vpx_codec_control(&e->codec, VP8E_SET_NOISE_SENSITIVITY, 0);
     vpx_codec_control(&e->codec, VP8E_SET_STATIC_THRESHOLD, 1);  // omite bloques sin cambios

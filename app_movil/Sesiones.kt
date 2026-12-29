@@ -128,6 +128,12 @@ object Sesiones : ClienteRelay.Oyente {
         recibido = texto
         return cliente?.enviarPortapapeles(texto) == true
     }
+    /** Manda [texto] solo si es nuevo: ni lo último que llegó del otro equipo ni lo último enviado. */
+    fun sincronizarPortapapeles(texto: String) {
+        if (texto.isEmpty() || texto == recibido) return
+        enviarPortapapeles(texto)
+    }
+
     fun terminar() {
         cliente?.terminar()
         pendiente = null

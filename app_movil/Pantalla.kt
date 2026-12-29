@@ -109,6 +109,9 @@ class Transmision(
             // Con la pantalla quieta igual sale un cuadro cada medio segundo (y así llegan los cuadros clave).
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L)
             if (Build.VERSION.SDK_INT >= 29) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
+            // Prioridad de tiempo real: el codificador no acumula cuadros para comprimir mejor.
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
+            if (Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LATENCY, 1)
         }
         val c = MediaCodec.createEncoderByType(MIME)
         try {

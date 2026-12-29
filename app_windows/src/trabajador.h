@@ -22,6 +22,8 @@ struct Vista {
     Estado estado = Estado::Iniciando;
     uint32_t codigo = 0;
     int http_status = 0;
+    std::wstring account, name, accountMessage;
+    bool accountBusy = false;
 };
 
 struct Configuracion {
@@ -37,3 +39,5 @@ bool iniciar_trabajador(const Configuracion& config, HWND ventana, UINT mensaje)
 // Pide terminar, corta la conexión en curso y espera hasta espera_ms.
 void detener_trabajador(DWORD espera_ms);
 Vista leer_vista();
+// Ambos argumentos nulos solicitan cerrar sesión.
+bool change_account(const char* user, const char* password);

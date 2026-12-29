@@ -1,5 +1,4 @@
-// Captura del monitor principal con GDI. Es la ruta de Windows 7; en Windows 8+ se
-// agregará DXGI Desktop Duplication detectada en ejecución, conservando esta como respaldo.
+// Captura del monitor principal. GDI también cubre escritorios sin duplicación DXGI.
 #include "kairos/kairos.h"
 
 #ifdef _WIN32
@@ -7,7 +6,13 @@
 
 #include <new>
 
+struct Duplication;
+Duplication* open_duplication(unsigned w, unsigned h);
+void close_duplication(Duplication* d);
+bool copy_desktop(Duplication* d, void* bits, bool& cursor);
+
 struct kr_capturer {
+    Duplication* duplication = nullptr;
     HDC screen = nullptr;
     HDC memory = nullptr;
     HBITMAP bitmap = nullptr;
@@ -19,8 +24,10 @@ struct kr_capturer {
 
 extern "C" void kr_capturer_close(kr_capturer* c) {
     if (c == nullptr) return;
+    close_duplication(c->duplication);
     if (c->memory != nullptr && c->previous != nullptr) SelectObject(c->memory, c->previous);
     if (c->bitmap != nullptr) DeleteObject(c->bitmap);
+    close_duplication(c->duplication);
     if (c->memory != nullptr) DeleteDC(c->memory);
     if (c->screen != nullptr) ReleaseDC(nullptr, c->screen);
     delete c;
@@ -58,6 +65,7 @@ extern "C" kr_status kr_capturer_open(kr_capturer** out) {
         return KR_ERR_SYSTEM;
     }
     c->previous = SelectObject(c->memory, c->bitmap);
+    c->duplication = open_duplication(c->width, c->height);
     *out = c;
     return KR_OK;
 }
@@ -65,7 +73,14 @@ extern "C" kr_status kr_capturer_open(kr_capturer** out) {
 extern "C" kr_status kr_capturer_frame(kr_capturer* c, kr_image* image) {
     if (c == nullptr || image == nullptr) return KR_ERR_ARGUMENT;
     // CAPTUREBLT incluye ventanas en capas (transparentes) en la imagen.
-    if (!BitBlt(c->memory, 0, 0, static_cast<int>(c->width), static_cast<int>(c->height), c->screen, 0, 0,
+    bool drawCursor = true;
+    const bool copied = c->duplication && copy_desktop(c->duplication, c->bits, drawCursor);
+    if (!copied && c->duplication) {
+        close_duplication(c->duplication);
+        c->duplication = nullptr;
+        drawCursor = true;
+    }
+    if (!copied && !BitBlt(c->memory, 0, 0, static_cast<int>(c->width), static_cast<int>(c->height), c->screen, 0, 0,
                 SRCCOPY | CAPTUREBLT)) {
         return KR_ERR_SYSTEM;
     }
@@ -73,7 +88,7 @@ extern "C" kr_status kr_capturer_frame(kr_capturer* c, kr_image* image) {
     CURSORINFO cursor{};
     cursor.cbSize = sizeof cursor;
     ICONINFO icon{};
-    if (GetCursorInfo(&cursor) && (cursor.flags & CURSOR_SHOWING) && GetIconInfo(cursor.hCursor, &icon)) {
+    if (drawCursor && GetCursorInfo(&cursor) && (cursor.flags & CURSOR_SHOWING) && GetIconInfo(cursor.hCursor, &icon)) {
         DrawIconEx(c->memory, cursor.ptScreenPos.x - static_cast<int>(icon.xHotspot),
                    cursor.ptScreenPos.y - static_cast<int>(icon.yHotspot), cursor.hCursor,
                    0, 0, 0, nullptr, DI_NORMAL);

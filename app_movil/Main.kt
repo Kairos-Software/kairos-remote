@@ -15,7 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import android.app.ActivityManager
 
-const val VERSION_APP="0.3.0"
+const val VERSION_APP="0.4.0"
 
 class Main: Activity() {
     private val prefs by lazy { getSharedPreferences("local",0) }
@@ -239,6 +239,8 @@ class Main: Activity() {
                     require(connection.responseCode in 200..201)
                     val json=JSONObject(connection.inputStream.bufferedReader().use{it.readText()})
                     val code=json.getString("codigo")
+                    // Cuenta del panel vinculada (entrada 039): el panel la informa en cada señal.
+                    if(json.has("cuenta"))Preferencias(this@Main).cuenta=json.optString("cuenta","").take(150)
                     require(code.matches(Regex("[1-9][0-9]{8}")))
                     code to json.optInt("intervalo",30).coerceIn(15,300)
                 } finally {connection.disconnect()}

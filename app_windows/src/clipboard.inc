@@ -1,7 +1,7 @@
 // Solo se observa texto modificado durante la sesión autorizada. El número de secuencia
 // identifica nuestra propia escritura aunque el aviso de Windows llegue más tarde.
 struct ClipboardState {
-    bool listening = false, writing = false;
+    bool active = false, listening = false, writing = false;
     uint32_t generation = 0;
     DWORD sequence = 0;
     unsigned retries = 0;
@@ -9,29 +9,39 @@ struct ClipboardState {
 } clip;
 
 void watchClipboard(HWND hwnd, const EstadoSesion& s) {
-    if (clip.listening && (!clipboard_allowed(s) || s.generation != clip.generation)) {
-        RemoveClipboardFormatListener(hwnd);
+    if (clip.active && (!clipboard_allowed(s) || s.generation != clip.generation)) {
+        if (clip.listening) RemoveClipboardFormatListener(hwnd);
+        KillTimer(hwnd, 3);
         KillTimer(hwnd, 2);
         clip = {};
     }
-    if (!clip.listening && clipboard_allowed(s)) {
+    if (!clip.active && clipboard_allowed(s)) {
+        clip.active = true;
         clip.generation = s.generation;
         clip.sequence = GetClipboardSequenceNumber();
         clip.listening = AddClipboardFormatListener(hwnd) != FALSE;
+        // El aviso puede perderse, y el registro no es requisito para escribir.
+        SetTimer(hwnd, 3, clip.listening ? 500 : 100, nullptr);
     }
 }
 
 void syncClipboard(HWND hwnd) {
     KillTimer(hwnd, 2);
     const EstadoSesion s = leer_sesion();
-    if (!clip.listening || clip.generation != s.generation || !clipboard_allowed(s)) return;
+    if (!clip.active || clip.generation != s.generation || !clipboard_allowed(s)) return;
     if (!clip.writing && GetClipboardSequenceNumber() == clip.sequence) return;
     if (!OpenClipboard(hwnd)) {
-        if (++clip.retries <= 10) SetTimer(hwnd, 2, 25, nullptr);
-        else { clip.writing = false; clip.pending.clear(); }
+        if (++clip.retries <= 30 && SetTimer(hwnd, 2, 25, nullptr)) return;
+        if (clip.writing) finish_clipboard(clip.generation, false);
+        clip.writing = false;
+        clip.retries = 0;
+        clip.pending.clear();
         return;
     }
-    if (clip.writing) {
+    clip.retries = 0;
+    const bool writing = clip.writing;
+    bool written = false;
+    if (writing) {
         const auto& text = clip.pending;
         const int size = static_cast<int>(text.size());
         const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), size, nullptr, 0);
@@ -41,7 +51,7 @@ void syncClipboard(HWND hwnd) {
             if (p) {
                 const bool ok = !size || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), size, p, n) == n;
                 GlobalUnlock(data);
-                if (ok && EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, data)) data = nullptr;
+                if (ok && EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, data)) { written = true; data = nullptr; }
             }
             if (data) GlobalFree(data);
         }
@@ -67,6 +77,12 @@ void syncClipboard(HWND hwnd) {
     }
     clip.sequence = GetClipboardSequenceNumber();
     CloseClipboard();
+    if (writing) {
+        // Algunos proveedores terminan de publicar al cerrar el portapapeles.
+        const DWORD after = GetClipboardSequenceNumber();
+        if (written && GetClipboardOwner() == hwnd) clip.sequence = after;
+        finish_clipboard(s.generation, written);
+    }
 }
 
 void receiveClipboard(HWND hwnd) {

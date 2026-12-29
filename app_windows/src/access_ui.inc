@@ -19,29 +19,7 @@ struct Password {
     }
 };
 
-INT_PTR CALLBACK accessDialog(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == WM_INITDIALOG) {
-        SetWindowLongPtrW(dialog, DWLP_USER, lp);
-        uint8_t proof[32]{};
-        const bool enabled = load_access(g_config.carpeta, static_cast<uint32_t>(lp), proof);
-        SecureZeroMemory(proof, sizeof proof);
-        CheckDlgButton(dialog, 101, enabled ? BST_CHECKED : BST_UNCHECKED);
-        for (int i = 102; i <= 103; ++i) {
-            SendDlgItemMessageW(dialog, i, EM_SETLIMITTEXT, 129, 0);
-            EnableWindow(GetDlgItem(dialog, i), enabled);
-        }
-        if (enabled) SetDlgItemTextW(dialog, 104, L"Dejá ambos campos vacíos para conservar la contraseña actual.");
-        return TRUE;
-    }
-    if (msg != WM_COMMAND) return FALSE;
-    if (LOWORD(wp) == IDCANCEL) { EndDialog(dialog, IDCANCEL); return TRUE; }
-    const bool enabled = IsDlgButtonChecked(dialog, 101) == BST_CHECKED;
-    if (LOWORD(wp) == 101) {
-        for (int i = 102; i <= 103; ++i) EnableWindow(GetDlgItem(dialog, i), enabled);
-        return TRUE;
-    }
-    if (LOWORD(wp) != IDOK) return FALSE;
-    const uint32_t code = static_cast<uint32_t>(GetWindowLongPtrW(dialog, DWLP_USER));
+const wchar_t* saveAccess(HWND dialog, uint32_t code, bool enabled) {
     const wchar_t* error = nullptr;
     if (leer_sesion().rol != Rol::Ninguno) {
         error = L"Finalizá la sesión antes de cambiar el acceso.";
@@ -64,7 +42,79 @@ INT_PTR CALLBACK accessDialog(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
                  !save_access(g_config.carpeta, code, proof)) error = L"No se pudo guardar el acceso para este ID.";
         SecureZeroMemory(proof, sizeof proof);
     }
-    if (error) SetDlgItemTextW(dialog, 104, error);
-    else EndDialog(dialog, IDOK);
-    return TRUE;
+    return error;
+}
+
+enum class DialogMode { Access, Install, Account };
+bool showDialog(DialogMode mode);
+RectF homeEye;
+HFONT homeFont = nullptr;
+int homeSize = 0;
+
+void drawEye(Graphics& g, RectF r, bool shown, bool active) {
+    const REAL d = std::min(r.Width, r.Height) * .55f;
+    const REAL x = r.X + (r.Width - d) / 2, y = r.Y + r.Height / 2;
+    Pen pen(rgb(active ? kAcento : kTenue), std::max(1.4f, d * .075f));
+    pen.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    for (REAL dy : {-d * .42f, d * .42f})
+        g.DrawBezier(&pen, x, y, x + d * .28f, y + dy, x + d * .72f, y + dy, x + d, y);
+    g.DrawEllipse(&pen, x + d * .36f, y - d * .14f, d * .28f, d * .28f);
+    if (!shown) g.DrawLine(&pen, x + d * .1f, y - d * .4f, x + d * .9f, y + d * .4f);
+}
+
+void toggleEye(HWND edit) {
+    const bool shown = SendMessageW(edit, EM_GETPASSWORDCHAR, 0, 0) == 0;
+    SendMessageW(edit, EM_SETPASSWORDCHAR, shown ? L'•' : 0, 0);
+    InvalidateRect(edit, nullptr, TRUE);
+    SetFocus(edit);
+}
+
+LRESULT editColor(WPARAM wp) {
+    HDC dc = reinterpret_cast<HDC>(wp);
+    SetTextColor(dc, RGB(230, 244, 255));
+    SetBkColor(dc, RGB(4, 12, 26));
+    SetDCBrushColor(dc, RGB(4, 12, 26));
+    return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+}
+
+void fieldSurface(Graphics& g, RectF r, bool focus) {
+    GraphicsPath path;
+    redondeado(path, r.X, r.Y, r.Width, r.Height, std::min(12.f, r.Height * .25f));
+    SolidBrush bg(rgb(0x040c1a));
+    Pen line(rgb(focus ? kAcento : 0x2c4668), focus ? 1.6f : 1.f);
+    g.FillPath(&bg, &path);
+    g.DrawPath(&line, &path);
+}
+
+HFONT editFont(int size) {
+    return CreateFontW(-size, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+}
+
+void positionEdit(HWND edit, RectF r, REAL right, int size) {
+    const int height = std::min(static_cast<int>(r.Height) - 2, size * 3 / 2 + 2);
+    const int pad = std::max(6, size * 4 / 5);
+    SetWindowPos(edit, nullptr, static_cast<int>(r.X) + pad, static_cast<int>(r.Y + (r.Height - height) / 2),
+                 static_cast<int>(r.Width - right) - pad * 2, height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+WNDPROC oldEdit = nullptr;
+LRESULT CALLBACK homeEditProc(HWND edit, UINT msg, WPARAM wp, LPARAM lp) {
+    const LRESULT result = CallWindowProcW(oldEdit, edit, msg, wp, lp);
+    if ((msg == WM_PAINT || msg == WM_PRINTCLIENT) && !GetWindowTextLengthW(edit) && GetFocus() != edit) {
+        HDC dc = msg == WM_PAINT ? GetDC(edit) : reinterpret_cast<HDC>(wp);
+        RECT rc{};
+        GetClientRect(edit, &rc);
+        const auto font = SelectObject(dc, homeFont);
+        SetTextColor(dc, RGB(147, 171, 200));
+        SetBkMode(dc, TRANSPARENT);
+        DrawTextW(dc, L"Contraseña (opcional)", -1, &rc, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        SelectObject(dc, font);
+        if (msg == WM_PAINT) ReleaseDC(edit, dc);
+    }
+    if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS) {
+        InvalidateRect(edit, nullptr, TRUE);
+        InvalidateRect(GetParent(edit), nullptr, FALSE);
+    }
+    return result;
 }

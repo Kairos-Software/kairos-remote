@@ -8,7 +8,7 @@
     <p>Cada instalación de Kairos Remote aparece sola al abrir la aplicación por primera vez. El estado se actualiza en vivo.</p>
   </div>
   <div class="acciones">
-    <a class="boton secundario" href="{% url 'downloads' %}"><svg class="ico s"><use href="#i-descarga"/></svg>Instalar en un equipo</a>
+    <a class="boton secundario" href="{% url 'downloads' %}"><svg class="ico s"><use href="#i-descarga"/></svg>Descargar la app</a>
   </div>
 </div>
 
@@ -74,6 +74,7 @@
   <div class="campo busqueda"><label for="id_q">{{ filtro.q.label }}</label><svg class="ico s"><use href="#i-buscar"/></svg>{{ filtro.q }}</div>
   <div class="campo"><label for="id_cliente">{{ filtro.cliente.label }}</label>{{ filtro.cliente }}</div>
   <div class="campo"><label for="id_estado">{{ filtro.estado.label }}</label>{{ filtro.estado }}</div>
+  {% include "campo.html" with f=filtro.mis_equipos %}
   <div class="acciones">
     <button class="boton" type="submit"><svg class="ico s"><use href="#i-buscar"/></svg>Buscar</button>
     <a class="boton secundario" href="{% url 'equipos' %}">Limpiar</a>
@@ -83,25 +84,33 @@
 <section class="tarjeta" data-vivo>
   <div class="tarjeta-titulo">
     <span class="icono-caja"><svg class="ico"><use href="#i-equipo"/></svg></span>
-    <div><h2>Listado</h2><p>{{ pagina.paginator.count }} equipo{{ pagina.paginator.count|pluralize }}{% if request.GET.q or request.GET.cliente or request.GET.estado %} con los filtros elegidos{% endif %}</p></div>
+    <div><h2>Listado</h2><p>{{ pagina.paginator.count }} equipo{{ pagina.paginator.count|pluralize }}{% if request.GET.q or request.GET.cliente or request.GET.estado or request.GET.mis_equipos %} con los filtros elegidos{% endif %}</p></div>
   </div>
-  <table class="lista">
-    <thead><tr><th>Equipo</th><th>Cliente</th><th>ID de conexión</th><th>Estado</th><th>Última señal</th><th></th></tr></thead>
+  <form method="post" data-lote action="{% url 'equipment_action' %}?{{ request.GET.urlencode }}">
+  {% if perms.dispositivos.change_equipo or perms.dispositivos.dar_baja_equipo or perms.dispositivos.delete_equipo %}
+    {% if pagina %}{% include 'dispositivos/seleccion.html' %}{% endif %}
+  {% endif %}
+  <table class="lista listado-equipos">
+    <thead><tr><th>Equipo</th><th>Cliente</th><th>Cuenta</th><th>ID de conexión</th><th>Estado</th><th>Última señal</th><th></th></tr></thead>
     <tbody>
     {% for e in pagina %}
       <tr>
         <td><div class="principal-celda">
+          {% if perms.dispositivos.change_equipo or perms.dispositivos.dar_baja_equipo or perms.dispositivos.delete_equipo %}
+          <input type="checkbox" name="ids" value="{{ e.pk }}" aria-label="Seleccionar equipo {{ e.codigo_formateado }}">
+          {% endif %}
           <span class="dispositivo-ico{% if e.en_linea %} en-linea{% endif %}"><svg class="ico"><use href="#{% if e.sistema == 'android' %}i-movil{% else %}i-equipo{% endif %}"/></svg></span>
           <div><b>{{ e.alias|default:e.nombre_equipo|default:"Sin nombre" }}</b><small>{{ e.version_sistema|default:e.get_sistema_display|default:"—" }}{% if e.arquitectura %} · {{ e.arquitectura }}{% endif %}</small></div>
         </div></td>
         <td data-rotulo="Cliente">{% if e.cliente %}<span class="chip">{{ e.cliente }}</span>{% else %}<span class="chip" style="color:var(--ambar)">Sin asignar</span>{% endif %}</td>
+        <td data-rotulo="Cuenta">{{ e.cuenta.username|default:"—" }}</td>
         <td data-rotulo="ID"><span class="codigo">{{ e.codigo_formateado }}<button type="button" data-copiar="{{ e.codigo }}" title="Copiar ID" aria-label="Copiar ID"><svg class="ico s"><use href="#i-copiar"/></svg></button></span></td>
-        <td data-rotulo="Estado">{% if e.en_linea %}<span class="estado en-linea">En línea</span>{% else %}<span class="estado">Sin conexión</span>{% endif %}</td>
+        <td data-rotulo="Estado">{% if e.baja %}<span class="estado baja">Desactivado</span>{% elif e.en_linea %}<span class="estado en-linea">En línea</span>{% else %}<span class="estado">Sin conexión</span>{% endif %}</td>
         <td data-rotulo="Última señal" class="suave">{% if e.ultima_senal %}<span title="{{ e.ultima_senal|date:'d/m/Y H:i:s' }}">hace {{ e.ultima_senal|timesince }}</span>{% else %}—{% endif %}</td>
         <td class="derecha"><a class="boton secundario chico" href="{% url 'ficha' e.pk %}">Ver ficha<svg class="ico s"><use href="#i-flecha-der"/></svg></a></td>
       </tr>
     {% empty %}
-      <tr><td colspan="6"><div class="vacio">
+      <tr><td colspan="7"><div class="vacio">
         <div class="icono-caja"><svg class="ico"><use href="#{% if contadores.registrados %}i-buscar{% else %}i-senal{% endif %}"/></svg></div>
         {% if contadores.registrados %}<h3>Sin resultados</h3><p>Ningún equipo coincide con la búsqueda.</p>
         {% else %}<h3>Todavía no hay equipos</h3><p>Aparecen solos cuando se instala y abre Kairos Remote en un dispositivo.</p>
@@ -110,6 +119,7 @@
     {% endfor %}
     </tbody>
   </table>
+  </form>
   {% if pagina.paginator.num_pages > 1 %}
   <div class="paginas" style="margin-top:16px">
     {% if pagina.has_previous %}<a class="boton secundario chico" href="?{{ parametros }}&pagina={{ pagina.previous_page_number }}"><svg class="ico s"><use href="#i-flecha-izq"/></svg>Anterior</a>{% endif %}

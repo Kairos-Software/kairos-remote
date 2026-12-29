@@ -8,7 +8,8 @@ ROLES = {
     'Técnico': ['view_equipo', 'view_cliente', 'relay.view_sesion'],
     'Supervisor': ['view_equipo', 'change_equipo', 'view_cliente', 'add_cliente', 'change_cliente',
                    'relay.view_sesion'],
-    'Administrador': ['view_equipo', 'change_equipo', 'dar_baja_equipo', 'relay.view_sesion', 'relay.gestionar_ids',
+    'Administrador': ['view_equipo', 'change_equipo', 'dar_baja_equipo', 'delete_equipo', 'ver_contrasenas',
+                      'relay.view_sesion', 'relay.gestionar_ids',
                       'view_cliente', 'add_cliente', 'change_cliente', 'delete_cliente', 'change_serverconfig',
                       'add_releasedraft', *GESTION_CUENTAS],
 }
@@ -42,4 +43,5 @@ class DispositivosConfig(AppConfig):
     verbose_name = 'Dispositivos'
 
     def ready(self):
+        from . import secretos  # Registra la comprobación de despliegue.
         post_migrate.connect(crear_roles, sender=self)

@@ -1,6 +1,7 @@
 // Pruebas Win32 sin tocar el escritorio ni el perfil real. Solo el servidor de prueba
 // escucha en 127.0.0.1. La autorización se comprueba antes de arrancar la captura.
 #include "sesion.h"
+#include "installation.h"
 #include "control.h"
 #include "teclado_android.h"
 #include "identidad.h"
@@ -8,6 +9,7 @@
 #include "tramas.h"
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 
 #define CHECK(c) do { if (!(c)) { std::printf("FALLA línea %d: %s\n", __LINE__, #c); std::exit(1); } } while (0)
 
@@ -26,6 +28,79 @@ bool load_access(const std::wstring&, uint32_t code, uint8_t proof[32]) {
     std::memcpy(proof, testProof, 32);
     return code == localCode;
 }
+
+bool benchmark = false;
+volatile LONG stillCapture = 0;
+volatile LONG pasted = 0;
+bool test_inject(const kr_msg_input& m) {
+    if (m.kind == KR_INPUT_KEY_DOWN && m.key == 'V') InterlockedIncrement(&pasted);
+    return true;
+}
+kr_status test_open(kr_capturer**) { return KR_OK; }
+void test_close(kr_capturer*) {}
+kr_status test_frame(kr_capturer*, kr_image* image) {
+    if (InterlockedCompareExchange(&stillCapture, 0, 0)) {
+        static const uint8_t still[64 * 64 * 4]{};
+        *image = {still, 64, 64, 256};
+        return KR_OK;
+    }
+    if (!benchmark) return KR_NEED_MORE;
+    static std::vector<uint32_t> pixels(1280 * 720);
+    static unsigned frame = 0;
+    for (unsigned y = 0; y < 720; ++y)
+        for (unsigned x = 0; x < 1280; ++x)
+            pixels[y * 1280 + x] = ((x + frame * 9) % 1280 < 220 ? 0x00bbffu :
+                                     ((y / 32 + x / 80) % 2 ? 0x102040u : 0x304060u));
+    ++frame;
+    *image = {reinterpret_cast<const uint8_t*>(pixels.data()), 1280, 720, 5120};
+    return KR_OK;
+}
+
+namespace fake {
+DWORD sequence = 1;
+HGLOBAL clipboardBlock = nullptr;
+bool busy = false;
+HWND owner = nullptr;
+BOOL fakeAddClipboardFormatListener(HWND) { return FALSE; }  // ejercita la ruta de respaldo
+BOOL fakeRemoveClipboardFormatListener(HWND) { return TRUE; }
+DWORD fakeGetClipboardSequenceNumber() { return sequence; }
+BOOL fakeOpenClipboard(HWND window) { if (busy) return FALSE; owner = window; return TRUE; }
+BOOL fakeCloseClipboard() { return TRUE; }
+HWND fakeGetClipboardOwner() { return owner; }
+BOOL fakeEmptyClipboard() {
+    if (clipboardBlock) GlobalFree(clipboardBlock);
+    clipboardBlock = nullptr;
+    return TRUE;
+}
+HANDLE fakeSetClipboardData(UINT format, HANDLE block) {
+    CHECK(format == CF_UNICODETEXT);
+    ++sequence;
+    return clipboardBlock = block;
+}
+BOOL fakeIsClipboardFormatAvailable(UINT format) { return clipboardBlock && format == CF_UNICODETEXT; }
+HANDLE fakeGetClipboardData(UINT) { return clipboardBlock; }
+#define AddClipboardFormatListener fakeAddClipboardFormatListener
+#define RemoveClipboardFormatListener fakeRemoveClipboardFormatListener
+#define GetClipboardSequenceNumber fakeGetClipboardSequenceNumber
+#define OpenClipboard fakeOpenClipboard
+#define CloseClipboard fakeCloseClipboard
+#define GetClipboardOwner fakeGetClipboardOwner
+#define EmptyClipboard fakeEmptyClipboard
+#define SetClipboardData fakeSetClipboardData
+#define IsClipboardFormatAvailable fakeIsClipboardFormatAvailable
+#define GetClipboardData fakeGetClipboardData
+#include "clipboard.inc"
+#undef AddClipboardFormatListener
+#undef RemoveClipboardFormatListener
+#undef GetClipboardSequenceNumber
+#undef OpenClipboard
+#undef CloseClipboard
+#undef GetClipboardOwner
+#undef EmptyClipboard
+#undef SetClipboardData
+#undef IsClipboardFormatAvailable
+#undef GetClipboardData
+}  // namespace fake
 
 namespace {
 void test_events() {
@@ -112,12 +187,87 @@ void expect(uint8_t type, Message& m, Decode decode) {
     receive(buf, h.payload_length);
     CHECK(decode(buf, h.payload_length, &m) == KR_OK);
 }
-template<class Condition> void wait_until(Condition ok) {
-    for (int i = 0; i < 500; ++i) {
+template<class Condition> void wait_until_at(Condition ok, int line) {
+    for (int i = 0; i < 2000; ++i) {
         if (ok()) return;
         Sleep(5);
     }
+    std::printf("tiempo agotado esperando en la linea %d\n", line);
     CHECK(false);
+}
+#define wait_until(cond) wait_until_at(cond, __LINE__)
+
+void exchange_text(HWND window, const uint8_t* id, bool allowed) {
+    const auto state = leer_sesion();
+    fake::watchClipboard(window, state);
+    CHECK(fake::clip.active == allowed);
+    constexpr wchar_t local[] = L"Acción 😀";
+    constexpr char bytes[] = "Acción 😀";
+    fake::fakeEmptyClipboard();
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, sizeof local);
+    CHECK(memory);
+    std::memcpy(GlobalLock(memory), local, sizeof local);
+    GlobalUnlock(memory);
+    fake::fakeSetClipboardData(CF_UNICODETEXT, memory);
+    fake::syncClipboard(window);
+    send_clipboard("sesión anterior", state.generation - 1);
+    kr_msg_clipboard packet{};
+    std::memcpy(packet.session_id, id, 16);
+    if (allowed) {
+        // La vista del texto decodificado solo es válida mientras viva la trama.
+        uint8_t buf[512];
+        receive(buf, KR_FRAME_HEADER_SIZE);
+        kr_frame_header h{};
+        CHECK(kr_frame_decode_header(buf, KR_FRAME_HEADER_SIZE, &h) == KR_OK &&
+              h.type == KR_FRAME_CLIPBOARD && h.payload_length <= sizeof buf);
+        receive(buf, h.payload_length);
+        CHECK(kr_msg_decode_clipboard(buf, h.payload_length, &packet) == KR_OK);
+        CHECK(!std::memcmp(packet.session_id, id, 16) && packet.size == sizeof bytes - 1);
+        CHECK(!std::memcmp(packet.text, bytes, packet.size));
+    }
+    constexpr char reply[] = "Ñandú 🐧";
+    packet.text = reinterpret_cast<const uint8_t*>(reply);
+    packet.size = sizeof reply - 1;
+    transmit(KR_FRAME_CLIPBOARD, packet, kr_msg_encode_clipboard);
+    const bool assisted = state.rol == Rol::Compartiendo;
+    if (assisted) {
+        InterlockedExchange(&pasted, 0);
+        kr_msg_input paste{};
+        std::memcpy(paste.session_id, id, 16);
+        paste.kind = KR_INPUT_KEY_DOWN;
+        paste.key = 'V';
+        transmit(KR_FRAME_INPUT, paste, kr_msg_encode_input);
+        paste.kind = KR_INPUT_KEY_UP;
+        transmit(KR_FRAME_INPUT, paste, kr_msg_encode_input);
+    }
+    if (allowed) {
+        fake::busy = true;
+        wait_until([&] { fake::receiveClipboard(window); return fake::clip.writing; });
+        CHECK(fake::clip.retries && fake::clip.pending == reply);
+        if (assisted) {
+            Sleep(60);
+            CHECK(!InterlockedCompareExchange(&pasted, 0, 0));
+        }
+        fake::busy = false;
+        fake::syncClipboard(window);
+        if (assisted) {
+            wait_until([] { return InterlockedCompareExchange(&pasted, 0, 0) >= 1; });
+            Sleep(50);
+            const LONG veces = InterlockedCompareExchange(&pasted, 0, 0);
+            if (veces != 1) std::printf("Ctrl+V aplicado %ld veces\n", veces);
+            CHECK(veces == 1);
+        }
+        CHECK(!fake::clip.writing && fake::clipboardBlock);
+        CHECK(!wcscmp(static_cast<wchar_t*>(GlobalLock(fake::clipboardBlock)), L"Ñandú 🐧"));
+        GlobalUnlock(fake::clipboardBlock);
+        fake::syncClipboard(window);  // el siguiente mensaje debe ser CLOSE, sin eco
+    } else {
+        send_clipboard(bytes, state.generation);
+        std::string ignored;
+        CHECK(!take_clipboard(ignored, state.generation));
+    }
+    fake::watchClipboard(window, {});
+    fake::fakeEmptyClipboard();
 }
 
 void test_sessions() {
@@ -176,7 +326,6 @@ void test_sessions() {
                 return sent;
             });
         }
-        send_clipboard("prueba", generation);
         if (permissions == 7) {
             kr_msg_input event{};
             expect(KR_FRAME_INPUT, event, kr_msg_decode_input);
@@ -188,15 +337,8 @@ void test_sessions() {
                 expect(KR_FRAME_INPUT, event, kr_msg_decode_input);
                 CHECK(event.kind == KR_INPUT_KEY_UP && event.key == VK_BROWSER_BACK);
             } else CHECK(event.kind == KR_INPUT_KEY_DOWN && event.key == 'X');
-            kr_msg_clipboard clip{};
-            expect(KR_FRAME_CLIPBOARD, clip, kr_msg_decode_clipboard);
-            CHECK(clip.size == 6 && !std::memcmp(clip.session_id, reply.session_id, 16));
-            clip.text = reinterpret_cast<const uint8_t*>("vuelta");
-            transmit(KR_FRAME_CLIPBOARD, clip, kr_msg_encode_clipboard);
-            std::string text;
-            wait_until([&] { return take_clipboard(text, generation); });
-            CHECK(text == "vuelta" && !take_clipboard(text, generation));
         }
+        exchange_text(window, reply.session_id, permissions == 7);
         terminar_sesion();
         CHECK(leer_sesion().platform == KR_PLATFORM_UNSPECIFIED);
         kr_msg_close close{};
@@ -224,10 +366,74 @@ void test_sessions() {
         CHECK(reject.reason == KR_REJECT_WRONG_PASSWORD);
     }
     request.access_proof_size = 0;
+    CHECK(!update_session_options({true, 0, 4000}));
+    CHECK(!update_session_options({true, 30, 0}));
+    CHECK(update_session_options({false, 15, 1800}));
+    transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);
+    expect(KR_FRAME_SESSION_REJECT, reject, kr_msg_decode_session_reject);
+    CHECK(reject.reason == KR_REJECT_BLOCKED);
+    CHECK(update_session_options({true, 30, 4000}));
+    if (!benchmark) for (uint32_t permissions : {1u, 7u}) {
+        transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);
+        wait_until([] { return leer_sesion().rol == Rol::Preguntado; });
+        const auto gen = leer_sesion().generation;
+        responder_solicitud(permissions, gen);
+        start_sharing(gen);
+        kr_msg_session_accept grant{};
+        expect(KR_FRAME_SESSION_ACCEPT, grant, kr_msg_decode_session_accept);
+        CHECK(grant.granted_permissions == permissions);
+        exchange_text(window, grant.session_id, permissions == 7);
+        terminar_sesion();
+        kr_msg_close close{};
+        expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
+    }
     transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);
     wait_until([] { return leer_sesion().rol == Rol::Preguntado; });
     responder_solicitud(1, leer_sesion().generation);
     CHECK(leer_sesion().rol == Rol::Preparando && leer_sesion().permisos == 1);
+    if (!benchmark) {
+        InterlockedExchange(&stillCapture, 1);
+        start_sharing(leer_sesion().generation);
+        kr_msg_session_accept grant{};
+        expect(KR_FRAME_SESSION_ACCEPT, grant, kr_msg_decode_session_accept);
+        auto keyframe = [] {
+            uint8_t header[KR_FRAME_HEADER_SIZE];
+            receive(header, sizeof header);
+            kr_frame_header h{};
+            CHECK(kr_frame_decode_header(header, sizeof header, &h) == KR_OK && h.type == KR_FRAME_VIDEO);
+            std::vector<uint8_t> body(h.payload_length);
+            receive(body.data(), body.size());
+            kr_msg_video video{};
+            CHECK(kr_msg_decode_video(body.data(), body.size(), &video) == KR_OK && video.keyframe && video.width == 64);
+        };
+        keyframe();
+        Sleep(200);
+        u_long queued = 0;
+        CHECK(ioctlsocket(peer, FIONREAD, &queued) == 0 && queued == 0);
+        CHECK(update_session_options({true, 15, 1800}));
+        keyframe();  // el cambio real de preferencias reinicia el codificador
+    }
+    if (benchmark) {
+        start_sharing(leer_sesion().generation);
+        kr_msg_session_accept grant{};
+        expect(KR_FRAME_SESSION_ACCEPT, grant, kr_msg_decode_session_accept);
+        LARGE_INTEGER freq, first{}, now{};
+        QueryPerformanceFrequency(&freq);
+        for (int i = 0; i <= 90; ++i) {
+            uint8_t header[KR_FRAME_HEADER_SIZE];
+            receive(header, sizeof header);
+            kr_frame_header h{};
+            CHECK(kr_frame_decode_header(header, sizeof header, &h) == KR_OK && h.type == KR_FRAME_VIDEO);
+            std::vector<uint8_t> body(h.payload_length);
+            receive(body.data(), body.size());
+            kr_msg_video video{};
+            CHECK(kr_msg_decode_video(body.data(), body.size(), &video) == KR_OK && video.width == 1280);
+            QueryPerformanceCounter(&now);
+            if (!i) first = now;
+        }
+        std::printf("VP8 1280x720 TCP local: 90 intervalos, %.2f FPS\n",
+                    90.0 * freq.QuadPart / (now.QuadPart - first.QuadPart));
+    }
     closesocket(peer);
     wait_until([] { return leer_sesion().rol == Rol::Ninguno; });
     detener_sesiones(2000);
@@ -235,10 +441,15 @@ void test_sessions() {
 }
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    benchmark = argc == 2 && !std::strcmp(argv[1], "--fps");
     WSADATA wsa{};
     CHECK(WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
     CHECK(kr_access_proof(testPassword, sizeof testPassword - 1, localCode, testProof) == KR_OK);
+    CHECK(installation::command(L"", nullptr).empty());
+    CHECK(installation::command(L"bad\"path", nullptr).empty());
+    CHECK(installation::command(L"C:\\Kairos Remote\\app.exe", L"/segundo-plano") ==
+          L"\"C:\\Kairos Remote\\app.exe\" /segundo-plano");
     test_events();
     test_attempts();
     test_sessions();

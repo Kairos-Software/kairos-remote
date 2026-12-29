@@ -1,6 +1,6 @@
 # app_movil/ · App Android (Kotlin)
 
-Versión 0.3.0 (entrada 038), para Android 7 (API 24) o posterior. Registra el dispositivo en el panel, muestra su ID y, **desde Android 10, ve y controla otros equipos y comparte su propia pantalla** a través del relay.
+Versión 0.4.0 (entradas 038 y 039), para Android 7 (API 24) o posterior. Registra el dispositivo en el panel, muestra su ID y, **desde Android 10, ve y controla otros equipos y comparte su propia pantalla** a través del relay.
 
 ## Qué hace
 
@@ -15,7 +15,7 @@ Versión 0.3.0 (entrada 038), para Android 7 (API 24) o posterior. Registra el d
     - arrastrar con un dedo arrastra con el botón izquierdo;
     - dos dedos acercan; con zoom, desplazan, y sin zoom, hacen de rueda.
   - **Barra:** Teclado (el del teléfono, más Esc, Tab, Win, Supr, Inicio, Fin, flechas y F5), Pegar (manda el portapapeles del teléfono y pulsa Ctrl+V), Ocultar y Finalizar.
-  - Lo que se copia en el otro equipo llega al portapapeles del teléfono.
+  - Lo que se copia en el otro equipo llega al portapapeles del teléfono, y lo que se copia en el teléfono con el visor a la vista pasa solo al otro equipo (entrada 039).
 - **Recibir asistencia (entrada 038):**
   - Llega la solicitud y se abre «Solicitud de asistencia» (o una notificación, si Android no deja abrir pantallas desde segundo plano), con Aceptar, Solo ver y Rechazar. Vence a los 58 s.
   - Con la contraseña de acceso correcta no se pregunta, pero **Android igual muestra su ventana para confirmar la captura de pantalla en cada sesión**: ninguna app puede saltearla.
@@ -23,6 +23,7 @@ Versión 0.3.0 (entrada 038), para Android 7 (API 24) o posterior. Registra el d
   - **Control:** con el servicio de accesibilidad activado (`Accesibilidad.kt`), el clic es un toque, mantener es toque largo, arrastrar desliza, el clic derecho es Atrás, la rueda desplaza y el teclado escribe en el campo con foco. Esc, Win y Aplicaciones (o los botones del visor de Windows) son Atrás, Inicio y Recientes. Ctrl+A, C, X y V seleccionan, copian, cortan y pegan.
   - Durante la sesión hay una notificación fija con «Finalizar».
 - **Ajustes (`Ajustes.kt`):**
+  - Cuenta (entrada 039): iniciar sesión con un usuario del panel para vincular el dispositivo a esa cuenta (`POST /api/v1/vincular`, `Panel.kt`). La contraseña no se guarda.
   - Recibir asistencia: aceptar solicitudes, permitir control, compartir portapapeles, disponible con la app cerrada e iniciar con el teléfono.
   - Permisos del teléfono: accesibilidad, notificaciones y batería sin restricciones.
   - Seguridad: contraseña de acceso sin confirmación, guardada cifrada con una clave del almacén de Android, con bloqueo de 10 minutos tras 5 fallos.
@@ -52,6 +53,7 @@ Versión 0.3.0 (entrada 038), para Android 7 (API 24) o posterior. Registra el d
 | `ServicioRemoto.kt` | Servicio en primer plano (espera en segundo plano y captura), notificaciones y arranque con el teléfono |
 | `Pantalla.kt` | MediaProjection y codificador VP8 (MediaCodec) |
 | `Accesibilidad.kt` | Servicio de accesibilidad: toques, botones del sistema y edición de texto |
+| `Panel.kt` | Llamadas al panel para vincular o desvincular la cuenta (entrada 039) |
 | `Gestos.kt` | Traducción de INPUT a acciones de Android, edición de texto y escala de la pantalla. Sin Android |
 | `res/` | Configuración del servicio de accesibilidad y sus textos |
 | `Sesiones.kt` | Cliente único del relay para toda la app (TLS 1.3 con el nombre del servidor verificado), portapapeles y avisos |

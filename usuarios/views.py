@@ -19,7 +19,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 PERMISOS = [
     ('Equipos', [
         ('dispositivos.view_equipo', 'Ver equipos y su ficha'),
-        ('dispositivos.change_equipo', 'Editar alias y cliente'),
+        ('dispositivos.change_equipo', 'Editar ficha y contraseñas'),
+        ('dispositivos.ver_contrasenas', 'Ver y copiar contraseñas de equipos'),
+        ('dispositivos.delete_equipo', 'Eliminar equipos'),
         ('dispositivos.dar_baja_equipo', 'Dar de baja y reactivar'),
     ]),
     ('Sesiones', [
@@ -30,7 +32,7 @@ PERMISOS = [
         ('dispositivos.view_cliente', 'Ver clientes'),
         ('dispositivos.add_cliente', 'Crear clientes'),
         ('dispositivos.change_cliente', 'Editar clientes'),
-        ('dispositivos.delete_cliente', 'Eliminar clientes sin equipos'),
+        ('dispositivos.delete_cliente', 'Eliminar clientes y desvincular sus equipos'),
     ]),
     ('Versiones y servidor', [
         ('dispositivos.add_releasedraft', 'Subir versiones para revisión'),

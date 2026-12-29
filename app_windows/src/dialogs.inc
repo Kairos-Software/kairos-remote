@@ -1,0 +1,204 @@
+// Cuadro modal compartido, con controles nativos para teclado, selección y lectores de pantalla.
+struct DialogState {
+    DialogMode mode;
+    uint32_t code;
+    bool enabled = false, hadAccess = false;
+    const wchar_t* error = nullptr;
+    HFONT font = nullptr;
+    REAL u = 1;
+    RectF fields[2];
+};
+
+void updateFields(HWND dialog, DialogState& state) {
+    for (int id = 102; id <= 105; ++id) {
+        HWND control = GetDlgItem(dialog, id);
+        const bool show = state.mode != DialogMode::Install && (id != 104 || state.mode == DialogMode::Access);
+        ShowWindow(control, show ? SW_SHOWNA : SW_HIDE);
+        EnableWindow(control, state.mode != DialogMode::Access || state.enabled);
+    }
+    InvalidateRect(dialog, nullptr, FALSE);
+    InvalidateRect(GetDlgItem(dialog, 101), nullptr, FALSE);
+}
+
+void layoutDialog(HWND dialog, DialogState& state) {
+    const bool install = state.mode == DialogMode::Install, account = state.mode == DialogMode::Account;
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof monitor;
+    GetMonitorInfoW(MonitorFromWindow(g_principal, MONITOR_DEFAULTTONEAREST), &monitor);
+    const RECT area = monitor.rcWork;
+    const int aw = area.right - area.left, ah = area.bottom - area.top;
+    const REAL designHeight = install ? 266.f : account ? 363.f : 418.f;
+    const REAL u = state.u = std::min({escalaDe(g_principal), (aw - 12) / 500.f, (ah - 12) / designHeight});
+    const int w = static_cast<int>(500 * u), h = static_cast<int>(designHeight * u);
+    SetWindowPos(dialog, nullptr, area.left + (aw - w) / 2, area.top + (ah - h) / 2, w, h, SWP_NOZORDER);
+    const int radius = static_cast<int>(32 * u);
+    HRGN region = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius, radius);
+    if (!SetWindowRgn(dialog, region, TRUE)) DeleteObject(region);
+    auto place = [&](int id, REAL x, REAL y, REAL width, REAL height) {
+        MoveWindow(GetDlgItem(dialog, id), static_cast<int>(x * u), static_cast<int>(y * u),
+                   static_cast<int>(width * u), static_cast<int>(height * u), TRUE);
+    };
+    place(IDOK, 267, designHeight - 68, 205, 42);
+    place(IDCANCEL, 28, designHeight - 68, 205, 42);
+    place(101, 421, install ? 126.f : 102.f, 48, 24);
+    if (account) ShowWindow(GetDlgItem(dialog, 101), SW_HIDE);
+    if (!install) {
+        const int size = static_cast<int>(16 * u);
+        state.font = editFont(size);
+        for (int i = 0; i < 2; ++i) {
+            const REAL y = (account ? 110.f : 164.f) + 82 * i;
+            const bool plain = account && i == 0;
+            HWND edit = GetDlgItem(dialog, 102 + i);
+            state.fields[i] = RectF(28 * u, y * u, 444 * u, 44 * u);
+            SetWindowLongPtrW(edit, GWL_EXSTYLE, GetWindowLongPtrW(edit, GWL_EXSTYLE) & ~WS_EX_CLIENTEDGE);
+            SendMessageW(edit, EM_SETLIMITTEXT, account ? 301 : 129, 0);
+            SendMessageW(edit, EM_SETPASSWORDCHAR, plain ? 0 : L'•', 0);
+            SendMessageW(edit, WM_SETFONT, reinterpret_cast<WPARAM>(state.font), TRUE);
+            positionEdit(edit, state.fields[i], plain ? 0.f : 48 * u, size);
+            place(104 + i, 426, y + 4, 36, 36);
+        }
+    }
+    updateFields(dialog, state);
+}
+
+void paintDialog(HDC dc, REAL w, REAL h, const DialogState& state) {
+    Graphics g(dc);
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+    const REAL u = state.u;
+    const bool install = state.mode == DialogMode::Install, account = state.mode == DialogMode::Account;
+    g.Clear(rgb(kFondo));
+    tarjetaVidrio(g, RectF(.5f, .5f, w - 1, h - 1), 16 * u, accent(), true);
+    auto line = [&](REAL y, REAL height, REAL size, const wchar_t* t, uint32_t color, bool bold = false, REAL width = 444) {
+        texto(g, t, L"Segoe UI", bold ? FontStyleBold : FontStyleRegular, size * u, color,
+              RectF(28 * u, y * u, width * u, height * u), StringAlignmentNear);
+    };
+    line(16, 40, install ? 19.f : 22.f, install ? L"¿Instalar Kairos Remote en este equipo?" :
+         account ? L"Iniciar sesión" : L"Acceso sin confirmación", kTexto, true);
+    if (install) {
+        line(56, 56, 14, L"Accedé desde el menú Inicio con el mismo ID. La instalación es solo para tu usuario de Windows.", kTenue);
+        line(120, 36, 15, L"No volver a preguntar", kTexto, true, 380);
+    } else {
+        if (account) line(51, 28, 14, L"Vinculá este equipo a tu cuenta del panel.", kTenue);
+        else {
+            line(48, 46, 14, L"Quien conozca la contraseña podrá ver y controlar el equipo y compartir el portapapeles.", kTenue);
+            line(96, 36, 15, L"Permitir acceso con contraseña", kTexto, true, 380);
+        }
+        for (int i = 0; i < 2; ++i) {
+            const wchar_t* label = account ? (i ? L"Contraseña del panel" : L"Usuario") :
+                                             (i ? L"Confirmar contraseña" : L"Contraseña de acceso");
+            line(state.fields[i].Y / u - 28, 26, 13, label, state.enabled || account ? kTexto : kTenue, true);
+            fieldSurface(g, state.fields[i], GetFocus() == GetDlgItem(GetActiveWindow(), 102 + i));
+        }
+    }
+    const wchar_t* hint = account ? L"La contraseña no se guarda en el equipo." : install ? L"" :
+        !state.enabled ? L"Cada solicitud requerirá tu autorización." :
+        state.hadAccess ? L"Dejá ambos campos vacíos para conservar la contraseña." : L"Mínimo 8 caracteres. Máximo 128 bytes en UTF-8.";
+    line(h / u - 119, 46, 13.5f, state.error ? state.error : hint, state.error ? 0xff91a5 : kTenue);
+}
+
+bool submitDialog(HWND window, DialogState& state) {
+    if (state.mode == DialogMode::Install) {
+        if (!installation::install()) state.error = L"No se pudo instalar. Verificá la carpeta de usuario.";
+        else isInstalled = true;
+    } else if (state.mode == DialogMode::Access) {
+        state.error = saveAccess(window, state.code, state.enabled);
+    } else {
+        wchar_t raw[302]{};
+        char user[601]{}, password[513]{};
+        auto read = [&](int id, char* dest, int capacity) {
+            GetDlgItemTextW(window, id, raw, 302);
+            const int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, raw, -1, dest, capacity, nullptr, nullptr);
+            SecureZeroMemory(raw, sizeof raw);
+            return n > 1;
+        };
+        if (!read(102, user, sizeof user) || !read(103, password, sizeof password))
+            state.error = L"Ingresá el usuario y la contraseña del panel.";
+        else if (!change_account(user, password)) state.error = L"Verificá la conexión segura con el panel.";
+        SecureZeroMemory(password, sizeof password);
+    }
+    return !state.error;
+}
+
+INT_PTR CALLBACK dialogProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) {
+        SetWindowLongPtrW(window, DWLP_USER, lp);
+        auto& state = *reinterpret_cast<DialogState*>(lp);
+        const bool install = state.mode == DialogMode::Install;
+        SetWindowTextW(window, install ? L"Instalar Kairos Remote" :
+                       state.mode == DialogMode::Account ? L"Iniciar sesión" : L"Acceso sin confirmación");
+        SetDlgItemTextW(window, IDOK, install ? L"Instalar" : state.mode == DialogMode::Account ? L"Iniciar sesión" : L"Guardar");
+        SetDlgItemTextW(window, IDCANCEL, install ? L"Ahora no" : L"Cancelar");
+        SetDlgItemTextW(window, 101, install ? L"No volver a preguntar" : L"Permitir acceso con contraseña");
+        layoutDialog(window, state);
+        SetFocus(GetDlgItem(window, install ? IDCANCEL : state.mode == DialogMode::Account ? 102 : 101));
+        return FALSE;
+    }
+    auto* state = reinterpret_cast<DialogState*>(GetWindowLongPtrW(window, DWLP_USER));
+    if (!state) return FALSE;
+    if (msg == WM_ERASEBKGND) return TRUE;
+    if (msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORSTATIC) return editColor(wp);
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(window, &ps);
+        pintarCon(window, dc, [&](HDC mem, REAL w, REAL h) { paintDialog(mem, w, h, *state); });
+        EndPaint(window, &ps);
+        return TRUE;
+    }
+    if (msg == WM_DRAWITEM) {
+        auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+        Graphics g(item.hDC);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+        const bool focus = (item.itemState & (ODS_FOCUS | ODS_SELECTED)) != 0;
+        RectF box(0, 0, static_cast<REAL>(item.rcItem.right), static_cast<REAL>(item.rcItem.bottom));
+        g.Clear(rgb(wp == 104 || wp == 105 ? 0x040c1a : kTarjeta));
+        box.Inflate(-1.f, -1.f);
+        if (wp == 101) drawSwitch(g, box, state->enabled);
+        else if (wp == 104 || wp == 105)
+            drawEye(g, box, !SendDlgItemMessageW(window, static_cast<int>(wp) - 2, EM_GETPASSWORDCHAR, 0, 0), focus);
+        else {
+            wchar_t text[64]{};
+            GetWindowTextW(item.hwndItem, text, 64);
+            botonMarca(g, box, text, wp == IDOK ? IcoCheck : IcoCruz, wp == IDOK, focus, 15 * state->u);
+        }
+        return TRUE;
+    }
+    if (msg == WM_CLOSE) { EndDialog(window, IDCANCEL); return TRUE; }
+    if (msg != WM_COMMAND) return FALSE;
+    const int id = LOWORD(wp);
+    if (id == 102 || id == 103) {
+        if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) InvalidateRect(window, nullptr, FALSE);
+        return FALSE;
+    }
+    if (HIWORD(wp) != BN_CLICKED) return FALSE;
+    state->error = nullptr;
+    if (id == 101) {
+        state->enabled = !state->enabled;
+        updateFields(window, *state);
+    } else if (id == 104 || id == 105) {
+        toggleEye(GetDlgItem(window, id - 2));
+        InvalidateRect(GetDlgItem(window, id), nullptr, FALSE);
+    } else if (id == IDCANCEL) {
+        if (state->mode == DialogMode::Install && state->enabled &&
+            !WritePrivateProfileStringW(L"Kairos", L"skipInstall", L"1", preferences.c_str()))
+            state->error = L"No se pudo guardar la preferencia.";
+        else EndDialog(window, IDCANCEL);
+    } else if (id == IDOK && submitDialog(window, *state)) EndDialog(window, IDOK);
+    if (state->error) InvalidateRect(window, nullptr, FALSE);
+    return TRUE;
+}
+
+bool showDialog(DialogMode mode) {
+    DialogState state{mode, leer_vista().codigo};
+    if (mode == DialogMode::Access) {
+        uint8_t proof[32]{};
+        state.enabled = state.hadAccess = load_access(g_config.carpeta, state.code, proof);
+        SecureZeroMemory(proof, sizeof proof);
+    }
+    const INT_PTR result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(100), g_principal,
+                                           dialogProc, reinterpret_cast<LPARAM>(&state));
+    if (state.font) DeleteObject(state.font);
+    if (result == -1) settingsMessage = L"No se pudo abrir el cuadro.";
+    return result == IDOK;
+}

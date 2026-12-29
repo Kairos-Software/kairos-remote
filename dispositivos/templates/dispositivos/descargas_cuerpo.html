@@ -1,45 +1,91 @@
-<div class="encabezado">
-  <div>
-    <div class="ceja">Kairos Remote</div>
-    <h1>Descargar la aplicación</h1>
-    <p>Instalá Kairos Remote en el equipo que vas a asistir. Al abrirla por primera vez se registra sola y aparece en el panel con su ID.</p>
-  </div>
-</div>
-{% if not enabled %}
-<div class="tarjeta" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
-  <span class="icono-caja ambar"><svg class="ico"><use href="#i-candado"/></svg></span>
-  <p style="flex:1">Las descargas públicas están desactivadas. Ingresá con una cuenta autorizada para descargar.</p>
-  <a class="boton" href="{% url 'ingresar' %}?next={% url 'downloads' %}">Ingresar</a>
-</div>
-{% endif %}
-<div class="tarjetas">
-  {% for pkg in packages %}
-  <section class="tarjeta item paquete">
-    <div class="cab">
-      <span class="icono-caja {% if pkg.arch == 'android' %}verde{% else %}azul{% endif %}"><svg class="ico"><use href="#{% if pkg.arch == 'android' %}i-movil{% else %}i-equipo{% endif %}"/></svg></span>
-      <div><b>{{ pkg.title }}</b><small class="tenue">{% if pkg.arch == "android" %}APK · Firma de prueba{% elif pkg.produccion %}Portátil · Windows Vista SP2 a 11{% else %}Portátil · Prueba local{% endif %}</small></div>
+<div class="descargas">
+  <section class="portada">
+    <div>
+      <div class="ceja">Asistencia remota</div>
+      <h1>Kairos <span>Remote</span></h1>
+      <p>Conectate a otra pantalla y resolvé el problema junto a quien está del otro lado.</p>
+      <p class="instruccion">Abrí la app, compartí el ID de tu equipo con alguien de confianza y aceptá la solicitud.</p>
     </div>
-    {% if pkg.digest %}
-      <div class="chips">{% if pkg.version %}<span class="chip acento">Versión {{ pkg.version }}</span>{% endif %}<span class="chip">{{ pkg.size|filesizeformat }}</span><span class="chip" style="color:var(--ambar)">Sin firma digital</span></div>
-      <details><summary>Verificar SHA-256</summary><code>{{ pkg.digest }}</code></details>
-      <div class="pie">
-        {% if enabled %}<a class="boton ancho" href="{% url 'download' pkg.arch %}"><svg class="ico s"><use href="#i-descarga"/></svg>Descargar {% if pkg.arch == "android" %}APK{% else %}ZIP{% endif %}</a>
-        {% else %}<span class="tenue">Requiere ingresar</span>{% endif %}
-      </div>
-    {% else %}
-      <p class="notas">Sin paquete disponible todavía.</p>
-      <div class="pie"><span class="estado">No disponible</span></div>
-    {% endif %}
+    <svg class="orbita" viewBox="0 0 510 266" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="borde" x2="1" y2="1"><stop stop-color="#94faff"/><stop offset=".5" stop-color="#029ed5"/><stop offset="1" stop-color="#2856b8"/></linearGradient>
+        <linearGradient id="pantalla" x2="1" y2="1"><stop stop-color="#104477"/><stop offset="1" stop-color="#06142d"/></linearGradient>
+        <radialGradient id="aura"><stop stop-color="#00dfff" stop-opacity=".22"/><stop offset="1" stop-color="#009aff" stop-opacity="0"/></radialGradient>
+      </defs>
+      <ellipse cx="254" cy="138" rx="248" ry="132" fill="url(#aura)"/>
+      <g stroke="#31b5ff" stroke-opacity=".28" transform="rotate(-16 254 138)">
+        <ellipse cx="254" cy="138" rx="248" ry="95"/><ellipse cx="254" cy="138" rx="221" ry="78" stroke-dasharray="3 7"/>
+        <circle cx="38" cy="91" r="4" fill="#19e3a0"/><circle cx="473" cy="183" r="4" fill="#ffae1a"/>
+      </g>
+      <g stroke="url(#borde)" stroke-width="2">
+        <path d="M196 172v32l-34 7v4h112v-4l-34-7v-32" fill="#0b2144"/>
+        <rect x="76" y="35" width="284" height="152" rx="12" fill="#07152c"/>
+        <rect x="85" y="44" width="266" height="128" rx="6" fill="url(#pantalla)" stroke-width=".7"/>
+        <rect x="331" y="83" width="87" height="156" rx="15" fill="#06152c"/>
+        <rect x="338" y="90" width="73" height="142" rx="10" stroke-width=".6" fill="url(#pantalla)"/>
+      </g>
+      <path d="M359 94h30m-23 132h16" stroke="#709ccd" stroke-width="3" stroke-linecap="round"/>
+      <g transform="translate(192 105)" stroke-width="5" stroke-linecap="round">
+        <circle r="39" stroke="#0f365e" stroke-width="12"/>
+        <path d="M-32 -6A33 33 0 0 1 -6 -32" stroke="#19e3a0"/><path d="M6 -32A33 33 0 0 1 32 -6" stroke="#00e5ff"/>
+        <path d="M32 6A33 33 0 0 1 6 32" stroke="#1f7bff"/><path d="M-6 32A33 33 0 0 1 -32 6" stroke="#ffae1a"/>
+        <path d="M-10 -15V15M11 -15 -5 0 11 15" stroke="white" stroke-linejoin="round"/>
+      </g>
+      <path d="M236 105H274Q290 105 290 121V145Q290 161 306 161H354" stroke="#00e5ff" stroke-width="2.5" stroke-dasharray="5 7" class="flujo"/>
+      <circle cx="374" cy="161" r="18" fill="#04384c" stroke="#19e3a0" stroke-width="2"/>
+      <path d="m366 161 6 6 10-12" stroke="#80ffcf" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
   </section>
-  {% endfor %}
+
+  <section aria-labelledby="paquetes">
+    <h2 id="paquetes">Descargar la aplicación</h2>
+    {% if not enabled %}
+    <div class="aviso-descarga">
+      <svg class="ico"><use href="#i-candado"/></svg>
+      <p>Las descargas públicas están desactivadas. Ingresá con una cuenta autorizada para descargar.</p>
+      <a class="boton secundario chico" href="{% url 'ingresar' %}?next={% url 'downloads' %}">Ingresar</a>
+    </div>
+    {% endif %}
+    <div class="trio">
+      {% for pkg in packages %}
+      <article class="tarjeta item paquete">
+        <div class="cab">
+          <span class="icono-caja {% if pkg.arch == 'android' %}verde{% endif %}"><svg class="ico"><use href="#{% if pkg.arch == 'android' %}i-movil{% else %}i-equipo{% endif %}"/></svg></span>
+          <div><b>{{ pkg.title }}</b><small class="suave">{% if pkg.arch == 'android' %}Sesiones desde Android 10{% else %}Windows Vista SP2 a 11{% endif %}</small></div>
+        </div>
+        {% if pkg.digest %}
+          <div class="chips">{% if pkg.version %}<span class="chip acento">Versión {{ pkg.version }}</span>{% endif %}<span class="chip">{{ pkg.size|filesizeformat }}</span></div>
+          <small class="suave">{% if pkg.arch == 'android' %}APK con firma de prueba{% else %}{% if not pkg.produccion %}Prueba local · {% endif %}Sin firma digital{% endif %}</small>
+          <details><summary>Verificar SHA-256</summary><code>{{ pkg.digest }}</code></details>
+          <div class="pie">
+            {% if enabled %}<a class="boton ancho" href="{% url 'download' pkg.arch %}" aria-label="Descargar {{ pkg.title }} en {{ pkg.format }}"><svg class="ico s"><use href="#i-descarga"/></svg>Descargar {{ pkg.format }}</a>
+            {% else %}<span class="tenue">Requiere ingresar</span>{% endif %}
+          </div>
+        {% else %}
+          <div class="pie"><span class="estado">Paquete no disponible</span></div>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+    <p class="ayuda-exe"><b>Windows portátil.</b> El archivo .exe se ejecuta sin instalar. Al cerrarlo, te ofrece instalarse. Si descargaste un ZIP, extraé la carpeta completa y abrí <b>KairosRemote.exe</b>.</p>
+  </section>
+
+  <section aria-labelledby="conexiones">
+    <div class="ceja">Conexiones</div>
+    <h2 id="conexiones">Desde tu escritorio o tu celular</h2>
+    <div class="trio">
+      {% include 'dispositivos/conexion.html' with origen="PC" destino="PC" texto="Asistí otra computadora con tu mouse y teclado." %}
+      {% include 'dispositivos/conexion.html' with origen="PC" destino="Android" texto="Acompañá a alguien mientras comparte la pantalla del celular." %}
+      {% include 'dispositivos/conexion.html' with origen="Android" destino="PC" texto="Usá los gestos y el teclado del teléfono para controlar tu PC." %}
+    </div>
+  </section>
+  <section class="trio beneficios" aria-label="Características">
+    <article><svg class="ico"><use href="#i-escudo"/></svg><h3>Vos decidís quién entra</h3>
+      <p>La conexión usa TLS 1.3. Confirmá cada solicitud o configurá una contraseña de acceso con bloqueo por intentos fallidos. Quien recibe la asistencia ve la sesión y puede terminarla cuando quiera.</p></article>
+    <article><svg class="ico"><use href="#i-rayo"/></svg><h3>Control en tiempo real</h3>
+      <p>El video VP8 transmite la pantalla mientras trabajás. Con permiso de la otra persona, podés mover el cursor, escribir y compartir texto por el portapapeles.</p></article>
+    <article><svg class="ico"><use href="#i-chip"/></svg><h3>Windows y Android</h3>
+      <p>Windows Vista SP2 a 11, en 32 y 64 bits. En Android 7 o posterior podés registrar tu dispositivo. Las sesiones requieren Android 10 o posterior.</p></article>
+  </section>
+  {% if support %}<p class="suave">Soporte · {{ support }}</p>{% endif %}
 </div>
-<section class="tarjeta">
-  <div class="tarjeta-titulo" style="margin-bottom:10px"><span class="icono-caja"><svg class="ico"><use href="#i-info"/></svg></span><div><h2>Antes de instalar</h2></div></div>
-  <div class="permisos-lista" style="font-size:14px;gap:8px">
-    <div><svg class="ico"><use href="#i-check"/></svg>Windows: extraé el ZIP completo en una carpeta y abrí <b>&nbsp;KairosRemote.exe</b>. Funciona desde Windows Vista SP2 hasta Windows 11, en 32 y 64 bits. Elegí 32 bits si no sabés cuál corresponde: funciona en los dos.</div>
-    <div><svg class="ico"><use href="#i-check"/></svg>La app todavía no tiene firma digital: Windows puede mostrar «Windows protegió su PC». Tocá «Más información» y después «Ejecutar de todos modos». Verificá el SHA-256 si querés asegurarte de que el archivo es el original.</div>
-    <div><svg class="ico"><use href="#i-check"/></svg>Asistencia remota «solo ver»: el técnico escribe el ID del equipo y solo ve la pantalla después de que la persona acepta. No puede controlar el teclado ni el mouse. Cualquiera de los dos termina la sesión cuando quiere.</div>
-    <div><svg class="ico"><use href="#i-check"/></svg>Android 7 o posterior: registra el dispositivo y muestra su estado. Las sesiones en Android todavía no están disponibles.</div>
-  </div>
-  {% if support %}<p class="suave" style="margin-top:14px">Soporte · {{ support }}</p>{% endif %}
-</section>

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(KairosMotor VERSION 0.3.0 LANGUAGES C CXX)
+project(KairosMotor VERSION 0.4.0 LANGUAGES C CXX)
 
 # Requisito del propietario: Windows Vista SP2+ (x86 y x64) y Android 7 (API 24). Ver REQUISITOS.md
 # y DECISION-TECNOLOGIA.md (entrada 020).
@@ -116,7 +116,7 @@ add_library(kairos_vpx STATIC IMPORTED)
 set_target_properties(kairos_vpx PROPERTIES IMPORTED_LOCATION "${KAIROS_LIBVPX_DIR}/lib/vpx.lib")
 target_include_directories(kairos_vpx SYSTEM INTERFACE "${KAIROS_LIBVPX_DIR}/include")
 
-add_library(kairos_core SHARED
+add_library(kairos_core STATIC
     src/frame.cpp
     src/capture_gdi.cpp
     src/tls.cpp
@@ -128,8 +128,7 @@ add_library(kairos_core SHARED
 target_include_directories(kairos_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(kairos_core PRIVATE mbedtls kairos_vpx kairos_pb)
 target_compile_definitions(kairos_core
-    PRIVATE KAIROS_BUILDING_DLL KAIROS_VERSION="${PROJECT_VERSION}"
-    INTERFACE KAIROS_USING_DLL)
+    PRIVATE KAIROS_VERSION="${PROJECT_VERSION}")
 set_target_properties(kairos_core PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
 if(MSVC)
@@ -141,12 +140,14 @@ if(MSVC)
     set_property(TARGET kairos_core PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     target_compile_definitions(kairos_core PUBLIC UNICODE _UNICODE)
     target_compile_options(kairos_core PRIVATE /W4 /WX ${_kairos_estricto} /sdl /utf-8 /guard:cf)
-    target_link_options(kairos_core PRIVATE /guard:cf /DYNAMICBASE /NXCOMPAT)
     target_link_libraries(kairos_core PRIVATE user32 gdi32)
-    if(CMAKE_SIZEOF_VOID_P EQUAL 4)
-        target_link_options(kairos_core PRIVATE /SUBSYSTEM:WINDOWS,${_kairos_subsistema} /SAFESEH)
-    else()
-        target_link_options(kairos_core PRIVATE /SUBSYSTEM:WINDOWS,${_kairos_subsistema})
+    target_sources(kairos_core PRIVATE src/capture_dxgi.cpp)
+    # El SDK 7.1A de v141_xp no trae DXGI 1.2. Solo esta unidad necesita las
+    # declaraciones del SDK moderno, sin importar d3d11.dll ni dxgi.dll.
+    if(CMAKE_GENERATOR_TOOLSET STREQUAL "v141_xp")
+        set(_sdk "C:/Program Files (x86)/Windows Kits/10/Include/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}")
+        set_source_files_properties(src/capture_dxgi.cpp PROPERTIES
+            INCLUDE_DIRECTORIES "${_sdk}/um;${_sdk}/shared;${_sdk}/winrt")
     endif()
 else()
     target_compile_options(kairos_core PRIVATE -Wall -Wextra -Wpedantic -Werror)

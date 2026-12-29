@@ -57,17 +57,101 @@
     if (destino) destino.textContent = input.files.length ? input.files[0].name : 'Ningún archivo elegido';
   });
 
+  // La lista se reemplaza al actualizar. Delegamos los eventos en el documento.
+  function updateSelection(form) {
+    const all = form.querySelector('[data-todos]');
+    if (!all) return;
+    const count = form.querySelectorAll('[name=ids]:checked').length;
+    all.checked = count > 0 && count === form.querySelectorAll('[name=ids]').length;
+    all.indeterminate = count > 0 && !all.checked;
+    form.querySelector('[data-barra]').hidden = !count;
+    form.querySelectorAll('[data-cantidad]').forEach(el => {
+      el.textContent = count + (count === 1 ? ' seleccionado' : ' seleccionados');
+    });
+  }
+  window.addEventListener('pageshow', () => document.querySelectorAll('[data-lote]').forEach(updateSelection));
+  document.addEventListener('change', event => {
+    const form = event.target.closest('[data-lote]');
+    if (!form) return;
+    if (event.target.matches('[data-todos]')) {
+      form.querySelectorAll('[name=ids]').forEach(box => { box.checked = event.target.checked; });
+    }
+    updateSelection(form);
+  });
+  document.addEventListener('click', event => {
+    const open = event.target.closest('[data-eliminar]');
+    if (open) open.form.querySelector('dialog').showModal();
+    const cancel = event.target.closest('[data-cancelar]');
+    if (cancel) cancel.closest('dialog').close();
+  });
+  document.addEventListener('submit', event => {
+    const form = event.target;
+    if (!form.matches('[data-lote]')) return;
+    const confirm = form.querySelector('[name=confirmo]');
+    if (confirm) confirm.disabled = !(event.submitter && event.submitter.value === 'eliminar'
+                                     && form.querySelector('dialog').open);
+  });
+
+  // Solo se pide el secreto elegido. Limpiar también al abandonar la página o cambiar de pestaña.
+  document.querySelectorAll('[data-secreto]').forEach(form => {
+    const eye = form.querySelector('[data-ver]');
+    if (!eye) return;
+    const copy = form.querySelector('[data-copia-clave]');
+    const output = form.querySelector('output');
+    const status = form.querySelector('small');
+    let timer, pending;
+    function hide() {
+      clearTimeout(timer);
+      if (pending) pending.abort();
+      output.textContent = '••••••••';
+      eye.setAttribute('aria-pressed', 'false');
+      copy.disabled = true;
+      status.textContent = '';
+    }
+    window.addEventListener('pagehide', hide);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); });
+    eye.addEventListener('click', async () => {
+      if (!copy.disabled) return hide();
+      eye.disabled = true;
+      pending = new AbortController();
+      try {
+        const response = await fetch(form.action, { method: 'POST', body: new FormData(form),
+          credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', signal: pending.signal });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (pending.signal.aborted || document.hidden) return;
+        output.textContent = data.clave;
+        eye.setAttribute('aria-pressed', 'true');
+        copy.disabled = false;
+        timer = setTimeout(hide, 30000);
+      } catch (error) {
+        if (error.name !== 'AbortError') status.textContent = 'No se pudo mostrar la contraseña.';
+      } finally {
+        pending = null;
+        eye.disabled = false;
+      }
+    });
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(output.textContent);
+        status.textContent = 'Copiada';
+      } catch {
+        status.textContent = 'Seleccioná el texto para copiarlo.';
+      }
+    });
+  });
+
   // Actualización en vivo del tablero de equipos (cada 30 s, solo con la pestaña visible).
   var zonas = document.querySelectorAll('[data-vivo]');
   if (zonas.length && window.fetch && window.DOMParser) {
     setInterval(function () {
-      if (document.hidden) return;
+      if (document.hidden || document.querySelector('[data-lote] [name=ids]:checked')) return;
       var activo = document.activeElement;
       if (activo && /INPUT|SELECT|TEXTAREA/.test(activo.tagName)) return;
       fetch(window.location.href, { credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
         .then(function (r) { return r.ok ? r.text() : null; })
         .then(function (html) {
-          if (!html) return;
+          if (!html || document.querySelector('[data-lote] [name=ids]:checked')) return;
           var nuevas = new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[data-vivo]');
           if (nuevas.length !== zonas.length) return;
           zonas.forEach(function (zona, i) { zona.innerHTML = nuevas[i].innerHTML; });

@@ -51,7 +51,7 @@ class AltaTests(Base):
         primero = self.enroll(token).json()['codigo']
         r = self.enroll(token, {'version_kairos': '0.2.0'})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json(), {'codigo': primero, 'nuevo': False, 'intervalo': 30})
+        self.assertEqual(r.json(), {'codigo': primero, 'nuevo': False, 'intervalo': 30, 'cuenta': ''})
         self.assertEqual(Equipo.objects.count(), 1)
         self.assertEqual(Equipo.objects.get().version_kairos, '0.2.0')
 

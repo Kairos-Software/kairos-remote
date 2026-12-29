@@ -1,4 +1,4 @@
-"""Arma los ZIP de Windows para publicar en Descargas de producción (entrada 035).
+"""Arma los ejecutables de Windows para publicar en Descargas de producción (entrada 039).
 
 Usa los binarios del producto (presets vista-x86 y vista-x64, toolset v141_xp, Windows Vista SP2 a 11),
 que sin opciones se conectan a kairosremote.grupokairosarg.com. Antes de correrlo: probar-todo.ps1 en
@@ -6,7 +6,7 @@ TODO OK (compila y verifica los binarios para Vista).
 
     python scripts/empaquetar_produccion.py [CARPETA_DE_SALIDA]
 
-Deja, por arquitectura, KairosRemote-windows-<arq>.zip, su .sha256 y su .version. Por omisión los
+Deja, por arquitectura, KairosRemote-windows-<arq>.exe, su .sha256 y su .version. Por omisión los
 escribe en %LOCALAPPDATA%\\KairosRemote\\publicar, fuera del repositorio. Se suben a
 /proyectos-ks/kairos-remote/paquetes/ en la VPS (ver despliegue/README.md).
 """
@@ -15,24 +15,8 @@ import re
 import sys
 from hashlib import sha256
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARIOS = ('KairosRemote.exe', 'kairos_core.dll')
-LEEME = '''Kairos Remote {version} para Windows ({arq})
-=========================================
-
-1. Extraer esta carpeta completa (KairosRemote.exe y kairos_core.dll juntos).
-2. Abrir KairosRemote.exe. La primera vez se registra sola en el panel de soporte y muestra
-   el ID de 9 cifras de este equipo.
-3. Para recibir asistencia, compartir ese ID con el técnico. Nadie ve la pantalla hasta que
-   se acepta la solicitud, y se puede terminar la sesión en cualquier momento.
-
-Windows puede mostrar «Windows protegió su PC» porque la app todavía no tiene firma digital:
-«Más información» y luego «Ejecutar de todos modos».
-
-Funciona desde Windows Vista SP2 hasta Windows 11. Soporte: kairosremote.grupokairosarg.com
-'''
 
 
 def version():
@@ -42,18 +26,19 @@ def version():
 
 def empaquetar(arq, salida: Path, ver: str):
     origen = ROOT / 'motor' / 'build' / f'vista-{arq}' / 'Release'
-    for nombre in BINARIOS:
-        if not (origen / nombre).is_file():
-            sys.exit(f'Falta {origen / nombre}: compilar con scripts/probar-todo.ps1')
-    destino = salida / f'KairosRemote-windows-{arq}.zip'
+    ejecutable = origen / 'KairosRemote.exe'
+    if not ejecutable.is_file():
+        sys.exit(f'Falta {ejecutable}. Compilar el preset vista-{arq}.')
+    datos = ejecutable.read_bytes()
+    pe = int.from_bytes(datos[60:64], 'little')
+    maquina = int.from_bytes(datos[pe + 4:pe + 6], 'little')
+    if (datos[:2] != b'MZ' or datos[pe:pe + 4] != b'PE\0\0'
+            or maquina != {'x86': 0x14C, 'x64': 0x8664}[arq]
+            or b'kairos_core.dll' in datos.lower() or (ver + '\0').encode('utf-16le') not in datos):
+        sys.exit(f'{ejecutable} no corresponde a la versión portable {ver}.')
+    destino = salida / f'KairosRemote-windows-{arq}.exe'
     temporal = destino.with_suffix('.tmp')
-    with ZipFile(temporal, 'w', ZIP_DEFLATED) as zip_:
-        for nombre in BINARIOS:
-            zip_.write(origen / nombre, f'KairosRemote/{nombre}')
-        info = ZipInfo('KairosRemote/LEEME.txt', date_time=(2026, 1, 1, 0, 0, 0))
-        info.compress_type = ZIP_DEFLATED
-        zip_.writestr(info, LEEME.format(version=ver, arq='64 bits' if arq == 'x64' else '32 bits')
-                      .replace('\n', '\r\n').encode('utf-8'))
+    temporal.write_bytes(datos)
     temporal.replace(destino)
     digest = sha256(destino.read_bytes()).hexdigest()
     destino.with_suffix('.sha256').write_text(digest + '\n', encoding='ascii')

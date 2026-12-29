@@ -236,7 +236,7 @@ a.kpi:hover { transform: translateY(-2px); border-color: var(--linea-2); }
 .copiado { color: var(--verde) !important; border-color: rgba(25, 227, 160, .5) !important; }
 
 label { display: block; color: var(--suave); font-size: 13px; font-weight: 550; margin-bottom: 7px; }
-input[type=text], input[type=password], input[type=email], input[type=number], input[type=search], select, textarea {
+input[type=text], input[type=tel], input[type=password], input[type=email], input[type=number], input[type=search], select, textarea {
   width: 100%; height: 44px; padding: 0 14px; border-radius: 12px; font: inherit; color: var(--texto);
   background: rgba(4, 12, 26, .75); border: 1px solid var(--linea-2); transition: border-color .15s, box-shadow .15s;
 }
@@ -454,3 +454,81 @@ code { font-family: var(--mono); }
   .acciones .boton { flex: 1 1 auto; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Selección y fichas */
+.contenido { grid-template-columns: minmax(0, 1fr); }
+[data-lote] [hidden] { display: none; }
+[data-lote] input[type=checkbox] { width: 18px; height: 18px; margin: 0; flex: none; cursor: pointer; accent-color: var(--cian); }
+[data-lote] :is(tr,.item):has([name=ids]:checked) { background: rgba(0,188,233,.09); border-color: var(--linea-acento); }
+.seleccion { display: grid; gap: 12px; margin-bottom: 16px; }
+.lote { align-items: center; padding: 12px; border: 1px solid var(--linea-acento); background: #0a203a; border-radius: var(--radio-s); }
+.lote strong { color: var(--cian); font-size: 14px; margin-right: auto; }
+.asignar { flex: 1 1 290px; min-width: 0; }
+.asignar select { flex: 1 1 140px; min-width: 0; height: 36px; padding-block: 4px; }
+.lote dialog { position: fixed; background: #0a1b35; color: var(--texto); border: 1px solid var(--linea-2);
+  width: min(440px, 92vw); padding: 24px; border-radius: var(--radio); box-shadow: var(--sombra); }
+.lote dialog::backdrop { background: rgba(1,6,15,.78); backdrop-filter: blur(5px); }
+.listado-equipos td, .contacto, .secreto output, .pares label { overflow-wrap: anywhere; }
+.listado-equipos .chip, .heroe .chip, .paquete .chip { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.ficha-columnas .pares { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.ficha-columnas .pares .campo { display: flex; flex-direction: column; justify-content: flex-end; }
+.ficha-columnas .pares .campo:nth-last-child(-n+2) { grid-column: 1 / -1; }
+@media (max-width: 1100px) {
+  .ficha-columnas .inventario { display: contents; }
+  .ficha-columnas .inventario > section:not(:first-child) { order: 1; }
+}
+@media (max-width: 400px) { .ficha-columnas .pares { grid-template-columns: minmax(0,1fr); } }
+.contacto { font-size: 14px; display: grid; gap: 4px; }
+.campos.pares { grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 12px; }
+.pares .campo, .grilla > *, .pila > *, .pares select, .principal-celda > div { min-width: 0; }
+.pares .campo:has(textarea) { grid-column: 1 / -1; }
+.secreto { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.secreto output { flex: 1 1 100px; white-space: pre-wrap; user-select: all; }
+.secreto small:not(:empty) { flex-basis: 100%; color: var(--cian); }
+.secreto [aria-pressed=true] { color: var(--cian); border-color: var(--linea-acento); }
+.secreto button:disabled { opacity: .45; cursor: default; }
+@media (min-width: 1201px) {
+  .listado-equipos :is(th,td) { padding-inline: 7px; }
+  .listado-equipos .principal-celda { gap: 8px; }
+}
+@media (max-width: 480px) {
+  [data-lote] .tarjetas { grid-template-columns: minmax(0, 1fr); }
+  .lote strong, .lote .asignar { flex-basis: 100%; }
+}
+
+/* Página pública de descargas */
+.principal:has(.descargas) .contenido { align-self: center; }
+.descargas { width: 100%; max-width: 1240px; margin-inline: auto; display: grid; gap: clamp(28px,4vw,54px);
+  grid-template-columns: minmax(0,1fr); padding-bottom: 32px; }
+.descargas h2 { font-size: clamp(21px,2vw,28px); margin-bottom: 18px; }
+.descargas h3 { font-size: 18px; }
+.descargas p { color: var(--suave); line-height: 1.65; }
+.portada { display: grid; grid-template-columns: 1.1fr 1fr; align-items: center; gap: 20px; }
+.portada h1 { font-size: clamp(42px,5.6vw,82px); letter-spacing: -.055em; font-weight: 720; line-height: 1.1; }
+.portada h1 span { background: var(--marca); background-clip: text; color: transparent; }
+.portada p { max-width: 42ch; margin-top: 18px; font-size: clamp(18px,1.55vw,23px); color: var(--texto); line-height: 1.45; }
+.portada .instruccion { color: var(--suave); font-size: 15px; max-width: 54ch; margin-top: 12px; }
+.orbita { width: 100%; max-height: 320px; }
+.trio { display: grid; gap: 18px; grid-template-columns: repeat(3,minmax(0,1fr)); }
+.aviso-descarga { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; color: var(--ambar); }
+.aviso-descarga p { flex: 1 1 260px; }
+.descargas .paquete { background: linear-gradient(140deg,#102d4bb8,#08172dd9); padding: clamp(16px,2vw,26px); border-top-color: var(--linea-acento); }
+.descargas .paquete:hover { border-color: var(--linea-acento); box-shadow: 0 0 34px #00bce91a; }
+.descargas .paquete .cab b { font-size: clamp(16px,1.35vw,20px); white-space: normal; line-height: 1.3; }
+.descargas .paquete .cab small { display: block; margin-top: 4px; }
+.descargas .paquete .pie { padding-top: 16px; }
+.ayuda-exe { margin-top: 18px; font-size: 14px; }
+.conexion { text-align: center; background: radial-gradient(ellipse at top,#007bd52b,transparent 74%),var(--vidrio); }
+.conexion svg { width: min(85%,236px); color: var(--cian); filter: drop-shadow(0 0 10px #00d5ff44); margin-bottom: 8px; }
+.conexion p, .beneficios p { margin-top: 8px; font-size: 14px; }
+.beneficios { border-top: 1px solid var(--linea-2); padding-top: 32px; gap: 32px; }
+.beneficios .ico { width: 26px; height: 26px; color: var(--cian); margin-bottom: 8px; }
+@keyframes flujo { to { stroke-dashoffset: -60; } }
+@media (prefers-reduced-motion: no-preference) { .flujo { animation: flujo 4s linear infinite; } }
+@media (max-width: 840px), (min-width: 961px) and (max-width: 1130px) {
+  .portada, .trio { grid-template-columns: minmax(0,1fr); }
+  .orbita { max-height: 180px; }
+  .portada { gap: 10px; }
+  .descargas { gap: 26px; }
+  .descargas .paquete .icono-caja { width: 42px; height: 42px; }
+}

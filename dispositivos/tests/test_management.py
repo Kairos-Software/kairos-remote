@@ -54,7 +54,31 @@ class ManagementTests(TestCase):
 
 
 class ProduccionDescargasTests(TestCase):
-    """Producción sirve solo los ZIP de producción; nunca los de laboratorio, que apuntan a la PC local."""
+    """Producción sirve los EXE o ZIP de producción; nunca los de laboratorio, que apuntan a la PC local."""
+
+    def test_portable_preferido_y_hash_obligatorio(self):
+        ServerConfig.objects.create(pk=1, downloads_enabled=True)
+        with TemporaryDirectory() as d, override_settings(BASE_DIR=Path(d) / 'codigo', PRODUCCION=True):
+            folder = Path(d) / 'paquetes'
+            folder.mkdir()
+            for arch in ['x86', 'x64']:
+                path = folder / f'KairosRemote-windows-{arch}.exe'
+                path.with_suffix('.zip').write_bytes(b'zip')
+                path.write_bytes(b'portable')
+                path.with_suffix('.version').write_text('0.3.0')
+                url = '/descargas/' + arch + '/'
+                self.assertEqual(self.client.get(url).status_code, 404)
+                path.with_suffix('.sha256').write_text(sha256(b'portable').hexdigest())
+                response = self.client.get(url)
+                self.assertEqual(response.content, b'portable')
+                self.assertIn(path.name, response['Content-Disposition'])
+                self.assertEqual(response['Content-Type'], 'application/octet-stream')
+                page = self.client.get('/descargas/')
+                for text in ['Descargar EXE', 'Versión 0.3.0', 'se ejecuta sin instalar', 'TLS 1.3',
+                             'De PC a Android', 'De Android a PC', 'De PC a PC', 'VP8']:
+                    self.assertContains(page, text)
+                path.write_bytes(b'alterado')
+                self.assertEqual(self.client.get(url).status_code, 404)
 
     def test_solo_paquetes_de_produccion(self):
         ServerConfig.objects.create(pk=1, downloads_enabled=True)

@@ -11,6 +11,7 @@
 //   --clave-alta CLAVE  cabecera X-Kairos-Alta, si el panel la exige
 //   --datos CARPETA     carpeta de datos distinta (pruebas)
 #include "identidad.h"
+#include "installation.h"
 #include "inventario.h"
 #include "raices_panel.h"
 #include "sesion.h"
@@ -53,6 +54,21 @@ Configuracion g_config;
 ConfigSesiones g_sesiones;
 RectF boton;
 bool prueba = false;
+bool background = false, uninstallRequested = false, standardLaunch = true;
+bool profileIntegration = false;
+constexpr UINT kTray = WM_APP + 4;
+
+bool tray(HWND window, DWORD action) {
+    NOTIFYICONDATAW info{};
+    info.cbSize = NOTIFYICONDATAW_V2_SIZE;
+    info.hWnd = window;
+    info.uID = 1;
+    info.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+    info.uCallbackMessage = kTray;
+    info.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
+    wcscpy_s(info.szTip, L"Kairos Remote · Abrir");
+    return Shell_NotifyIconW(action, &info) != FALSE;
+}
 bool copiado = false;
 Image* logo = nullptr;
 IStream* datosLogo = nullptr;
@@ -188,6 +204,8 @@ void texto(Graphics& g, const std::wstring& t, const wchar_t* familia, INT estil
 
 #include "clipboard.inc"
 #include "sesion_ui.inc"
+#include "settings_ui.inc"
+#include "dialogs.inc"
 
 void dibujar(HDC hdc, int ancho, int alto) {
     if (ancho <= 0 || alto <= 0) return;
@@ -230,13 +248,22 @@ void dibujar(HDC hdc, int ancho, int alto) {
         }
     }
 
-    if (destinationPassword && (settingsOpen || page)) ShowWindow(destinationPassword, SW_HIDE);
+    if (destinationPassword && (settingsOpen || page)) {
+        SendMessageW(destinationPassword, EM_SETPASSWORDCHAR, L'•', 0);
+        ShowWindow(destinationPassword, SW_HIDE);
+    }
     if (!settingsOpen) {
         paintHome(g, W, H, v, p);
         if (destinationPassword && !page) {
-            SetWindowPos(destinationPassword, nullptr, static_cast<int>(passwordBox.X), static_cast<int>(passwordBox.Y),
-                         static_cast<int>(passwordBox.Width), static_cast<int>(passwordBox.Height),
-                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            const int size = static_cast<int>(std::clamp(passwordBox.Height * .42f, 10.f, 21.f));
+            if (size != homeSize) {
+                HFONT font = editFont(size);
+                SendMessageW(destinationPassword, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+                if (homeFont) DeleteObject(homeFont);
+                homeFont = font;
+                homeSize = size;
+            }
+            positionEdit(destinationPassword, passwordBox, homeEye.Width + 4, size);
         }
         return;
     }
@@ -297,22 +324,22 @@ void copiar_codigo(HWND hwnd) {
 
 void togglePreferences(HWND hwnd) {
     settingsOpen = !settingsOpen;
+    SendMessageW(destinationPassword, EM_SETPASSWORDCHAR, L'•', 0);
+    settingsMessage.clear();
     InvalidateRect(hwnd, nullptr, FALSE);
 }
 
 LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
-        case WM_CTLCOLOREDIT:
-            if (reinterpret_cast<HWND>(lp) == destinationPassword) {
-                HDC dc = reinterpret_cast<HDC>(wp);
-                SetTextColor(dc, RGB(230, 244, 255));
-                SetBkColor(dc, RGB(4, 12, 26));
-                SetDCBrushColor(dc, RGB(4, 12, 26));
-                return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
-            }
-            return DefWindowProcW(hwnd, msg, wp, lp);
+        case WM_CTLCOLOREDIT: return editColor(wp);
+        case WM_CLOSE:
+            if (profileIntegration && !installation::current() && !installation::installed() &&
+                !GetPrivateProfileIntW(L"Kairos", L"skipInstall", 0, preferences.c_str()))
+                showDialog(DialogMode::Install);
+            DestroyWindow(hwnd);
+            return 0;
         case WM_CLIPBOARDUPDATE:
-            clip.retries = 0;
+            if (!clip.writing) clip.retries = 0;
             syncClipboard(hwnd);
             return 0;
         case WM_APP_ESTADO:
@@ -372,7 +399,7 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_TIMER:
-            if (wp == 2) { syncClipboard(hwnd); return 0; }
+            if (wp == 2 || wp == 3) { syncClipboard(hwnd); return 0; }
             KillTimer(hwnd, 1);
             copiado = false;
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -383,8 +410,8 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 const REAL x = static_cast<REAL>(LOWORD(lp)), y = static_cast<REAL>(HIWORD(lp));
                 if(backBox.Contains(x,y)) togglePreferences(hwnd);
                 else {
-                    for(int i=0;i<10;++i) if(groupBox[i].Contains(x,y)) {
-                        selected=i; focused=0;
+                    for(int i=0;i<SectionCount;++i) if(groupBox[i].Contains(x,y)) {
+                        selected=i; focused=0; settingsMessage.clear();
                         InvalidateRect(hwnd,nullptr,FALSE);
                         return 0;
                     }
@@ -408,6 +435,8 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     if(recentBox.Contains(x,y))page=1;
                     if(boton.Contains(x,y))copiar_codigo(hwnd);
                     if(entryBox.Contains(x,y))editing=true;
+                    if(homeEye.Contains(x,y)) toggleEye(destinationPassword);
+                    else if(passwordBox.Contains(x,y)) SetFocus(destinationPassword);
                     if(requestBox.Contains(x,y))validateTarget();
                 }
                 InvalidateRect(hwnd,nullptr,FALSE);
@@ -429,7 +458,10 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             else if(settingsOpen) {
                 if(wp==VK_ESCAPE)togglePreferences(hwnd);
                 if(wp==VK_LEFT || wp==VK_RIGHT){
-                    selected=(selected+(wp==VK_LEFT?9:1))%10;
+                    int position = 0;
+                    while (sectionOrder[position] != selected) ++position;
+                    selected = sectionOrder[(position + (wp == VK_LEFT ? SectionCount - 1 : 1)) % SectionCount];
+                    settingsMessage.clear();
                     focused=0;
                 }
                 if(wp==VK_DOWN || wp==VK_UP || wp==VK_TAB){
@@ -442,10 +474,17 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 InvalidateRect(hwnd,nullptr,FALSE);
             }
             else if(wp==VK_TAB && !page) SetFocus(destinationPassword);
-            else if(wp==VK_ESCAPE){ SetWindowTextW(destinationPassword, L""); page=0; target.clear(); feedback.clear(); editing=false; InvalidateRect(hwnd,nullptr,FALSE); }
+            else if(wp==VK_ESCAPE){ SendMessageW(destinationPassword, EM_SETPASSWORDCHAR, L'•', 0); SetWindowTextW(destinationPassword, L""); page=0; target.clear(); feedback.clear(); editing=false; InvalidateRect(hwnd,nullptr,FALSE); }
             else if (wp == 'C' && (GetKeyState(VK_CONTROL) & 0x8000) != 0) copiar_codigo(hwnd);
             return 0;
+        case kTray:
+            if (lp == WM_LBUTTONUP || lp == WM_RBUTTONUP) {
+                ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+                SetForegroundWindow(hwnd);
+            }
+            return 0;
         case WM_DESTROY:
+            if (background) tray(hwnd, NIM_DELETE);
             watchClipboard(hwnd, EstadoSesion{});
             terminar_sesion();
             PostQuitMessage(0);
@@ -486,6 +525,9 @@ bool configurar(Configuracion* c) {
     for (int i = 1; i < argc && ok; ++i) {
         const std::wstring a = argv[i];
         const bool hay_valor = i + 1 < argc;
+        if (a == L"/segundo-plano") { background = true; continue; }
+        if (a == L"/desinstalar" && argc == 2) { uninstallRequested = true; continue; }
+        standardLaunch = false;
         if (a == L"--demo-local") {
             prueba = true;
         } else if (a == L"--panel" && hay_valor) {
@@ -540,12 +582,35 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
     if (!IsProcessDPIAware()) SetProcessDPIAware();
     if (!configurar(&g_config)) return 2;
 
+    profileIntegration = g_config.carpeta == carpeta_datos_predeterminada() && standardLaunch;
+    if (uninstallRequested) {
+        if (!installation::current()) return 2;
+        if (MessageBoxW(nullptr, L"¿Desinstalar Kairos Remote? Se conservará la identidad de este usuario.",
+                        L"Kairos Remote", MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
+        HANDLE active = OpenMutexW(SYNCHRONIZE, FALSE, installation::mutex_name().c_str());
+        if (active) {
+            CloseHandle(active);
+            error_y_salir(L"Cerrá Kairos Remote antes de desinstalarlo.");
+            return 2;
+        }
+        if (installation::uninstall()) return 0;
+        error_y_salir(L"No se pudo completar la desinstalación.");
+        return 2;
+    }
+    if (profileIntegration && !installation::current() && installation::installed() && !background &&
+        installation::launch()) return 0;
+
     // Una sola ventana por usuario con la carpeta de datos habitual.
     HANDLE unica = nullptr;
     if (g_config.carpeta == carpeta_datos_predeterminada()) {
-        unica = CreateMutexW(nullptr, TRUE, L"Local\\KairosRemote.Principal");
+        unica = CreateMutexW(nullptr, TRUE, installation::mutex_name().c_str());
+        if (!unica) { error_y_salir(L"No se pudo comprobar la instancia de este usuario."); return 2; }
         if (unica != nullptr && GetLastError() == ERROR_ALREADY_EXISTS) {
-            HWND otra = FindWindowW(kClase, nullptr);
+            HWND otra = nullptr;
+            for (unsigned i = 0; !otra && i < 40; ++i) {
+                otra = FindWindowW(kClase, nullptr);
+                if (!otra) Sleep(50);
+            }
             if (otra != nullptr) {
                 ShowWindow(otra, SW_SHOWMAXIMIZED);
                 SetForegroundWindow(otra);
@@ -590,10 +655,11 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
     destinationPassword = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL,
                                           0, 0, 0, 0, hwnd, nullptr, instancia, nullptr);
     if (!destinationPassword) { error_y_salir(L"No se pudo crear el campo de contraseña."); return 3; }
-    SendMessageW(destinationPassword, EM_SETPASSWORDCHAR, L'*', 0);
+    SendMessageW(destinationPassword, EM_SETPASSWORDCHAR, L'•', 0);
     SendMessageW(destinationPassword, EM_SETLIMITTEXT, 129, 0);
-    SendMessageW(destinationPassword, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), FALSE);
-    ShowWindow(hwnd, SW_SHOWMAXIMIZED);  // requisito: ocupa toda la pantalla
+    oldEdit = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(destinationPassword, GWLP_WNDPROC,
+                                                         reinterpret_cast<LONG_PTR>(homeEditProc)));
+    if (!background || !tray(hwnd, NIM_ADD)) ShowWindow(hwnd, SW_SHOWMAXIMIZED);
     UpdateWindow(hwnd);
 
     g_principal = hwnd;
@@ -616,6 +682,7 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
 
     detener_sesiones(2000);
     detener_trabajador(3000);
+    if (homeFont) DeleteObject(homeFont);
     delete logo;
     delete icono;
     if (datosIcono) datosIcono->Release();

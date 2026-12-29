@@ -142,9 +142,25 @@ class Visor : Activity() {
         Sesiones.escuchar(alCambiar)
         principal.removeCallbacks(cortarEnSegundoPlano)
         if (Sesiones.rol != ClienteRelay.Rol.VIENDO) finish() else actualizarBarra()
+        getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(alCopiar)
+    }
+
+    // Portapapeles automático (entrada 039): lo que se copia en el teléfono mientras el visor está a
+    // la vista pasa solo al otro equipo. Android solo deja leerlo con la app en primer plano.
+    private val alCopiar = ClipboardManager.OnPrimaryClipChangedListener { sincronizarPortapapeles() }
+
+    private fun textoDelPortapapeles(): String = runCatching {
+        getSystemService(ClipboardManager::class.java).primaryClip
+            ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+    }.getOrDefault("")
+
+    private fun sincronizarPortapapeles() {
+        if (!Sesiones.comparteTexto) return
+        Sesiones.sincronizarPortapapeles(textoDelPortapapeles())
     }
 
     override fun onStop() {
+        runCatching { getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(alCopiar) }
         Sesiones.dejar(alCambiar)
         soltarTodo()
         // Fuera de la vista no tiene sentido seguir recibiendo video: un minuto de margen y se corta.
@@ -161,7 +177,7 @@ class Visor : Activity() {
 
     override fun onWindowFocusChanged(conFoco: Boolean) {
         super.onWindowFocusChanged(conFoco)
-        if (conFoco) pantallaCompleta()
+        if (conFoco) { pantallaCompleta(); sincronizarPortapapeles() }
     }
 
     @Deprecated("Atrás termina la sesión")
@@ -428,8 +444,7 @@ class Visor : Activity() {
     }
 
     private fun pegar() {
-        val clip = getSystemService(ClipboardManager::class.java).primaryClip
-        val t = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        val t = textoDelPortapapeles()
         if (t.isEmpty()) { Toast.makeText(this, "El portapapeles del teléfono está vacío.", Toast.LENGTH_SHORT).show(); return }
         if (!Sesiones.enviarPortapapeles(t)) return
         if (Sesiones.controla) {  // Ctrl+V en el otro equipo

@@ -2,29 +2,61 @@
 
 Un Equipo es una instalación de Kairos Remote. Se crea solo, cuando la app se da de alta
 (POST /api/v1/enroll). Su ID público (`codigo`, 9 cifras) es único, no cambia y no se reutiliza:
-las bajas son lógicas. En PostgreSQL un trigger (migración 0002) impide cambiar el código o la
-identidad y borrar filas, aunque se intente desde fuera de Django.
+las bajas son lógicas y las eliminaciones explícitas dejan reservado el código.
 """
+import re
+import secrets
 import uuid
 
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
 
 class Cliente(models.Model):
-    nombre = models.CharField('nombre', max_length=120, unique=True)
+    numero = models.PositiveIntegerField('número de cliente', unique=True, editable=False)
+    apellido = models.CharField(max_length=120, blank=True)
+    nombre = models.CharField(max_length=120, blank=True)
+    familia = models.CharField('apellido de la familia', max_length=120, blank=True)
+    direccion = models.CharField('dirección', max_length=200, blank=True)
+    provincia = models.CharField(max_length=100, blank=True)
+    pais = models.CharField('país', max_length=100, default='Argentina', blank=True)
+    celular = models.CharField('celular / WhatsApp', max_length=40, blank=True)
+    correo = models.EmailField(blank=True)
     notas = models.TextField('notas', blank=True)
     creado = models.DateTimeField('creado', auto_now_add=True)
 
     class Meta:
-        ordering = ['nombre']
+        ordering = ['apellido', 'nombre', 'numero']
+        constraints = [models.CheckConstraint(condition=models.Q(numero__range=(100000, 999999)),
+                                              name='cliente_numero_6_cifras')]
         verbose_name = 'cliente'
         verbose_name_plural = 'clientes'
 
     def __str__(self):
-        return self.nombre
+        return f'{self.nombre_completo} · {self.numero}'
+
+    @property
+    def nombre_completo(self):
+        return ', '.join(filter(None, (self.apellido, self.nombre)))
+
+    @property
+    def whatsapp(self):
+        return re.sub('[^0-9]', '', self.celular)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding or self.numero is not None:
+            return super().save(*args, **kwargs)
+        for _ in range(64):
+            self.numero = 100000 + secrets.randbelow(900000)
+            try:
+                with transaction.atomic():
+                    return super().save(*args, **kwargs)
+            except IntegrityError:
+                if not Cliente.objects.filter(numero=self.numero).exists():
+                    raise
+        raise IntegrityError('No se pudo asignar un número de cliente.')
 
 
 class EquipoQuerySet(models.QuerySet):
@@ -74,14 +106,26 @@ class Equipo(models.Model):
     # Datos manuales: solo se cambian desde el panel; la señal de la app nunca los pisa.
     alias = models.CharField('alias', max_length=120, blank=True)
     cliente = models.ForeignKey(Cliente, verbose_name='cliente', null=True, blank=True,
-                                on_delete=models.PROTECT, related_name='equipos')
+                                on_delete=models.SET_NULL, related_name='equipos')
+    cuenta = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                               related_name='equipos_vinculados', editable=False)
+    tipo = models.CharField('tipo de equipo', max_length=16, blank=True, choices=[
+        ('pc', 'PC de escritorio'), ('notebook', 'Notebook'), ('all_in_one', 'All-in-one'),
+        ('servidor', 'Servidor'), ('celular', 'Celular'), ('tablet', 'Tablet'), ('otro', 'Otro')])
+    marca = models.CharField(max_length=128, blank=True)
+    modelo_manual = models.CharField('modelo', max_length=128, blank=True)
+    serie = models.CharField('número de serie', max_length=128, blank=True)
+    parte = models.CharField('número de parte', max_length=128, blank=True)
+    usuario_cifrado = models.BinaryField(blank=True, default=bytes)
+    remoto_cifrado = models.BinaryField(blank=True, default=bytes)
 
     objects = EquipoQuerySet.as_manager()
 
     class Meta:
         verbose_name = 'equipo'
         verbose_name_plural = 'equipos'
-        permissions = [('dar_baja_equipo', 'Puede dar de baja o reactivar equipos')]
+        permissions = [('dar_baja_equipo', 'Puede dar de baja o reactivar equipos'),
+                       ('ver_contrasenas', 'Puede ver las contraseñas de equipos')]
         constraints = [
             models.CheckConstraint(condition=models.Q(codigo__gte=100000000, codigo__lte=999999999),
                                    name='equipo_codigo_9_cifras'),

@@ -42,6 +42,9 @@ class Ajustes : Activity() {
     private lateinit var configure: Button
     private lateinit var remove: Button
     private lateinit var deviceId: TextView
+    private lateinit var accountState: TextView
+    private lateinit var accountForm: LinearLayout
+    private lateinit var accountLogout: Button
     private var dialog: AlertDialog? = null
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density + 0.5f).toInt()
@@ -141,6 +144,7 @@ class Ajustes : Activity() {
             setOnClickListener { finish() }
         }, WRAP_CONTENT, WRAP_CONTENT)
         root.line("Ajustes", 28, Color.WHITE)
+        root.account()
         root.assistance()
         root.permissions()
         root.security()
@@ -161,7 +165,73 @@ class Ajustes : Activity() {
         super.onResume()
         refreshPermissions()
         refreshAccess()
+        refreshAccount()
         showId()
+    }
+
+    // ---- Cuenta del panel (entrada 039) ----------------------------------------------------
+
+    private fun LinearLayout.account() = with(card("Cuenta")) {
+        accountState = line("", 15, Color.WHITE)
+        line("Iniciá sesión con tu usuario del panel web para que este dispositivo quede en tu cuenta. " +
+            "La contraseña no se guarda en el teléfono.")
+        accountForm = LinearLayout(this@Ajustes).apply { orientation = LinearLayout.VERTICAL }
+        addView(accountForm, MATCH_PARENT, WRAP_CONTENT)
+        val user = EditText(this@Ajustes).apply {
+            hint = "Usuario"; setSingleLine(); setTextColor(Color.WHITE); setHintTextColor(secondary)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            filters = arrayOf(android.text.InputFilter.LengthFilter(150))
+        }
+        val pass = accountForm.passwordField("Contraseña")
+        accountForm.addView(user, 0, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        lateinit var login: Button
+        login = accountForm.action("Iniciar sesión") {
+            val u = user.text.toString().trim()
+            val c = pass.text.toString()
+            if (u.isEmpty() || c.isEmpty()) {
+                Toast.makeText(this@Ajustes, "Escribí usuario y contraseña.", Toast.LENGTH_SHORT).show()
+                return@action
+            }
+            login.isEnabled = false
+            accountState.text = "Verificando…"
+            Thread {
+                val r = runCatching { Panel.post("vincular", org.json.JSONObject().put("usuario", u).put("clave", c)) }.getOrNull()
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    login.isEnabled = true
+                    pass.text.clear()
+                    if (r?.estado == 200 && r.json != null) {
+                        prefs.cuenta = r.json.optString("cuenta", u)
+                        prefs.cuentaNombre = r.json.optString("nombre", "")
+                        user.text.clear()
+                    } else Toast.makeText(this@Ajustes, Panel.textoError(r), Toast.LENGTH_LONG).show()
+                    refreshAccount()
+                }
+            }.start()
+        }
+        accountLogout = action("Cerrar sesión", false) {
+            accountLogout.isEnabled = false
+            Thread {
+                val r = runCatching { Panel.post("desvincular", org.json.JSONObject()) }.getOrNull()
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    accountLogout.isEnabled = true
+                    if (r?.estado == 200) { prefs.cuenta = ""; prefs.cuentaNombre = "" }
+                    else Toast.makeText(this@Ajustes, Panel.textoError(r), Toast.LENGTH_LONG).show()
+                    refreshAccount()
+                }
+            }.start()
+        }
+    }
+
+    private fun refreshAccount() {
+        val vinculado = prefs.cuenta.isNotEmpty()
+        accountState.text = if (vinculado)
+            "●  Vinculado a " + (if (prefs.cuentaNombre.isNotEmpty()) "${prefs.cuentaNombre} (${prefs.cuenta})" else prefs.cuenta)
+            else "Sin cuenta vinculada"
+        accountState.setTextColor(if (vinculado) accent else secondary)
+        accountForm.visibility = if (vinculado) View.GONE else View.VISIBLE
+        accountLogout.visibility = if (vinculado) View.VISIBLE else View.GONE
     }
 
     private fun showId() {

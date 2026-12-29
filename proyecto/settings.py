@@ -139,6 +139,8 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = 'same-origin'
 SESSION_COOKIE_HTTPONLY = True
 
+KAIROS_CLAVE_SECRETOS = os.environ.get('KAIROS_CLAVE_SECRETOS', '')
+
 # Parámetros propios de Kairos Remote.
 KAIROS = {
     # Un equipo figura "en línea" si envió señal en este plazo. La app la envía cada INTERVALO_SENAL.

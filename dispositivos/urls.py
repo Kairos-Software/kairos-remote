@@ -6,6 +6,9 @@ from . import vistas
 from . import management_views as manage
 
 urlpatterns = [
+    path('clientes/acciones/', manage.client_action, name='client_action'),
+    path('equipos/acciones/', vistas.equipment_action, name='equipment_action'),
+    path('equipos/<uuid:pk>/contrasena/', vistas.reveal, name='reveal'),
     path('clientes/', manage.clients, name='clients'),
     path('clientes/<int:pk>/', manage.clients, name='client_edit'),
     path('clientes/<int:pk>/eliminar/', manage.client_delete, name='client_delete'),

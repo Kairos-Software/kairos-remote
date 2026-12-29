@@ -1,0 +1,27 @@
+"""Cifrado de las dos contraseñas manuales de cada ficha."""
+import base64
+import hmac
+
+from cryptography.fernet import Fernet
+from django.conf import settings
+from django.core.checks import Error, Warning, register
+
+
+def cipher():
+    key = settings.KAIROS_CLAVE_SECRETOS
+    if not key:
+        digest = hmac.digest(settings.SECRET_KEY.encode(), b'kairos-remote/secretos/v1', 'sha256')
+        key = base64.urlsafe_b64encode(digest)
+    return Fernet(key)
+
+
+@register(deploy=True)
+def check_secret_key(app_configs, **kwargs):
+    if not settings.KAIROS_CLAVE_SECRETOS:
+        return [Warning('Sin KAIROS_CLAVE_SECRETOS se deriva la clave de SECRET_KEY. '
+                        'Si la cambiás, perderás acceso a las contraseñas.', id='dispositivos.W001')]
+    try:
+        cipher()
+    except (ValueError, TypeError):
+        return [Error('KAIROS_CLAVE_SECRETOS debe ser una clave Fernet.', id='dispositivos.E001')]
+    return []

@@ -1,0 +1,40 @@
+{% csrf_token %}
+<div class="seleccion">
+  <label class="confirmar"><input type="checkbox" data-todos> Seleccionar todos los visibles</label>
+  <div class="acciones lote" data-barra hidden>
+    <strong aria-live="polite" data-cantidad></strong>
+    {% if seccion == 'equipos' %}
+      {% if perms.dispositivos.change_equipo %}
+      <div class="acciones asignar">
+        <select name="cliente" aria-label="Cliente para la selección">
+          <option value="">Sin asignar</option>
+          {% for c in filtro.cliente.field.queryset %}<option value="{{ c.pk }}">{{ c }}</option>{% endfor %}
+        </select>
+        <button class="boton chico" name="accion" value="asignar">Asignar cliente</button>
+      </div>
+      {% endif %}
+      {% if perms.dispositivos.dar_baja_equipo %}
+        {% if request.GET.estado == 'baja' %}
+        <button class="boton secundario chico" name="accion" value="reactivar">Reactivar</button>
+        {% else %}
+        <button class="boton secundario chico" name="accion" value="desactivar">Desactivar</button>
+        {% endif %}
+      {% endif %}
+    {% endif %}
+    {% if seccion == 'equipos' and perms.dispositivos.delete_equipo or seccion == 'clientes' and perms.dispositivos.delete_cliente %}
+    <button class="boton peligro chico" type="button" data-eliminar><svg class="ico s"><use href="#i-borrar"/></svg>Eliminar</button>
+    <dialog aria-labelledby="titulo-eliminar">
+      <div class="pila">
+        <h2 id="titulo-eliminar">Eliminar {{ seccion }}</h2>
+        <p>Vas a eliminar <b data-cantidad></b>. Esta acción es permanente.</p>
+        <p class="suave">{% if seccion == 'clientes' %}Sus equipos quedarán sin asignar.{% else %}Los IDs quedarán reservados. Si hay equipos con historial de sesiones, desactivalos en su lugar.{% endif %}</p>
+        <div class="acciones">
+          <button type="button" class="boton secundario" data-cancelar autofocus>Cancelar</button>
+          <input type="hidden" name="confirmo" value="si" disabled>
+          <button class="boton peligro" name="accion" value="eliminar">Eliminar definitivamente</button>
+        </div>
+      </div>
+    </dialog>
+    {% endif %}
+  </div>
+</div>

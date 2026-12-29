@@ -89,7 +89,7 @@ typedef struct kr_image {
     uint32_t stride;       /* bytes por fila */
 } kr_image;
 
-/* Abre el monitor principal con GDI (compatible con Windows 7). El proceso que llama
+/* Abre el monitor principal con duplicación DXGI o GDI (desde Vista). El proceso que llama
  * debe declararse consciente de DPI para obtener la resolución real. */
 KR_API kr_status kr_capturer_open(kr_capturer** out);
 KR_API kr_status kr_capturer_frame(kr_capturer* capturer, kr_image* image);
@@ -366,7 +366,15 @@ KR_API kr_status kr_panel_build_hardware_request(kr_panel_op op, const char* hos
                                                  const kr_hardware* hardware, char* out, size_t out_size,
                                                  size_t* written);
 
+/* Ambos textos nulos desvinculan. Para vincular se exigen los dos en UTF-8.
+ * El llamador debe borrar la petición después del intercambio. */
+KR_API kr_status kr_panel_build_account_request(const char* host, const uint8_t device_token[KR_DEVICE_TOKEN_SIZE],
+                                                const char* username, const char* password,
+                                                char* out, size_t out_size, size_t* written);
+
 typedef struct kr_panel_reply {
+    char account[601];   /* hasta 150 caracteres UTF-8 */
+    char name[1205];     /* nombre y apellido del panel */
     int http_status;     /* 200, 201, 403, ... */
     uint32_t code;       /* ID de 9 cifras; 0 si la respuesta no es 2xx */
     uint32_t interval;   /* segundos entre señales, acotado a [MIN, MAX]; 30 si no vino */

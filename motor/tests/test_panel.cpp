@@ -141,6 +141,37 @@ std::string http(const char* status_line, const std::string& body, bool with_len
     return r + "\r\n" + body;
 }
 
+void test_account() {
+    kr_panel_reply r{};
+    auto run = [&](const std::string& body) { return parse(http("HTTP/1.0 200 OK", body), 0, &r); };
+    const char* escapedName = R"({"codigo":123456789,"cuenta":"lucía","nombre":"Luc\u00eda \ud83d\ude00"})";
+    CHECK(run(R"({"codigo":"123456789","cuenta":"ana"})") == KR_OK && r.code == 123456789);
+    CHECK(run(R"({"codigo":"12345678x","cuenta":"ana"})") == KR_ERR_FORMAT);
+    CHECK(run(escapedName) == KR_OK);
+    CHECK(!std::strcmp(r.account, "lucía") && !std::strcmp(r.name, "Lucía 😀"));
+    CHECK(run(R"({"codigo":123456789})") == KR_OK && !*r.name && !*r.account);
+    for (const char* field : {R"("cuenta":null)", R"("nombre":"\ud800")", R"("cuenta":"a","cuenta":"b")",
+                              R"("nombre":"\u0000")", R"("nombre":3)", "\"cuenta\":\"\xff\""}) {
+        CHECK(run(std::string("{\"codigo\":123456789,") + field + "}") == KR_ERR_FORMAT);
+        CHECK(!*r.name && !*r.account);
+    }
+    CHECK(run("{\"codigo\":123456789,\"cuenta\":\"" + std::string(151, 'x') + "\"}") == KR_ERR_FORMAT);
+    char out[4096];
+    size_t n;
+    auto build_account = [&](const char* user, const char* pass) {
+        return kr_panel_build_account_request("local", kToken, user, pass, out, sizeof out, &n);
+    };
+    CHECK(build_account("josé", "prueba\"😀") == KR_OK);
+    const std::string req(out, n);
+    CHECK(req.find("POST /api/v1/vincular HTTP/1.0") == 0 && req.find("Authorization: Bearer ") != std::string::npos);
+    const char* expectedBody = R"({"usuario":"josé","clave":"prueba\"😀"})";
+    CHECK(body_of(req) == expectedBody);
+    CHECK(build_account(nullptr, nullptr) == KR_OK && std::string(out, n).find("POST /api/v1/desvincular ") == 0);
+    CHECK(build_account(nullptr, "x") == KR_ERR_ARGUMENT && !n);
+    CHECK(build_account("x", std::string(129, 'x').c_str()) == KR_ERR_ARGUMENT && !n);
+    CHECK(build_account("x", "") == KR_ERR_ARGUMENT && !n);
+}
+
 void test_parse_ok() {
     kr_panel_reply rep;
     const std::string r = http("HTTP/1.1 201 Created", "{\"codigo\": 140256574, \"nuevo\": true, \"intervalo\": 30}");
@@ -341,6 +372,7 @@ int main() {
     test_build_heartbeat_and_empty();
     test_build_truncates_by_code_points();
     test_build_rejects_invalid();
+    test_account();
     test_parse_ok();
     test_parse_errors_status();
     test_parse_rejects_malformed();

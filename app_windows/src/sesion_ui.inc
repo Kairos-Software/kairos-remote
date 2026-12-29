@@ -28,6 +28,7 @@ NavigationButton navigation[] = {
 RectF avisoSi, avisoNo, avisoVer, visorFin;
 uint32_t noticeGeneration = 0, viewerGeneration = 0;
 RECT imageRect{};
+ViewerFrame visible;
 Pressed sent;
 bool moving = false;
 kr_msg_input nextMove{};
@@ -93,9 +94,10 @@ void dibujarAviso(HDC hdc, REAL W, REAL H) {
         avisoNo = RectF(m, yb, bw, hb);
         avisoVer = RectF(m + bw + 12.f * u, yb, bw, hb);
         avisoSi = RectF(W - m - bw, yb, bw, hb);
-        botonMarca(g, avisoVer, L"Solo ver", IcoEquipo, false, hoverAviso == 3, 14.f * u);
+        const bool suggestControl = groups[Security].fields[2].value && (s.permisos & KR_PERM_CONTROL);
+        botonMarca(g, avisoVer, L"Solo ver", IcoEquipo, !suggestControl, hoverAviso == 3, 14.f * u);
         botonMarca(g, avisoNo, L"Rechazar", IcoCruz, false, hoverAviso == 2, 14.f * u);
-        botonMarca(g, avisoSi, L"Aceptar", IcoCheck, true, hoverAviso == 1, 14.f * u);
+        botonMarca(g, avisoSi, L"Aceptar", IcoCheck, suggestControl, hoverAviso == 1, 14.f * u);
     } else if (modoAviso == 2) {
         const REAL d = 10.f * u, cy = H / 2;
         SolidBrush halo(rgb(kRojo, 60));
@@ -235,7 +237,8 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
     DeleteObject(negro);
     imageRect = {};
     bool hayImagen = false;
-    con_fotograma([&](const std::vector<uint8_t>& bgra, uint32_t fw, uint32_t fh) {
+    latest_frame(visible, viewerGeneration);
+    [&](const std::vector<uint8_t>& bgra, uint32_t fw, uint32_t fh) {
         if (fw == 0 || fh == 0 || bgra.size() < static_cast<size_t>(fw) * fh * 4) return;
         imageRect = viewer_image_rect(W, H, barra, fw, fh);
         const int dx = imageRect.left, dy = imageRect.top;
@@ -253,7 +256,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
         SetBrushOrgEx(hdc, 0, 0, nullptr);
         StretchDIBits(hdc, dx, dy, dw, dh, 0, 0, static_cast<int>(fw), static_cast<int>(fh), bgra.data(), &bi,
                       DIB_RGB_COLORS, SRCCOPY);
-    });
+    }(visible.pixels, visible.width, visible.height);
 
     Graphics g(hdc);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -373,6 +376,7 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_KILLFOCUS:
         case WM_CANCELMODE:
         case WM_DESTROY:
+            if (msg == WM_DESTROY) visible = {};
             releaseViewer(hwnd);
             return 0;
         case WM_CAPTURECHANGED:
@@ -403,6 +407,8 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (androidControl) return 0;
                 break;
             }
+            if (m.kind == KR_INPUT_KEY_DOWN && wp == 'V' && GetKeyState(VK_CONTROL) < 0)
+                syncClipboard(g_principal);
             if (send_input(m, viewerGeneration)) {
                 sent.record(m);
                 return 0;
@@ -509,7 +515,7 @@ void alCambiarSesion(HWND principal, WPARAM fotograma) {
         if (g_aviso && IsWindowVisible(g_aviso)) start_sharing(s.generation);
         else terminar_sesion();
     }
-    watchClipboard(principal, s);
+    watchClipboard(principal, leer_sesion());
     actualizarVisor(s);
     InvalidateRect(principal, nullptr, FALSE);
 }

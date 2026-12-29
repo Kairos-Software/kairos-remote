@@ -5,39 +5,56 @@
   <div>
     <div class="ceja">Organización</div>
     <h1>Clientes</h1>
-    <p>Agrupá los equipos por cliente. Los equipos nuevos llegan sin cliente: asignalos desde su ficha.</p>
+    <p>Buscá un contacto, consultá sus equipos o actualizá sus datos.</p>
   </div>
   {% if can_edit and editing %}<div class="acciones"><a class="boton secundario" href="{% url 'clients' %}"><svg class="ico s"><use href="#i-mas"/></svg>Nuevo cliente</a></div>{% endif %}
 </div>
 
-<div class="grilla lado">
+<form method="get" class="tarjeta filtros" role="search" action="{% url 'clients' %}">
+  <div class="campo busqueda"><label for="buscar-cliente">Buscar cliente</label><svg class="ico s"><use href="#i-buscar"/></svg>
+    <input id="buscar-cliente" type="search" name="q" value="{{ request.GET.q }}" placeholder="Apellido, nombre, número, familia, celular o correo"></div>
+  <div class="acciones"><button class="boton">Buscar</button><a class="boton secundario" href="{% url 'clients' %}">Limpiar</a></div>
+</form>
+<div class="grilla{% if can_edit %} lado{% endif %}">
   <section class="pila">
     {% if clients %}
+    <form method="post" data-lote action="{% url 'client_action' %}?{{ request.GET.urlencode }}">
+    {% if perms.dispositivos.delete_cliente %}{% include 'dispositivos/seleccion.html' %}{% endif %}
     <div class="tarjetas">
       {% for c in clients %}
       <article class="tarjeta item"{% if editing == c.pk %} style="border-color:var(--linea-acento)"{% endif %}>
         <div class="cab">
-          <span class="avatar {% cycle '' 'c1' 'c2' 'c4' %}">{{ c.nombre|slice:":1"|upper }}</span>
-          <div><b>{{ c.nombre }}</b><small class="tenue">Desde {{ c.creado|date:"d/m/Y" }}</small></div>
+          {% if perms.dispositivos.delete_cliente %}<input type="checkbox" name="ids" value="{{ c.pk }}" aria-label="Seleccionar cliente {{ c.numero }}">{% endif %}
+          <span class="avatar {% cycle '' 'c1' 'c2' 'c4' %}">{{ c.nombre_completo|slice:":1"|upper }}</span>
+          <div><b>{{ c.nombre_completo }}</b><small class="mono">N.º {{ c.numero }}</small></div>
+        </div>
+        <div class="contacto suave">
+          {% if c.familia %}<div>Familia {{ c.familia }}</div>{% endif %}
+          {% if c.celular %}<div>{{ c.celular }} {% if c.whatsapp %}<a href="https://wa.me/{{ c.whatsapp }}" target="_blank" rel="noopener noreferrer">WhatsApp</a>{% endif %}</div>{% endif %}
+          {% if c.correo %}<div><a href="mailto:{{ c.correo }}">{{ c.correo }}</a></div>{% endif %}
+          <div>{{ c.direccion }}{% if c.provincia %}{% if c.direccion %}, {% endif %}{{ c.provincia }}{% endif %}{% if c.pais %}{% if c.direccion or c.provincia %} · {% endif %}{{ c.pais }}{% endif %}</div>
         </div>
         <p class="notas">{{ c.notas|default:"Sin notas"|truncatechars:110 }}</p>
         <div class="pie">
           {% if perms.dispositivos.view_equipo %}<a class="chip acento" href="{% url 'equipos' %}?cliente={{ c.pk }}"><svg class="ico s"><use href="#i-equipo"/></svg>{{ c.total }} equipo{{ c.total|pluralize }}</a>{% else %}<span class="chip">{{ c.total }} equipo{{ c.total|pluralize }}</span>{% endif %}
           <span class="espacio"></span>
-          {% if perms.dispositivos.change_cliente %}<a class="boton secundario icono chico" href="{% url 'client_edit' c.pk %}" title="Editar" aria-label="Editar {{ c.nombre }}"><svg class="ico s"><use href="#i-editar"/></svg></a>{% endif %}
-          {% if perms.dispositivos.delete_cliente and not c.total %}
-          <form method="post" action="{% url 'client_delete' c.pk %}">{% csrf_token %}
-            <button class="boton peligro icono chico" type="submit" title="Eliminar" aria-label="Eliminar {{ c.nombre }}"><svg class="ico s"><use href="#i-borrar"/></svg></button>
-          </form>
-          {% endif %}
+          {% if perms.dispositivos.change_cliente %}<a class="boton secundario icono chico" href="{% url 'client_edit' c.pk %}" title="Editar" aria-label="Editar {{ c.nombre_completo }}"><svg class="ico s"><use href="#i-editar"/></svg></a>{% endif %}
         </div>
       </article>
       {% endfor %}
     </div>
+    </form>
+    {% if clients.paginator.num_pages > 1 %}
+    <div class="paginas">
+      {% if clients.has_previous %}<a href="?q={{ request.GET.q|urlencode }}&pagina={{ clients.previous_page_number }}">Anterior</a>{% endif %}
+      <span>Página {{ clients.number }} de {{ clients.paginator.num_pages }}</span>
+      {% if clients.has_next %}<a href="?q={{ request.GET.q|urlencode }}&pagina={{ clients.next_page_number }}">Siguiente</a>{% endif %}
+    </div>
+    {% endif %}
     {% else %}
     <div class="tarjeta vacio">
       <div class="icono-caja"><svg class="ico"><use href="#i-clientes"/></svg></div>
-      <h3>Todavía no hay clientes</h3><p>Creá el primero con el formulario.</p>
+      {% if request.GET.q %}<h3>Sin coincidencias</h3><p>Probá con otro dato del cliente.</p>{% else %}<h3>Todavía no hay clientes</h3>{% endif %}
     </div>
     {% endif %}
   </section>
@@ -45,9 +62,9 @@
   {% if can_edit %}
   <form class="tarjeta pila" method="post">{% csrf_token %}
     <div class="tarjeta-titulo" style="margin:0"><span class="icono-caja"><svg class="ico"><use href="#{% if editing %}i-editar{% else %}i-mas{% endif %}"/></svg></span>
-      <div><h2>{% if editing %}Editar cliente{% else %}Nuevo cliente{% endif %}</h2><p>Nombre único y notas internas.</p></div></div>
+      <div><h2>{% if editing %}Editar cliente{% else %}Nuevo cliente{% endif %}</h2><p>{% if editing %}N.º {{ form.instance.numero }}{% else %}El número se genera al guardar.{% endif %}</p></div></div>
     {% for e in form.non_field_errors %}<div class="error-form">{{ e }}</div>{% endfor %}
-    {% for f in form %}{% include 'campo.html' %}{% endfor %}
+    <div class="campos pares">{% for f in form %}{% include 'campo.html' %}{% endfor %}</div>
     <div class="acciones">
       <button class="boton" type="submit"><svg class="ico s"><use href="#i-check"/></svg>Guardar cliente</button>
       {% if editing %}<a class="boton secundario" href="{% url 'clients' %}">Cancelar</a>{% endif %}

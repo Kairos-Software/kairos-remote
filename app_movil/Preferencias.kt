@@ -50,12 +50,20 @@ class Preferencias(contexto: Context) {
 
     /** Uno de [FPS]. */
     var fps: Int
-        get() = p.getInt("fps", 15).let { if (it in FPS) it else 15 }
-        set(v) = p.edit().putInt("fps", if (v in FPS) v else 15).apply()
+        get() = p.getInt("fps", 20).let { if (it in FPS) it else 20 }
+        set(v) = p.edit().putInt("fps", if (v in FPS) v else 20).apply()
 
     var ocultarId: Boolean
         get() = p.getBoolean("hide", false)
         set(v) = p.edit().putBoolean("hide", v).apply()
+
+    /** Cuenta del panel a la que está vinculado el dispositivo (entrada 039); vacío si ninguna. */
+    var cuenta: String
+        get() = p.getString("cuenta", "") ?: ""
+        set(v) = p.edit().putString("cuenta", v).apply()
+    var cuentaNombre: String
+        get() = p.getString("cuenta_nombre", "") ?: ""
+        set(v) = p.edit().putString("cuenta_nombre", v).apply()
 
     /** ID de este dispositivo según el último alta (vacío si todavía no se registró). */
     val id: String get() = p.getString("id", "") ?: ""

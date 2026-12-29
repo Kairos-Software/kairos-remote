@@ -17,11 +17,20 @@
 #include <cstdio>
 #include <deque>
 
+#ifdef KAIROS_TEST_CAPTURE
+// El relay simulado nunca captura el escritorio de quien ejecuta las pruebas.
+bool test_inject(const kr_msg_input& m);
+kr_status test_open(kr_capturer**);
+kr_status test_frame(kr_capturer*, kr_image*);
+void test_close(kr_capturer*);
+#define kr_capturer_open test_open
+#define kr_capturer_frame test_frame
+#define kr_capturer_close test_close
+#endif
+
 namespace {
 
 constexpr DWORD kEsperaWelcomeMs = 15000;
-constexpr uint32_t kFps = 20;
-constexpr uint32_t kKbps = 4000;
 constexpr int kMaxVideosEnCola = 1;
 constexpr DWORD kClaveCadaMs = 3000;  // fotograma clave periódico: el relay puede descartar video
 
@@ -39,14 +48,14 @@ struct Compartido {
     AccessAttempts attempts;
     Pressed injected;
     std::string clipboard;
-    bool clipboardPending = false;
+    bool clipboardPending = false, writingClipboard = false;
+    std::deque<kr_msg_input> deferredInput;
     char password[128]{};
     size_t passwordSize = 0;
     bool requestPending = false;
 
     CRITICAL_SECTION cs_foto;
-    std::vector<uint8_t> foto;
-    uint32_t foto_ancho = 0, foto_alto = 0;
+    ViewerFrame latest;
     volatile LONG foto_avisada = 0;
 
     ConfigSesiones config;
@@ -136,9 +145,13 @@ const wchar_t* texto_rechazo(uint32_t motivo) {
 }
 
 bool inject(const kr_msg_input& m) {
+#ifdef KAIROS_TEST_CAPTURE
+    return test_inject(m);
+#else
     INPUT events[128];
     const UINT count = build_inputs(m, events);
     return count && SendInput(count, events, sizeof(INPUT)) == count;
+#endif
 }
 
 // Todos los caminos de cierre pasan por aquí con g->cs tomado, incluso los cortes de red.
@@ -156,7 +169,8 @@ void reset_session() {
     g->vista.platform = KR_PLATFORM_UNSPECIFIED;
     g->injected.release(inject);
     g->clipboard.clear();
-    g->clipboardPending = false;
+    g->clipboardPending = g->writingClipboard = false;
+    g->deferredInput.clear();
     SecureZeroMemory(g->password, sizeof g->password);
     g->passwordSize = 0;
     g->requestPending = false;
@@ -224,32 +238,57 @@ unsigned __stdcall hilo_captura(void*) {
     uint64_t secuencia = 0;
     DWORD ultima_clave = 0;
     bool forzar = true;
+    uint32_t fps = 0, kbps = 0;
+    std::vector<uint8_t> previous;
+    LARGE_INTEGER frequency, tick;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&tick);
+    LONGLONG deadline = tick.QuadPart;
+    // El modo de alta resolución solo se reconoce en versiones recientes.
+    // No se agrega ninguna importación nueva en Vista.
+    using CreateTimer = HANDLE(WINAPI*)(LPSECURITY_ATTRIBUTES, LPCWSTR, DWORD, DWORD);
+    const FARPROC address = GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateWaitableTimerExW");
+    CreateTimer createTimer = nullptr;
+    std::memcpy(&createTimer, &address, sizeof createTimer);
+    constexpr DWORD highResolution = 2;
+    HANDLE timer = createTimer ? createTimer(nullptr, nullptr, highResolution, TIMER_ALL_ACCESS) : nullptr;
+    if (!timer) timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
     while (InterlockedCompareExchange(&g->capturando, 1, 1) == 1 && WaitForSingleObject(g->parar, 0) == WAIT_TIMEOUT) {
         const DWORD t0 = GetTickCount();
+        bool room;
+        SessionOptions options;
+        {
+            Bloqueo lock(&g->cs);
+            room = g->videos < kMaxVideosEnCola;
+            options = g->config.options;
+        }
+        if (fps != options.fps || kbps != options.kbps) {
+            kr_encoder_close(enc);
+            enc = nullptr;
+            fps = options.fps;
+            kbps = options.kbps;
+        }
         kr_image img;
-        if (kr_capturer_frame(cap, &img) == KR_OK) {
+        if (room && kr_capturer_frame(cap, &img) == KR_OK) {
             if (enc == nullptr || img.width != w || img.height != h) {
                 kr_encoder_close(enc);
                 enc = nullptr;
                 w = img.width;
                 h = img.height;
-                if (kr_encoder_open(w, h, kFps, kKbps, &enc) != KR_OK) {
+                if (kr_encoder_open(w, h, fps, kbps, &enc) != KR_OK) {
                     fin_por_error_local(L"No se pudo preparar el video de la pantalla.");
                     break;
                 }
                 forzar = true;
             }
-            bool lugar;
-            {
-                Bloqueo b(&g->cs);
-                lugar = g->videos < kMaxVideosEnCola;
-            }
-            // Sin lugar en la cola (red lenta) se saltea el cuadro sin codificarlo.
-            if (lugar) {
+            // Ambas capturas entregan BGRA contiguo, incluido el cursor.
+            const size_t bytes = static_cast<size_t>(img.stride) * h;
+            if (forzar || previous.size() != bytes || std::memcmp(previous.data(), img.pixels, bytes)) {
                 kr_packet pk;
                 if (kr_encoder_encode(enc, &img, forzar || t0 - ultima_clave >= kClaveCadaMs ? 1 : 0, &pk) == KR_OK &&
                     pk.size > 0) {
-                    forzar = false;
+                    forzar = true;  // si falla el empaquetado, resincronizar
+
                     if (pk.keyframe) ultima_clave = t0;
                     kr_msg_video m{};
                     std::memcpy(m.session_id, sesion, sizeof sesion);
@@ -266,15 +305,27 @@ unsigned __stdcall hilo_captura(void*) {
                         const kr_frame_header hd = {KR_FRAME_VIDEO, static_cast<uint32_t>(n)};
                         kr_frame_encode_header(&hd, t.data(), t.size());
                         t.resize(KR_FRAME_HEADER_SIZE + n);
+                        previous.assign(img.pixels, img.pixels + bytes);
+                        forzar = false;
                         Bloqueo b(&g->cs);
                         if (g->vista.rol == Rol::Compartiendo) encolar(std::move(t), true);
                     }
                 }
             }
         }
-        const DWORD usado = GetTickCount() - t0;
-        if (usado < 1000 / kFps) WaitForSingleObject(g->parar, 1000 / kFps - usado);
+        // Plazos absolutos para que la granularidad del reloj no se sume en cada cuadro.
+        deadline += frequency.QuadPart / fps;
+        QueryPerformanceCounter(&tick);
+        const LONGLONG remaining = deadline - tick.QuadPart;
+        if (remaining <= 0) { deadline = tick.QuadPart; continue; }
+        LARGE_INTEGER due;
+        due.QuadPart = -(remaining * 10000000 / frequency.QuadPart + 1);
+        HANDLE waits[] = {g->parar, timer};
+        if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+            WaitForMultipleObjects(2, waits, FALSE, INFINITE);
+        else WaitForSingleObject(g->parar, static_cast<DWORD>(remaining * 1000 / frequency.QuadPart));
     }
+    if (timer) CloseHandle(timer);
     kr_encoder_close(enc);
     kr_capturer_close(cap);
     return 0;
@@ -363,6 +414,7 @@ struct Procesador {
     bool bienvenido = false;
     uint32_t ping = 20, ownCode = 0;
     kr_decoder* dec = nullptr;
+    ViewerFrame decoded;
 
     ~Procesador() { kr_decoder_close(dec); }
 
@@ -372,17 +424,13 @@ struct Procesador {
         if (dec == nullptr && (!m.keyframe || kr_decoder_open(&dec) != KR_OK)) return;
         kr_image img;
         if (kr_decoder_decode(dec, m.data, m.size, &img) != KR_OK || img.width == 0 || img.height == 0) return;
-        {
-            Bloqueo b(&g->cs_foto);
-            g->foto.resize(static_cast<size_t>(img.width) * img.height * 4);
-            for (uint32_t y = 0; y < img.height; ++y) {
-                std::memcpy(&g->foto[static_cast<size_t>(y) * img.width * 4], img.pixels + static_cast<size_t>(y) * img.stride,
-                            static_cast<size_t>(img.width) * 4);
-            }
-            g->foto_ancho = img.width;
-            g->foto_alto = img.height;
-        }
-        if (InterlockedExchange(&g->foto_avisada, 1) == 0) PostMessageW(g->ventana, g->mensaje, 1, 0);
+        decoded.width = img.width;
+        decoded.height = img.height;
+        decoded.pixels.assign(img.pixels, img.pixels + static_cast<size_t>(img.stride) * img.height);
+        Bloqueo b(&g->cs_foto);
+        std::swap(decoded, g->latest);
+        if (!InterlockedExchange(&g->foto_avisada, 1) && !PostMessageW(g->ventana, g->mensaje, 1, 0))
+            InterlockedExchange(&g->foto_avisada, 0);
     }
 
     // false = el relay mandó algo inválido: se corta y se reconecta.
@@ -404,6 +452,10 @@ struct Procesador {
                 kr_msg_session_request m;
                 if (!bienvenido || kr_msg_decode_session_request(d, c.size(), &m) != KR_OK) return false;
                 Bloqueo b(&g->cs);
+                if (!g->config.options.accept) {
+                    encolar(rechazo(m.session_id, KR_REJECT_BLOCKED));
+                    return true;
+                }
                 if (g->vista.rol != Rol::Ninguno) {
                     encolar(rechazo(m.session_id, KR_REJECT_BUSY));
                     return true;
@@ -463,7 +515,13 @@ struct Procesador {
                 if (kr_msg_decode_input(d, c.size(), &m) != KR_OK) return true;
                 Bloqueo lock(&g->cs);
                 if (g->vista.rol == Rol::Compartiendo && (g->vista.permisos & KR_PERM_CONTROL) &&
-                    es_mia(m.session_id) && inject(m)) g->injected.record(m);
+                    es_mia(m.session_id)) {
+                    // INPUT puede viajar en el mismo segmento TCP que CLIPBOARD.
+                    if (g->clipboardPending || g->writingClipboard) {
+                        if (g->deferredInput.size() >= 256) return false;
+                        g->deferredInput.push_back(m);
+                    } else if (inject(m)) g->injected.record(m);
+                }
                 return true;
             }
             case KR_FRAME_CLIPBOARD: {
@@ -658,7 +716,8 @@ unsigned __stdcall hilo_relay(void*) {
 // ---- API --------------------------------------------------------------------------------
 
 bool iniciar_sesiones(const ConfigSesiones& config, HWND ventana, UINT mensaje_aviso) {
-    if (g != nullptr) return false;
+    if (g != nullptr || (config.options.fps != 15 && config.options.fps != 20 && config.options.fps != 30) ||
+        config.options.kbps < 500 || config.options.kbps > 16000) return false;
     g = new Compartido();
     InitializeCriticalSection(&g->cs);
     InitializeCriticalSection(&g->cs_foto);
@@ -703,8 +762,7 @@ bool pedir_sesion(uint32_t codigo, const char* password, size_t size) {
     if (kr_random_bytes(g->sesion, KR_SESSION_ID_SIZE) != KR_OK) return false;
     {
         Bloqueo f(&g->cs_foto);
-        g->foto.clear();
-        g->foto_ancho = g->foto_alto = 0;
+        g->latest = {};
         InterlockedExchange(&g->foto_avisada, 0);
     }
     ++g->vista.generation;
@@ -788,6 +846,7 @@ bool take_clipboard(std::string& text, uint32_t generation) {
     text.swap(g->clipboard);
     g->clipboard.clear();
     g->clipboardPending = false;
+    g->writingClipboard = true;
     return true;
 }
 
@@ -809,12 +868,35 @@ void terminar_sesion() {
     }
 }
 
-void bloquear_fotograma(const std::vector<uint8_t>** bgra, uint32_t* w, uint32_t* h) {
-    EnterCriticalSection(&g->cs_foto);
-    InterlockedExchange(&g->foto_avisada, 0);
-    *bgra = &g->foto;
-    *w = g->foto_ancho;
-    *h = g->foto_alto;
+void finish_clipboard(uint32_t generation, bool success) {
+    if (!g) return;
+    Bloqueo lock(&g->cs);
+    if (generation != g->vista.generation || !g->writingClipboard) return;
+    g->writingClipboard = false;
+    if (g->clipboardPending) return;
+    if (success && g->vista.rol == Rol::Compartiendo && (g->vista.permisos & KR_PERM_CONTROL)) {
+        for (const auto& m : g->deferredInput) if (inject(m)) g->injected.record(m);
+    } else if (!g->deferredInput.empty()) g->injected.release(inject);
+    g->deferredInput.clear();
 }
 
-void liberar_fotograma() { LeaveCriticalSection(&g->cs_foto); }
+bool update_session_options(SessionOptions options) {
+    if (!g || (options.fps != 15 && options.fps != 20 && options.fps != 30) ||
+        options.kbps < 500 || options.kbps > 16000) return false;
+    Bloqueo lock(&g->cs);
+    g->config.options = options;
+    if (!options.accept && (g->vista.rol == Rol::Preguntado || g->vista.rol == Rol::Preparando)) {
+        encolar(rechazo(g->sesion, KR_REJECT_BLOCKED));
+        reset_session();
+        avisar();
+    }
+    return true;
+}
+
+void latest_frame(ViewerFrame& visible, uint32_t generation) {
+    if (!g) return;
+    Bloqueo lock(&g->cs);
+    if (g->vista.rol != Rol::Viendo || generation != g->vista.generation) { visible = {}; return; }
+    Bloqueo frame(&g->cs_foto);
+    if (InterlockedExchange(&g->foto_avisada, 0)) std::swap(visible, g->latest);
+}

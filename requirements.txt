@@ -2,6 +2,11 @@
 # 2026-12-26. Django 5.2 es LTS (soporte hasta abril de 2028) y funciona con Python 3.12
 # (Ubuntu 24.04 en la VPS) y 3.13 (desarrollo en Windows).
 Django==5.2.20
+# Cifrado de las contraseñas de equipos (entrada 039). cffi y pycparser son sus dependencias, fijadas
+# para que la VPS instale lo mismo (publicadas el 2026-08-03 y el 2026-10-22).
+cryptography==50.0.2
+cffi==2.1.1
+pycparser==3.12
 psycopg==3.3.10
 psycopg-binary==3.3.10
 # Servidor web de producción (Linux). No funciona en Windows, donde se usa "manage.py runserver".

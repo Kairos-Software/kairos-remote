@@ -1,0 +1,99 @@
+void drawSwitch(Graphics& g, RectF r, bool on) {
+    GraphicsPath path;
+    redondeado(path, r.X, r.Y, r.Width, r.Height, r.Height / 2);
+    SolidBrush fill(rgb(on ? accent() : 0x344968)), dot(rgb(on ? 0x052339 : kTexto));
+    g.FillPath(&fill, &path);
+    const REAL pad = r.Height * .14f, size = r.Height - pad * 2;
+    g.FillEllipse(&dot, r.X + (on ? r.Width - r.Height : 0) + pad, r.Y + pad, size, size);
+}
+
+void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale) {
+    const bool narrow = w < 680;
+    const REAL u = std::clamp(scale, .88f, 1.65f), pad = narrow ? 10.f : 24.f * u;
+    const REAL total = std::min(w - pad * 2, 1100.f * u), left = (w - total) / 2;
+    const REAL nav = narrow ? total / 2 : std::min(235.f * u, total * .25f);
+    const REAL step = narrow ? std::min(42.f, (h - top) * .30f / 4) : std::min(55.f * u, (h - top - pad * 2) / SectionCount);
+    auto label = [&](RectF r, const std::wstring& t, REAL size, uint32_t color, bool bold = false,
+                     StringAlignment align = StringAlignmentNear) {
+        const INT style = bold ? FontStyleBold : FontStyleRegular;
+        texto(g, t, L"Segoe UI", style, std::max(10.f, ajustar(g, t, L"Segoe UI", style, size, r.Width)),
+              color, r, align);
+    };
+    backBox = RectF(left, (top - 36) / 2, 114, 36);
+    botonMarca(g, backBox, L"Inicio", IcoBack, false, false, 14.f);
+    label(RectF(left + 130, 0, total - 130, top), L"Ajustes", 19.f * u, kTexto, true);
+    const Ico icons[] = {IcoAjustes, IcoFavoritos, IcoCandado, IcoRecibir, IcoEquipo, IcoServidor, IcoInicio};
+    for (int n = 0; n < SectionCount; ++n) {
+        const int i = sectionOrder[n];
+        RectF r(left + (narrow ? (n % 2) * nav : 0), top + pad + (narrow ? n / 2 : n) * step, nav - 5, step - 3);
+        groupBox[i] = r;
+        const bool active = selected == i;
+        if (active) {
+            GraphicsPath path;
+            redondeado(path, r.X, r.Y, r.Width, r.Height, 10);
+            LinearGradientBrush glow(r, rgb(accent(), 52), rgb(kAzul, 16), LinearGradientModeHorizontal);
+            g.FillPath(&glow, &path);
+            Pen edge(rgb(accent(), 100), 1.f);
+            g.DrawPath(&edge, &path);
+        }
+        const REAL ic = std::min(19.f * u, r.Height * .65f);
+        dibujarIcono(g, icons[i], r.X + 11, r.Y + (r.Height - ic) / 2, ic, active ? accent() : kTenue);
+        label(RectF(r.X + ic + 21, r.Y, r.Width - ic - 25, r.Height), groups[i].name, 15 * u,
+              active ? kTexto : kTenue, active);
+    }
+    const REAL x = narrow ? left : left + nav + pad, width = total - (x - left);
+    const REAL y = top + pad + (narrow ? 4 * step + 5 : 0);
+    const REAL room = h - y - pad;
+    const REAL title = std::min(55.f * u, room * .16f);
+    const REAL line = std::min(102.f * u, (room - title - 30) / 3);
+    label(RectF(x + 3, y, width - 6, title), groups[selected].name, 22 * u, kTexto, true);
+    const Vista v = leer_vista();
+    for (int i = 0; i < 4; ++i) {
+        fieldBox[i] = {};
+        const auto& field = groups[selected].fields[i];
+        if (!field.key) continue;
+        RectF r(x, y + title + i * line, width, line - std::min(12.f, line * .12f));
+        fieldBox[i] = r;
+        tarjetaVidrio(g, r, 13 * u, focused == i ? accent() : 0x5279ac, focused == i);
+        std::wstring caption = field.caption, desc = field.description, value = field.values[field.value];
+        if (selected == General && i == 1 && isInstalled) value = L"Instalado";
+        if (selected == Account && !v.account.empty()) {
+            caption = L"Vinculado a " + (v.name.empty() ? v.account : v.name + L" (" + v.account + L")");
+            desc = L"Cerrar sesión desvincula este equipo del panel.";
+            value = L"Cerrar sesión";
+        }
+        if (selected == Account && v.accountBusy) value = L"En curso…";
+        const bool toggle = !wcscmp(field.values[0], L"No");
+        const REAL inset = narrow ? 10.f : 18.f * u;
+        const REAL action = toggle ? 48 * u : std::min(204 * u, width * .43f);
+        const REAL cap = width - 3 * inset - action;
+        const bool detail = r.Height >= 55 && cap > 205;
+        label(RectF(x + inset, r.Y + (detail ? r.Height * .10f : 0), cap, detail ? r.Height * .4f : r.Height),
+              caption, 16 * u, kTexto, true);
+        if (detail) label(RectF(x + inset, r.Y + r.Height * .49f, cap, r.Height * .37f), desc, 13 * u, kTenue);
+        const REAL right = x + width - inset;
+        if (toggle) {
+            const REAL d = std::min(23 * u, r.Height * .54f);
+            drawSwitch(g, RectF(right - d * 2, r.Y + (r.Height - d) / 2, d * 2, d), field.value != 0);
+        } else {
+            const REAL height = std::min(38 * u, r.Height * .75f);
+            RectF button(right - action, r.Y + (r.Height - height) / 2, action, height);
+            GraphicsPath outline;
+            redondeado(outline, button.X, button.Y, button.Width, button.Height, 9 * u);
+            SolidBrush fill(rgb(accent(), 24));
+            g.FillPath(&fill, &outline);
+            button.Inflate(-4.f, 0.f);
+            label(button, value, 13.5f * u, accent(), true, StringAlignmentCenter);
+        }
+    }
+    if (selected == About) {
+        const std::string ver = kr_version();
+        RectF box(x, y + title, width, line * 2);
+        tarjetaVidrio(g, box, 15 * u, accent());
+        label(RectF(x, box.Y, width, line), L"Kairos Remote para Windows", 22 * u, kTexto, true, StringAlignmentCenter);
+        label(RectF(x, box.Y + line * .7f, width, line), L"Grupo Kairos  ·  Versión " + std::wstring(ver.begin(), ver.end()),
+              15 * u, accent(), false, StringAlignmentCenter);
+    }
+    const auto& note = selected == Account && settingsMessage.empty() ? v.accountMessage : settingsMessage;
+    label(RectF(x, y + title + (selected == Account ? 1 : 3) * line, width, 28), note, 14 * u, kTenue);
+}

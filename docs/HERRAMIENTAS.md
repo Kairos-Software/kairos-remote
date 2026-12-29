@@ -31,6 +31,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\probar-todo.ps1
 | Git for Windows (Git Bash) | 2.56 | `C:\Program Files\Git` | Control de versiones y scripts `.sh` | GPL-2.0 |
 | Python | 3.13 | `%LOCALAPPDATA%\Programs\Python\Python313` | Entornos aislados de abajo | PSF |
 | Entorno generador nanopb | protobuf 7.37.0, grpcio-tools 1.86.0 (`scripts/requirements-generador.txt`) | `%LOCALAPPDATA%\KairosRemote\herramientas\nanopb-venv` | Generar `kairos.pb.c/h` al compilar | BSD-3 / Apache-2.0 |
+| Cifrado de fichas | [cryptography 50.0.2](https://pypi.org/project/cryptography/50.0.2/) · 30/09/2026 | panel-venv · SHA-256 cp311-abi3-win_amd64 `7afa5a6602a9f29af1f3a2965f831bae7c9d5d597b7cbb716d41ab3b7d89879c` | Fernet | Apache-2.0 / BSD-3 |
 | Entorno del panel | `requirements.txt`: Django 5.2.20 LTS, psycopg 3.3.10 | `%LOCALAPPDATA%\KairosRemote\herramientas\panel-venv` | Panel web y API | BSD-3 / LGPL-3.0 |
 | Entorno del panel (alternativa mínima) | Igual, más gunicorn 26.2.0 solo en Linux | `entorno\` en la raíz, fuera de git | Panel con el PostgreSQL 17 del sistema (5432) | BSD-3 / LGPL-3.0 / MIT |
 | PostgreSQL de desarrollo | 17.12 (binarios embebidos `@embedded-postgres/windows-x64@17.12.0-beta.19`) | `%LOCALAPPDATA%\KairosRemote\lab` (binarios), `...\panel\pgdata` (datos del panel, puerto 55440) | Pruebas del panel y del laboratorio | PostgreSQL |

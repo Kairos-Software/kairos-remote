@@ -1,6 +1,6 @@
 # App de Windows · Kairos Remote
 
-Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). La versión 0.3.0 registra el equipo automáticamente y permite asistir por relay a equipos Windows y Android (entrada 038).
+Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). La versión 0.4.0 registra el equipo automáticamente y permite asistir por relay a equipos Windows y Android (entrada 039).
 
 ## Qué hace hoy
 
@@ -20,9 +20,9 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
 6. **Sesiones remotas**. Después del alta se conecta al relay por TLS 1.3 en el puerto 8443, envía PING y se reconecta ante cortes.
    - **Dar asistencia**. Ingresá el ID y, si corresponde, la contraseña. Conectar pide los tres permisos. Podés cancelar mientras esperás. El visor indica «Control» o «Solo ver» y permite finalizar.
    - **Recibir asistencia**. El aviso identifica al técnico e indica lo que solicita. «Aceptar» concede los permisos solicitados, «Solo ver» concede únicamente la imagen y «Rechazar» o Esc cancela. La barra roja permanece visible durante la sesión y permite finalizarla, también cuando se entró con contraseña.
-   - **Imagen**. Se captura el monitor principal con el cursor mediante GDI. VP8 apunta a 20 cuadros/s y 4000 kbps, con un cuadro clave cada 3 s. Se omiten cuadros antes de codificar si todavía hay uno pendiente de envío.
+   - **Imagen**. En Windows 8 o posterior se intenta duplicar el monitor principal por DXGI. Si no está disponible, se pierde el acceso o la pantalla está rotada, se usa GDI, también en Vista y 7. El cursor forma parte de la imagen. VP8 usa por defecto 30 cuadros/s y 4000 kbps. Se omiten imágenes idénticas y capturas con un envío pendiente. Tras tres segundos sin un cuadro clave se fuerza uno en el próximo cambio. La red decodifica fuera de la interfaz y el visor toma la última imagen disponible con doble búfer.
    - **Control**. El visor descuenta la barra y las bandas negras al calcular las coordenadas. Envía movimiento, botones izquierdo, derecho y medio, rueda y teclas virtuales. Al perder el foco libera las entradas pendientes. El equipo asistido las libera también al cortar la sesión.
-   - **Portapapeles**. Con permiso se comparten los cambios de texto en ambos sentidos durante la sesión, hasta 262144 bytes UTF-8. Esto incluye información sensible que copies mientras está activa. «Solo ver» lo deja desactivado.
+   - **Portapapeles**. Con permiso se comparten los cambios de texto en ambos sentidos durante la sesión, hasta 262144 bytes UTF-8. Esto incluye información sensible que copies mientras está activa. «Solo ver» lo deja desactivado. Copiá el texto después de aceptar. La ventana principal recibe los avisos aunque el visor tenga el foco. Si el registro falla se consulta el número de secuencia. Se reintenta la apertura sin bloquear la interfaz y se difiere el control recibido mientras Windows escribe el texto. No se comparte el contenido previo a la sesión. Android puede impedir la lectura cuando la app está en segundo plano.
 
 | Estado en pantalla | Cuándo |
 |---|---|
@@ -42,9 +42,29 @@ Con permiso de control y accesibilidad habilitada en el teléfono, usá el clic 
 
 El visor envía el texto en UTF-8 según la distribución del teclado local, incluidas las tildes y los símbolos de AltGr. Las teclas de navegación y los atajos Ctrl+A, Ctrl+C, Ctrl+X y Ctrl+V se envían como teclas. Con Windows y equipos que no indican la plataforma se conservan las teclas virtuales para toda la escritura.
 
+## Portable e instalación por usuario
+
+Cada arquitectura tiene un único `KairosRemote.exe` con el motor y el CRT estáticos. Se puede abrir desde Descargas. Las dos copias usan la misma carpeta de identidad y preferencias. El mutex incluye el SID del usuario dentro de la sesión de Windows. Al abrir otra copia se trae al frente la ventana activa.
+
+- **Ajustes → General → Instalar en este equipo** copia el programa a `%LOCALAPPDATA%\Programs\Kairos Remote\` y crea un acceso directo en el menú Inicio. La sesión actual sigue activa. La próxima apertura normal usa la copia instalada.
+- Al cerrar la portable se puede elegir **Instalar** o **Ahora no**. Activá **No volver a preguntar** antes de elegir Ahora no para guardar esa preferencia.
+- **Iniciar con Windows** administra el valor KairosRemote de `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Usa `/segundo-plano` para conectarse al panel y al relay con un ícono en la bandeja. Un clic abre la ventana. Si se mueve la portable, hay que volver a activar el inicio. Al instalar, el inicio activo pasa a apuntar a la copia instalada.
+- Para desinstalar, cerrá la aplicación y usá Aplicaciones de Windows. La entrada `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KairosRemote` ejecuta `/desinstalar` y pide confirmación. Se conservan la identidad, la configuración y la prueba de acceso del usuario. Si Windows mantiene abierto el ejecutable, queda un archivo temporal en `%TEMP%` hasta la limpieza de temporales.
+- Los modos de prueba con opciones `--…` no ofrecen instalar ni cambiar el inicio con Windows.
+- **Límite de esta etapa**. La instalación no pide elevación. Sin un servicio de Windows instalado por un administrador no se puede ver ni controlar la pantalla de inicio de sesión ni el escritorio seguro de UAC. El servicio queda para una etapa posterior.
+
+## Ajustes y cuenta
+
+F2 abre Ajustes. Se puede usar el mouse o las flechas, Enter y Esc. Se guardan las preferencias locales en `preferencias.ini`.
+
+- **Cuenta** vincula el equipo mediante `POST /api/v1/vincular` por HTTPS con el token del equipo y los campos `usuario` y `clave`. El hilo del panel borra los búferes de la contraseña después de usarlos. No se escribe en disco ni en el registro. **Cerrar sesión** llama a `POST /api/v1/desvincular`. La vinculación se confirma con el ID del equipo y se actualiza con el alta y las señales. Si el panel devuelve solo el usuario, se muestra ese dato.
+- **Seguridad** permite bloquear las solicitudes entrantes, incluso las que traen prueba de acceso. El permiso sugerido resalta una acción al recibir la solicitud. La persona conserva la decisión final.
+- **Pantalla** cambia el video que transmite este equipo, incluso durante una sesión. Se puede elegir entre 15, 20 y 30 FPS y entre 1,8, 4 y 8 Mbps. Son objetivos sujetos a la capacidad de la PC y la red.
+- **Privacidad** controla la visibilidad y copia del ID. **Apariencia** ajusta el acento, el fondo y el tamaño del ID. **Acerca de** muestra la versión.
+
 ## Seguridad
 
-- **Acceso sin confirmación**. En F2 → Seguridad → Acceso sin confirmación → Configurar, marcá la casilla, ingresá la contraseña dos veces y guardá. Requiere un ID, al menos 8 caracteres y hasta 128 bytes en UTF-8. Para quitar el acceso, desmarcá la casilla y guardá. Si cambia el ID, volvé a configurar la contraseña. Sin contraseña siempre se pide autorización local.
+- **Acceso sin confirmación**. En F2 → Seguridad → Acceso sin confirmación → Configurar, activá el interruptor, ingresá la contraseña dos veces y guardá. Requiere un ID, al menos 8 caracteres y hasta 128 bytes en UTF-8. Para quitar el acceso, apagá el interruptor y guardá. Si cambia el ID, volvé a configurar la contraseña. Sin contraseña siempre se pide autorización local.
 - La prueba se deriva mediante PBKDF2-HMAC-SHA256 con 100000 iteraciones y la sal definida en el protocolo. Cinco fallos en diez minutos bloquean el acceso por contraseña durante diez minutos. El contador se conserva al reconectar el relay y se reinicia al cerrar la aplicación.
 - La prueba es reutilizable. El TLS termina en el relay, por lo que quien lo opere podría repetirla. Usá una contraseña exclusiva para este equipo.
 - **Límites de Windows**. Sin ejecutarse como administrador, la aplicación no puede controlar ventanas elevadas por UIPI. Tampoco controla el escritorio seguro de UAC. Algunos atajos como Alt+Tab pueden quedar en el equipo local.
@@ -70,7 +90,7 @@ En `%LOCALAPPDATA%\KairosRemote\equipo\`:
 
 ## Compilar y probar
 
-Se compila con el motor, con los mismos presets: `cmake --preset vista-x64` y `cmake --build --preset vista-x64`, o todo junto con `scripts\probar-todo.ps1`. El resultado es `motor\build\<preset>\Release\KairosRemote.exe` junto a `kairos_core.dll`.
+Se compila con el motor, con los mismos presets: `cmake --preset vista-x64` y `cmake --build --preset vista-x64`, o todo junto con `scripts\probar-todo.ps1`. El resultado es `motor\build\<preset>\Release\KairosRemote.exe` sin DLL propias. `python scripts/empaquetar_produccion.py CARPETA` copia los ejecutables Vista como `KairosRemote-windows-x86.exe` y `KairosRemote-windows-x64.exe`, con `.sha256` y `.version` sobre el mismo nombre base.
 
 `ctest` ejecuta `kairos_app_tests` (`tests/test_app.cpp`), que prueba:
 - Direcciones del panel válidas e inválidas.
@@ -81,7 +101,9 @@ Se compila con el motor, con los mismos presets: `cmake --preset vista-x64` y `c
 
 La prueba `visor` (`kairos_app_tests --visor`) comprueba el teclado Android, la conversión UTF-16 a UTF-8, los botones de navegación, el centrado y las coordenadas tras girar la imagen. Se puede ejecutar sin DPAPI.
 
-`kairos_control_tests` verifica los eventos Win32 sin inyectarlos, el bloqueo por intentos y el intercambio de tramas con un relay simulado en 127.0.0.1 y una identidad de prueba.
+`kairos_control_tests` verifica los eventos Win32 sin inyectarlos, el bloqueo por intentos y el intercambio de tramas con un relay simulado en 127.0.0.1 y una identidad de prueba. Simula el portapapeles bloqueado y sin listener, el pegado diferido y el video estático. Con `--fps` mide 90 intervalos de video sintético de 1280×720 hasta el receptor TCP local, sin TLS ni red externa.
+
+La prueba `interfaz` utiliza ventanas ocultas y comprueba Inicio y Ajustes en cuatro tamaños, además de los cuadros de acceso, cuenta e instalación. `kairos_ui_tests.exe --preview` guarda vistas PNG en la carpeta de ejecución.
 
 ## Opciones de línea de comandos (pruebas y soporte)
 
@@ -110,18 +132,17 @@ El equipo aparece en la vista Equipos del panel como «Sin asignar» y «En lín
 
 ## Pendiente
 
-- Servicio de Windows e instalador (identidad por máquina, inicio con el sistema).
+- Servicio de Windows con identidad por máquina.
 - Transferencia de archivos y varios monitores (hoy solo el principal).
 - Cifrado de punta a punta entre los dos equipos (hoy el TLS termina en el relay).
 - Probar entre dos PC distintas y contra el relay de la VPS.
-- Recurso de versión.
 - Probar en Vista y 7 reales.
 
 ## Prueba local · entrada 024
 
 1. Abrir Panel Kairos.cmd arranca el entorno local en http://127.0.0.1:8771/ingresar/. Mantener la consola abierta. Si ya está activo, usar directamente el enlace.
 2. Probar Kairos Windows.cmd abre el cliente vista-x86 por separado. El alta y la señal actualizan Equipos. La identidad está en %LOCALAPPDATA%/KairosRemote/panel/prueba-interactiva. No copiarla. Cerrar el cliente antes de recompilar.
-3. Ajustes o F2 abre diez categorías nativas incluso sin conexión. Flechas horizontales para categorías, verticales para opciones, Enter o espacio para cambiar y Esc para volver. preferencias.ini conserva los cambios. Inicio, color, fondo, tamaño y privacidad del ID tienen efecto local. Las opciones de sesiones, idioma y actualizaciones quedan guardadas para etapas futuras.
+3. Ajustes o F2 abre las siete categorías nativas. Las operaciones de cuenta necesitan HTTPS y conexión al panel.
 4. En Clientes crear el cliente y en Equipos abrir la ficha para asignarlo y editar el alias. Cerrar la app deja el panel activo. Las demos anteriores de HTML, SQLite y Node son independientes.
 
 ## Inicio · 025

@@ -1,19 +1,23 @@
 """Administración del panel. Los ajustes personales nunca pasan por estas vistas."""
 from hashlib import sha256
+
+from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count
+from django.core.paginator import Paginator
+from django.db import IntegrityError, transaction
+from django.db.models import Count, Q
 from django.forms import modelform_factory
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST, require_safe
-from django import forms
-from django.db import IntegrityError, transaction
-from .models import ReleaseDraft, Cliente, Equipo, ServerConfig
 
-ClientForm = modelform_factory(Cliente, fields=['nombre', 'notas'])
+from .forms import ClientForm
+from .models import ReleaseDraft, Cliente, Equipo, ServerConfig
+from .vistas import selected_ids
+
 ConfigForm = modelform_factory(ServerConfig, fields=['interval_seconds', 'support', 'downloads_enabled'])
 PLATFORMS = {'x86': 'Windows · 32 bits', 'x64': 'Windows · 64 bits'}
 
@@ -30,8 +34,38 @@ def clients(request, pk=None):
         form.save()
         messages.success(request, 'Cliente guardado.')
         return redirect('clients')
+    page = client_page(request)
     return render(request, 'dispositivos/clients.html', dict(seccion='clientes', form=form,
-        clients=Cliente.objects.annotate(total=Count('equipos')), editing=pk, can_edit=can_edit))
+        clients=page, editing=pk, can_edit=can_edit))
+
+
+def client_page(request):
+    matches = Cliente.objects.annotate(total=Count('equipos'))
+    query = request.GET.get('q', '').strip()
+    if query:
+        matches = matches.filter(Q(apellido__icontains=query) | Q(nombre__icontains=query)
+                                 | Q(numero__startswith=query) | Q(familia__icontains=query)
+                                 | Q(celular__icontains=query) | Q(correo__icontains=query))
+    return Paginator(matches.order_by('apellido', 'nombre', 'numero'), 50).get_page(request.GET.get('pagina'))
+
+
+@login_required
+@permission_required(['dispositivos.view_cliente', 'dispositivos.delete_cliente'], raise_exception=True)
+@require_POST
+@transaction.atomic
+def client_action(request):
+    if request.POST.get('accion') != 'eliminar' or request.POST.get('confirmo') != 'si':
+        messages.error(request, 'Confirmá la eliminación de clientes para continuar.')
+    else:
+        ids = selected_ids(request, client_page(request))
+        if ids:
+            clients = Cliente.objects.filter(pk__in=ids)
+            if len(list(clients.order_by('pk').select_for_update())) == len(ids):
+                clients.delete()
+                messages.success(request, f'Clientes eliminados · {len(ids)}. Sus equipos quedaron sin asignar.')
+            else:
+                messages.error(request, 'Cambió el listado. Volvé a seleccionar los clientes.')
+    return redirect('clients')
 
 
 @login_required
@@ -39,11 +73,11 @@ def clients(request, pk=None):
 @require_POST
 def client_delete(request, pk):
     client = get_object_or_404(Cliente, pk=pk)
-    if client.equipos.exists():
-        messages.error(request, f'«{client.nombre}» tiene equipos asignados: reasignalos antes de eliminarlo.')
+    if client.equipos.exists() and request.POST.get('confirmo') != 'si':
+        messages.error(request, f'Confirmá la eliminación de «{client}» desde el listado de clientes.')
     else:
         client.delete()
-        messages.success(request, f'Cliente «{client.nombre}» eliminado.')
+        messages.success(request, f'Cliente «{client}» eliminado.')
     return redirect('clients')
 
 
@@ -60,12 +94,17 @@ def server_config(request):
         host=request.build_absolute_uri('/api/v1/'), timeout=settings.KAIROS['ONLINE_SEGUNDOS']))
 
 
+def package_folder():
+    return settings.BASE_DIR.parent / 'paquetes' if settings.PRODUCCION else settings.CASA_LOCAL / 'paquetes'
+
+
 def package_name(arch):
-    """Producción solo sirve los ZIP de Windows armados para producción (scripts/empaquetar_produccion.py),
-    que se conectan a kairosremote.grupokairosarg.com. Los de laboratorio (-prueba-) apuntan a la PC de
-    desarrollo y nunca se sirven en producción."""
+    """Si hay un portable, se verifica ese EXE. Nunca recurrir al ZIP si falla su hash."""
     if arch == 'android':
         return 'KairosRemote-prueba-android.apk'
+    portable = f'KairosRemote-windows-{arch}.exe'
+    if (package_folder() / portable).is_file():
+        return portable
     return f'KairosRemote-windows-{arch}.zip' if settings.PRODUCCION else f'KairosRemote-prueba-{arch}.zip'
 
 
@@ -73,23 +112,23 @@ def package(arch):
     if arch not in (*PLATFORMS, 'android'):
         raise Http404
     name = package_name(arch)
-    folder = settings.BASE_DIR.parent / 'paquetes' if settings.PRODUCCION else settings.CASA_LOCAL / 'paquetes'
+    folder = package_folder()
     path = folder / name
     try:
         data = path.read_bytes()
         digest = sha256(data).hexdigest()
-        if digest != path.with_suffix('.sha256').read_text().strip():
+        if digest != path.with_suffix('.sha256').read_text(encoding='ascii').strip():
             raise Http404
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         raise Http404
     return name, data, digest
 
 
-def package_version(arch):
+def package_version(name):
     """Versión escrita por el script de empaquetado junto al paquete (archivo .version), si está."""
-    folder = settings.BASE_DIR.parent / 'paquetes' if settings.PRODUCCION else settings.CASA_LOCAL / 'paquetes'
+    folder = package_folder()
     try:
-        texto = (folder / package_name(arch)).with_suffix('.version').read_text(encoding='ascii').strip()
+        texto = (folder / name).with_suffix('.version').read_text(encoding='ascii').strip()
     except (OSError, UnicodeDecodeError):
         return ''
     return texto if len(texto) <= 32 and all(c.isdigit() or c == '.' for c in texto) else ''
@@ -99,8 +138,9 @@ def catalog():
     rows = []
     for arch, title in {**PLATFORMS, 'android': 'Android 7 o posterior'}.items():
         try:
-            _, data, digest = package(arch)
-            rows.append(dict(arch=arch, title=title, size=len(data), digest=digest, version=package_version(arch),
+            name, data, digest = package(arch)
+            rows.append(dict(arch=arch, title=title, size=len(data), digest=digest, version=package_version(name),
+                             format=name.rsplit('.', 1)[1].upper(),
                              produccion=settings.PRODUCCION))
         except Http404:
             rows.append(dict(arch=arch, title=title))
@@ -121,7 +161,9 @@ def download(request, arch):
             ServerConfig.objects.filter(pk=1, downloads_enabled=True).exists()):
         raise PermissionDenied
     name, data, _ = package(arch)
-    response = HttpResponse(data, content_type='application/vnd.android.package-archive' if arch == 'android' else 'application/zip')
+    mime = {'apk': 'application/vnd.android.package-archive', 'zip': 'application/zip',
+            'exe': 'application/octet-stream'}
+    response = HttpResponse(data, content_type=mime[name.rsplit('.', 1)[1]])
     response['Content-Disposition'] = f'attachment; filename="{name}"'
     response['Cache-Control'] = 'private, no-store'
     return response

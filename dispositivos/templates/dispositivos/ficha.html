@@ -10,6 +10,7 @@
     <div class="ceja">Ficha del equipo</div>
     <h1>{{ equipo.alias|default:equipo.nombre_equipo|default:"Sin nombre" }}</h1>
     <div class="meta">
+      {% if equipo.cuenta %}<span class="chip"><svg class="ico s"><use href="#i-usuario"/></svg>Cuenta · {{ equipo.cuenta.username }}</span>{% endif %}
       {% if equipo.baja %}<span class="estado baja">Dado de baja</span>{% elif equipo.en_linea %}<span class="estado en-linea">En línea</span>{% else %}<span class="estado">Sin conexión</span>{% endif %}
       {% if equipo.cliente %}<span class="chip"><svg class="ico s"><use href="#i-clientes"/></svg>{{ equipo.cliente }}</span>{% else %}<span class="chip" style="color:var(--ambar)">Sin cliente asignado</span>{% endif %}
       {% if equipo.ultima_senal %}<span class="chip"><svg class="ico s"><use href="#i-reloj"/></svg>Última señal hace {{ equipo.ultima_senal|timesince }}</span>{% endif %}
@@ -23,7 +24,8 @@
   </div>
 </section>
 
-<div class="grilla lado">
+<div class="grilla lado ficha-columnas">
+  <div class="pila inventario">
   <section class="tarjeta">
     <div class="tarjeta-titulo"><span class="icono-caja"><svg class="ico"><use href="#i-chip"/></svg></span>
       <div><h2>Datos técnicos</h2><p>Los informa la aplicación en cada señal. No se editan a mano.</p></div></div>
@@ -43,38 +45,6 @@
     </div>
   </section>
 
-  <div class="pila">
-    <section class="tarjeta">
-      <div class="tarjeta-titulo"><span class="icono-caja ambar"><svg class="ico"><use href="#i-clientes"/></svg></span>
-        <div><h2>Asignación</h2><p>Alias y cliente. La señal de la app nunca los cambia.</p></div></div>
-      {% if puede_editar %}
-        <form method="post" class="pila">{% csrf_token %}
-          {% include 'campo.html' with f=formulario.alias %}
-          {% include 'campo.html' with f=formulario.cliente %}
-          <button class="boton" type="submit"><svg class="ico s"><use href="#i-check"/></svg>Guardar cambios</button>
-        </form>
-      {% else %}
-        <div class="datos-tec" style="grid-template-columns:1fr">
-          <div class="dato"><svg class="ico"><use href="#i-editar"/></svg><div><span>Alias</span><b>{{ equipo.alias|default:"—" }}</b></div></div>
-          <div class="dato"><svg class="ico"><use href="#i-clientes"/></svg><div><span>Cliente</span><b>{{ equipo.cliente|default:"Sin asignar" }}</b></div></div>
-        </div>
-      {% endif %}
-    </section>
-    {% if puede_dar_baja %}
-    <section class="tarjeta{% if not equipo.baja %} zona-riesgo{% endif %}">
-      <div class="tarjeta-titulo"><span class="icono-caja {% if equipo.baja %}verde{% else %}rojo{% endif %}"><svg class="ico"><use href="#{% if equipo.baja %}i-rayo{% else %}i-alerta{% endif %}"/></svg></span>
-        <div><h2>{% if equipo.baja %}Reactivar equipo{% else %}Dar de baja{% endif %}</h2>
-        <p>{% if equipo.baja %}El equipo vuelve a recibir señales con el mismo ID.{% else %}Deja de aceptar señales de este equipo. Su ID queda reservado y nunca se reutiliza.{% endif %}</p></div></div>
-      <form method="post" action="{% url 'cambiar_baja' equipo.pk %}" class="pila">{% csrf_token %}
-        <label class="confirmar"><input type="checkbox" name="confirmo" value="si" required> Confirmo esta acción</label>
-        <button class="boton {% if equipo.baja %}secundario{% else %}peligro{% endif %}" type="submit">{% if equipo.baja %}Reactivar{% else %}Dar de baja{% endif %}</button>
-      </form>
-    </section>
-    {% endif %}
-  </div>
-</div>
-
-<div class="grilla lado">
   <section class="tarjeta">
     <div class="tarjeta-titulo"><span class="icono-caja"><svg class="ico"><use href="#i-servidor"/></svg></span>
       <div><h2>Discos y particiones</h2><p>Marca, capacidad y espacio de cada unidad, según la app.</p></div></div>
@@ -108,5 +78,59 @@
       <p class="tenue">Solo los Administradores ven los usuarios de los equipos (Gestor de IDs).</p>
     {% endif %}
   </section>
+  </div>
+  <div class="pila">
+    <section class="tarjeta">
+      <div class="tarjeta-titulo"><span class="icono-caja ambar"><svg class="ico"><use href="#i-clientes"/></svg></span>
+        <div><h2>Asignación</h2><p>Los datos de la ficha se conservan aunque cambie el inventario.</p></div></div>
+      {% if puede_editar %}
+        <form method="post" class="pila">{% csrf_token %}
+          <div class="campos pares">
+            {% for f in formulario %}{% include 'campo.html' %}{% endfor %}
+          </div>
+          <small class="suave">Dejá las contraseñas vacías para conservar las guardadas. Estos cambios solo se aplican a la ficha.</small>
+          <button class="boton" type="submit"><svg class="ico s"><use href="#i-check"/></svg>Guardar cambios</button>
+        </form>
+      {% else %}
+        <div class="datos-tec" style="grid-template-columns:1fr">
+          <div class="dato"><svg class="ico"><use href="#i-editar"/></svg><div><span>Alias</span><b>{{ equipo.alias|default:"—" }}</b></div></div>
+          <div class="dato"><svg class="ico"><use href="#i-clientes"/></svg><div><span>Cliente</span><b>{{ equipo.cliente|default:"Sin asignar" }}</b></div></div>
+          <div class="dato"><div><span>Tipo de equipo</span><b>{{ equipo.get_tipo_display|default:"—" }}</b></div></div>
+          <div class="dato"><div><span>Marca y modelo</span><b>{{ equipo.marca|default:equipo.fabricante }} {{ equipo.modelo_manual|default:equipo.modelo }}</b></div></div>
+          <div class="dato"><div><span>Serie / parte</span><b>{{ equipo.serie|default:"—" }} / {{ equipo.parte|default:"—" }}</b></div></div>
+        </div>
+      {% endif %}
+    </section>
+    <section class="tarjeta pila">
+      <h2>Contraseñas guardadas</h2>
+      {% for key, label, saved in secretos %}
+      <div>
+        <span class="suave">{{ label }}</span>
+        {% if saved %}
+        <form class="secreto" data-secreto method="post" action="{% url 'reveal' equipo.pk %}">
+          {% csrf_token %}<input type="hidden" name="tipo" value="{{ key }}">
+          <output class="mono">••••••••</output>
+          {% if perms.dispositivos.ver_contrasenas %}
+          <button type="button" class="boton secundario chico icono" data-ver aria-label="Ver {{ label|lower }}" aria-pressed="false" title="Ver u ocultar"><svg class="ico s"><use href="#i-ojo"/></svg></button>
+          <button type="button" class="boton secundario chico icono" data-copia-clave aria-label="Copiar {{ label|lower }}" title="Copiar" disabled><svg class="ico s"><use href="#i-copiar"/></svg></button>
+          {% endif %}
+          <small role="status"></small>
+        </form>
+        {% else %}<p class="tenue">Sin guardar</p>{% endif %}
+      </div>
+      {% endfor %}
+    </section>
+    {% if puede_dar_baja %}
+    <section class="tarjeta{% if not equipo.baja %} zona-riesgo{% endif %}">
+      <div class="tarjeta-titulo"><span class="icono-caja {% if equipo.baja %}verde{% else %}rojo{% endif %}"><svg class="ico"><use href="#{% if equipo.baja %}i-rayo{% else %}i-alerta{% endif %}"/></svg></span>
+        <div><h2>{% if equipo.baja %}Reactivar equipo{% else %}Dar de baja{% endif %}</h2>
+        <p>{% if equipo.baja %}El equipo vuelve a recibir señales con el mismo ID.{% else %}Deja de aceptar señales de este equipo. Su ID queda reservado y nunca se reutiliza.{% endif %}</p></div></div>
+      <form method="post" action="{% url 'cambiar_baja' equipo.pk %}" class="pila">{% csrf_token %}
+        <label class="confirmar"><input type="checkbox" name="confirmo" value="si" required> Confirmo esta acción</label>
+        <button class="boton {% if equipo.baja %}secundario{% else %}peligro{% endif %}" type="submit">{% if equipo.baja %}Reactivar{% else %}Dar de baja{% endif %}</button>
+      </form>
+    </section>
+    {% endif %}
+  </div>
 </div>
 {% endblock %}

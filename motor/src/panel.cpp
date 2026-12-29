@@ -6,6 +6,7 @@
 // por Content-Length o por el cierre. Toda la respuesta se trata como no confiable.
 #include "kairos/kairos.h"
 
+#include "utf8.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -23,7 +24,7 @@ constexpr uint32_t kDefaultInterval = 30u;
 // Copia el texto UTF-8 escapado para JSON, recortado a max_chars puntos de código.
 // Rechaza UTF-8 inválido (incluidas formas largas y sustitutos) y caracteres de control,
 // igual que el panel (\x00-\x1f y \x7f).
-bool append_json_text(std::string& out, const char* text, size_t max_chars) {
+bool append_json_text(std::string& out, const char* text, size_t max_chars, bool strict = false) {
     const auto* p = reinterpret_cast<const unsigned char*>(text);
     size_t chars = 0;
     while (*p != 0) {
@@ -52,6 +53,7 @@ bool append_json_text(std::string& out, const char* text, size_t max_chars) {
         static const uint32_t kMinForLen[5] = {0, 0, 0x80, 0x800, 0x10000};
         if (cp < kMinForLen[len] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return false;
         if (cp < 0x20 || cp == 0x7F) return false;
+        if (strict && chars >= max_chars) return false;
         if (chars < max_chars) {
             if (cp == '"' || cp == '\\') out.push_back('\\');
             out.append(reinterpret_cast<const char*>(p), len);
@@ -192,7 +194,39 @@ struct Json {
         p += n;
         return true;
     }
-    // Lee una cadena; los caracteres escapados con \u se guardan como '?' (solo se comparan claves ASCII).
+    bool hex4(uint32_t& cp) {
+        if (end - p < 4) return false;
+        cp = 0;
+        for (int i = 0; i < 4; ++i) {
+            const char c = *p++;
+            cp <<= 4;
+            if (c >= '0' && c <= '9') cp |= c - '0';
+            else if (c >= 'a' && c <= 'f') cp |= c - 'a' + 10;
+            else if (c >= 'A' && c <= 'F') cp |= c - 'A' + 10;
+            else return false;
+        }
+        return true;
+    }
+    bool unicode(std::string* out) {
+        uint32_t cp, low;
+        if (!hex4(cp)) return false;
+        if (cp >= 0xd800 && cp <= 0xdbff) {
+            if (!lit("\\u") || !hex4(low) || low < 0xdc00 || low > 0xdfff) return false;
+            cp = 0x10000 + ((cp - 0xd800) << 10) + low - 0xdc00;
+        } else if (cp >= 0xdc00 && cp <= 0xdfff) return false;
+        if (!out) return true;
+        if (cp < 128) out->push_back(static_cast<char>(cp));
+        else {
+            int shift = cp < 2048 ? 6 : cp < 65536 ? 12 : 18;
+            const unsigned lead = shift == 6 ? 0xc0 : shift == 12 ? 0xe0 : 0xf0;
+            out->push_back(static_cast<char>(lead | (cp >> shift)));
+            while (shift) {
+                shift -= 6;
+                out->push_back(static_cast<char>(0x80 | ((cp >> shift) & 63)));
+            }
+        }
+        return true;
+    }
     bool string(std::string* out) {
         if (p >= end || *p != '"') return false;
         ++p;
@@ -217,14 +251,8 @@ struct Json {
                 case 'r': plain = '\r'; break;
                 case 't': plain = '\t'; break;
                 case 'u':
-                    if (end - p < 4) return false;
-                    for (int i = 0; i < 4; ++i) {
-                        const char h = p[i];
-                        if (!((h >= '0' && h <= '9') || (h >= 'a' && h <= 'f') || (h >= 'A' && h <= 'F'))) return false;
-                    }
-                    p += 4;
-                    plain = '?';
-                    break;
+                    if (!unicode(out)) return false;
+                    continue;
                 default:
                     return false;
             }
@@ -307,6 +335,7 @@ struct Json {
 
 kr_status parse_body(const char* body, size_t len, kr_panel_reply* reply) {
     Json j{body, body + len};
+    bool seen_account = false, seen_name = false, quoted_code = false;
     bool seen_code = false, seen_interval = false, seen_new = false;
     j.ws();
     if (j.p >= j.end || *j.p != '{') return KR_ERR_FORMAT;
@@ -329,7 +358,12 @@ kr_status parse_body(const char* body, size_t len, kr_panel_reply* reply) {
                 seen = true;
                 uint64_t v = 0;
                 bool is_uint = false;
+                const bool quoted = key == "codigo" && j.lit("\"");
                 if (!j.number(&v, &is_uint) || !is_uint) return KR_ERR_FORMAT;
+                if (quoted) {
+                    if (!j.lit("\"")) return KR_ERR_FORMAT;
+                    quoted_code = true;
+                }
                 if (key == "codigo") {
                     if (v < kMinCode || v > kMaxCode) return KR_ERR_FORMAT;
                     reply->code = static_cast<uint32_t>(v);
@@ -338,6 +372,21 @@ kr_status parse_body(const char* body, size_t len, kr_panel_reply* reply) {
                     if (v > KR_PANEL_MAX_INTERVAL) v = KR_PANEL_MAX_INTERVAL;
                     reply->interval = static_cast<uint32_t>(v);
                 }
+            } else if (key == "cuenta" || key == "nombre") {
+                const bool account = key == "cuenta";
+                bool& seen = account ? seen_account : seen_name;
+                std::string value;
+                if (seen || !j.string(&value) ||
+                    value.size() >= (account ? sizeof reply->account : sizeof reply->name) ||
+                    !valid_utf8(reinterpret_cast<const uint8_t*>(value.data()), value.size())) return KR_ERR_FORMAT;
+                size_t count = 0;
+                for (unsigned char c : value) {
+                    if (c < 32 || c == 127) return KR_ERR_FORMAT;
+                    if ((c & 0xc0) != 0x80) ++count;
+                }
+                if (count > (account ? 150u : 301u)) return KR_ERR_FORMAT;
+                seen = true;
+                std::memcpy(account ? reply->account : reply->name, value.c_str(), value.size() + 1);
             } else if (key == "nuevo") {
                 if (seen_new) return KR_ERR_FORMAT;
                 seen_new = true;
@@ -362,7 +411,48 @@ kr_status parse_body(const char* body, size_t len, kr_panel_reply* reply) {
     }
     j.ws();
     if (j.p != j.end) return KR_ERR_FORMAT;  // nada después del objeto
-    if (!seen_code) return KR_ERR_FORMAT;
+    // Vincular admite también el ID decimal entre comillas. El alta histórica
+    // sin campo de cuenta conserva su contrato numérico estricto.
+    if (!seen_code || (quoted_code && !seen_account)) return KR_ERR_FORMAT;
+    return KR_OK;
+}
+
+kr_status request(const char* path, const char* host, const uint8_t* device_token, const char* enroll_key,
+                  const std::string& body, char* out, size_t out_size, size_t* written) {
+    static const char kHex[] = "0123456789abcdef";
+    char token_hex[KR_DEVICE_TOKEN_SIZE * 2 + 1];
+    for (size_t i = 0; i < KR_DEVICE_TOKEN_SIZE; ++i) {
+        token_hex[2 * i] = kHex[device_token[i] >> 4];
+        token_hex[2 * i + 1] = kHex[device_token[i] & 0x0F];
+    }
+    token_hex[KR_DEVICE_TOKEN_SIZE * 2] = '\0';
+
+    std::string req;
+    req.reserve(1024 + body.size());
+    req.append("POST ").append(path).append(" HTTP/1.0\r\n");
+    req.append("Host: ").append(host).append("\r\n");
+    req.append("User-Agent: KairosRemote/").append(kr_version()).append("\r\n");
+    req.append("Authorization: Bearer ").append(token_hex).append("\r\n");
+    if (enroll_key != nullptr && enroll_key[0] != '\0') {
+        req.append("X-Kairos-Alta: ").append(enroll_key).append("\r\n");
+    }
+    char length[32];
+    std::snprintf(length, sizeof length, "%u", static_cast<unsigned>(body.size()));
+    req.append("Content-Type: application/json\r\nAccept: application/json\r\nContent-Length: ")
+        .append(length)
+        .append("\r\nConnection: close\r\n\r\n")
+        .append(body);
+    // El token no queda en memoria más de lo necesario.
+    volatile char* wipe = token_hex;
+    for (size_t i = 0; i < sizeof token_hex; ++i) wipe[i] = 0;
+
+    if (req.size() > KR_PANEL_MAX_REQUEST || req.size() > out_size) {
+        for (auto& c : req) const_cast<volatile char&>(c) = 0;
+        return KR_ERR_BUFFER;
+    }
+    std::memcpy(out, req.data(), req.size());
+    *written = req.size();
+    for (auto& c : req) const_cast<volatile char&>(c) = 0;
     return KR_OK;
 }
 
@@ -389,7 +479,7 @@ extern "C" kr_status kr_panel_build_hardware_request(kr_panel_op op, const char*
                                                      const uint8_t device_token[KR_DEVICE_TOKEN_SIZE],
                                                      const char* enroll_key, const kr_inventory* inventory,
                                                      const kr_hardware* hardware, char* out, size_t out_size,
-                                                     size_t* written) {
+                                                     size_t* written) try {
     if (written != nullptr) *written = 0;
     if ((op != KR_PANEL_ENROLL && op != KR_PANEL_HEARTBEAT) || host == nullptr || device_token == nullptr ||
         out == nullptr || written == nullptr || !valid_host(host)) {
@@ -421,47 +511,42 @@ extern "C" kr_status kr_panel_build_hardware_request(kr_panel_op op, const char*
     if (!add_hardware(body, hardware)) return KR_ERR_ARGUMENT;
     body.push_back('}');
 
-    static const char kHex[] = "0123456789abcdef";
-    char token_hex[KR_DEVICE_TOKEN_SIZE * 2 + 1];
-    for (size_t i = 0; i < KR_DEVICE_TOKEN_SIZE; ++i) {
-        token_hex[2 * i] = kHex[device_token[i] >> 4];
-        token_hex[2 * i + 1] = kHex[device_token[i] & 0x0F];
-    }
-    token_hex[KR_DEVICE_TOKEN_SIZE * 2] = '\0';
+    return request(op == KR_PANEL_ENROLL ? "/api/v1/enroll" : "/api/v1/heartbeat",
+                   host, device_token, op == KR_PANEL_ENROLL ? enroll_key : nullptr, body, out, out_size, written);
+} catch (...) { return KR_ERR_SYSTEM; }
 
-    std::string req;
-    req.reserve(512 + body.size());
-    req.append("POST ").append(op == KR_PANEL_ENROLL ? "/api/v1/enroll" : "/api/v1/heartbeat").append(" HTTP/1.0\r\n");
-    req.append("Host: ").append(host).append("\r\n");
-    req.append("User-Agent: KairosRemote/").append(kr_version()).append("\r\n");
-    req.append("Authorization: Bearer ").append(token_hex).append("\r\n");
-    if (op == KR_PANEL_ENROLL && enroll_key != nullptr && enroll_key[0] != '\0') {
-        req.append("X-Kairos-Alta: ").append(enroll_key).append("\r\n");
+extern "C" kr_status kr_panel_build_account_request(const char* host, const uint8_t* token,
+                                                   const char* username, const char* password,
+                                                   char* out, size_t out_size, size_t* written) try {
+    if (written) *written = 0;
+    if (!written || !out || !token || !host || !valid_host(host) || (!username != !password)) return KR_ERR_ARGUMENT;
+    uint8_t any = 0;
+    for (size_t i = 0; i < KR_DEVICE_TOKEN_SIZE; ++i) any |= token[i];
+    if (!any) return KR_ERR_ARGUMENT;
+    std::string body;
+    body.reserve(2048);
+    struct Wipe {
+        std::string& text;
+        ~Wipe() { for (char& c : text) const_cast<volatile char&>(c) = 0; }
+    } wipe{body};
+    body = "{";
+    if (username) {
+        if (!*username || !*password) return KR_ERR_ARGUMENT;
+        body += R"("usuario":")";
+        if (!append_json_text(body, username, 150, true)) return KR_ERR_ARGUMENT;
+        body += R"(","clave":")";
+        if (!append_json_text(body, password, 128, true)) return KR_ERR_ARGUMENT;
+        body += '"';
     }
-    char length[32];
-    std::snprintf(length, sizeof length, "%u", static_cast<unsigned>(body.size()));
-    req.append("Content-Type: application/json\r\nAccept: application/json\r\nContent-Length: ")
-        .append(length)
-        .append("\r\nConnection: close\r\n\r\n")
-        .append(body);
-    // El token no queda en memoria más de lo necesario.
-    volatile char* wipe = token_hex;
-    for (size_t i = 0; i < sizeof token_hex; ++i) wipe[i] = 0;
-
-    if (req.size() > KR_PANEL_MAX_REQUEST || req.size() > out_size) {
-        for (auto& c : req) const_cast<volatile char&>(c) = 0;
-        return KR_ERR_BUFFER;
-    }
-    std::memcpy(out, req.data(), req.size());
-    *written = req.size();
-    for (auto& c : req) const_cast<volatile char&>(c) = 0;
-    return KR_OK;
-}
+    body += '}';
+    return request(username ? "/api/v1/vincular" : "/api/v1/desvincular", host, token, nullptr,
+                   body, out, out_size, written);
+} catch (...) { return KR_ERR_SYSTEM; }
 
 extern "C" kr_status kr_panel_parse_response(const uint8_t* data, size_t size, int peer_closed,
                                              kr_panel_reply* reply) {
     if (reply == nullptr || (data == nullptr && size != 0)) return KR_ERR_ARGUMENT;
-    reply->http_status = 0;
+    *reply = {};
     reply->code = 0;
     reply->interval = kDefaultInterval;
     reply->is_new = 0;
@@ -539,9 +624,11 @@ extern "C" kr_status kr_panel_parse_response(const uint8_t* data, size_t size, i
         reply->http_status = status;  // los errores no necesitan cuerpo
         return KR_OK;
     }
-    const kr_status st = parse_body(text + header_end, body_len, reply);
+    kr_status st;
+    try { st = parse_body(text + header_end, body_len, reply); }
+    catch (...) { st = KR_ERR_SYSTEM; }
     if (st != KR_OK) {
-        reply->code = 0;
+        *reply = {};
         reply->interval = kDefaultInterval;
         reply->is_new = 0;
         return st;

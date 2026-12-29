@@ -495,12 +495,13 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
     RectF rec(x0, top, anchoRec, cardH);
     RectF dar(apilar ? x0 : x0 + anchoRec + gap, apilar ? top + cardH + gap : top, anchoDar, cardH);
     const REAL radio = 20.f * std::min(u, 1.6f);
-    const REAL ip = std::max(16.f, 28.f * u);
+    const bool shortCard = cardH < 195.f;
+    const REAL ip = shortCard ? 10.f : std::max(16.f, 28.f * u);
 
     // ---- Recibir asistencia ----
     tarjetaVidrio(g, rec, radio, a);
     {
-        const REAL ic = std::max(34.f, std::min(46.f * u, cardH * .17f));
+        const REAL ic = shortCard ? 26.f : std::max(34.f, std::min(46.f * u, cardH * .17f));
         cajaIcono(g, RectF(rec.X + ip, rec.Y + ip, ic, ic), IcoRecibir, a);
         const REAL tx = rec.X + ip + ic + 14.f * u;
         etiqueta(RectF(tx, rec.Y + ip - 2, rec.Width - (tx - rec.X) - ip, ic * .6f), L"Recibir asistencia", 20.f * u,
@@ -514,12 +515,12 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
             anilloMarca(g, rec.X + rec.Width - ip - zonaAnillo / 2, rec.Y + cardH * .56f, zonaAnillo, simple);
         const REAL izq = rec.X + ip;
         const REAL disponible = rec.Width - ip * 2 - (conAnillo ? zonaAnillo + 16.f * u : 0.f);
-        const REAL yId = rec.Y + ip + ic + std::max(10.f, cardH * .09f);
+        const REAL yId = rec.Y + ip + ic + (shortCard ? 2.f : std::max(10.f, cardH * .09f));
         etiqueta(RectF(izq, yId, disponible, 18.f * u), espaciado(L"TU ID"), 11.f * u, 0x8199b8, true);
         const std::wstring codigo = groups[3].fields[0].value ? std::wstring(L"••• ••• •••") : formatear_codigo(v.codigo);
         const REAL escalaId = groups[1].fields[1].value == 1 ? 1.2f : groups[1].fields[1].value == 2 ? .8f : 1.f;
-        const REAL hBoton = std::max(38.f, std::min(48.f * u, cardH * .16f));
-        const REAL hId = std::max(30.f, cardH - (yId - rec.Y) - 18.f * u - hBoton - ip - 26.f * u);
+        const REAL hBoton = shortCard ? 26.f : std::max(38.f, std::min(48.f * u, cardH * .16f));
+        const REAL hId = std::max(18.f, cardH - (yId - rec.Y) - 18.f * u - hBoton - ip - 26.f * u);
         REAL tamId = std::min(hId * .82f, 60.f * u * escalaId);
         tamId = ajustar(g, codigo, L"Segoe UI", FontStyleBold, tamId, disponible);
         {
@@ -549,7 +550,7 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
     // ---- Dar asistencia ----
     tarjetaVidrio(g, dar, radio, 0x78afff, editing);
     {
-        const REAL ic = std::max(34.f, std::min(46.f * u, cardH * .17f));
+        const REAL ic = shortCard ? 26.f : std::max(34.f, std::min(46.f * u, cardH * .17f));
         cajaIcono(g, RectF(dar.X + ip, dar.Y + ip, ic, ic), IcoDar, 0x78afff);
         const REAL tx = dar.X + ip + ic + 14.f * u;
         etiqueta(RectF(tx, dar.Y + ip - 2, dar.Width - (tx - dar.X) - ip, ic * .6f), L"Dar asistencia", 20.f * u,
@@ -563,19 +564,17 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
         const REAL arriba = dar.Y + ip + ic + (compact ? 2.f : 10.f * u);
         const REAL gapIn = compact ? 3.f : 8.f * u;
         const REAL hRot = compact ? 0.f : 20.f * u;
-        const REAL hPass = std::min(34.f * u, std::max(19.f, (yB - arriba - hRot) * .35f));
-        const REAL hCampo = std::max(15.f, std::min(60.f * u, yB - arriba - hRot - hPass - gapIn * 2));
+        const REAL hCampo = std::clamp((yB - arriba - hRot - 2 * gapIn) / 2, 16.f, 56.f * u);
+        const REAL hPass = hCampo;
         const REAL yR = arriba + std::max(0.f, (yB - arriba - hRot - hCampo - hPass - gapIn * 2) / 2);
         if (!compact) etiqueta(RectF(izq, yR, anchoIn, hRot), espaciado(L"ID DEL EQUIPO REMOTO"), 11.f * u, 0x8199b8, true);
         const REAL yC = yR + hRot;
         entryBox = RectF(izq, yC, anchoIn, hCampo);
-        const REAL passLabel = anchoIn * .46f;
-        passwordBox = RectF(izq + passLabel, yC + hCampo + gapIn, anchoIn - passLabel, hPass);
-        etiqueta(RectF(izq, passwordBox.Y, passLabel - 4, hPass), L"Contraseña (opcional)", 13.f * u, kTenue);
-        GraphicsPath border;
-        redondeado(border, passwordBox.X - 2, passwordBox.Y - 1, passwordBox.Width + 4, hPass + 2, 3.f);
-        Pen outline(rgb(0x426287), 1.f);
-        g.DrawPath(&outline, &border);
+        passwordBox = RectF(izq, yC + hCampo + gapIn, anchoIn, hCampo);
+        const REAL eyeSize = std::min(hCampo, 46.f * u);
+        homeEye = RectF(izq + anchoIn - eyeSize - 4, passwordBox.Y, eyeSize, hCampo);
+        fieldSurface(g, passwordBox, GetFocus() == destinationPassword);
+        drawEye(g, homeEye, !SendMessageW(destinationPassword, EM_GETPASSWORDCHAR, 0, 0), hover == 9);
         // Tres bloques de tres cifras.
         const REAL sep = 10.f * u, bw = (anchoIn - sep * 2) / 3;
         const REAL tamDig = ajustar(g, L"000", L"Segoe UI", FontStyleBold, std::min(hCampo * .52f, 30.f * u), bw - 12);
@@ -648,6 +647,7 @@ int hitTest(REAL x, REAL y) {
         if (menu[i].Contains(x, y)) return i + 1;
     if (page == 0) {
         if (boton.Contains(x, y)) return 5;
+        if (homeEye.Contains(x, y)) return 9;
         if (entryBox.Contains(x, y)) return 6;
         if (requestBox.Contains(x, y)) return 7;
         if (recentBox.Contains(x, y)) return 8;
@@ -675,6 +675,7 @@ void validateTarget() {
             feedback = L"Contraseña inválida o de más de 128 bytes.";
             return;
         }
+        SendMessageW(destinationPassword, EM_SETPASSWORDCHAR, L'•', 0);
         SetWindowTextW(destinationPassword, L"");
         SendMessageW(destinationPassword, EM_EMPTYUNDOBUFFER, 0, 0);
         feedback = pedir_sesion(codigo, password.bytes, password.size) ? L"Esperando que " + formatear_codigo(codigo) + L" acepte la solicitud…"

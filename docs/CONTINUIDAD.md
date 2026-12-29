@@ -4,63 +4,74 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 038 · Claude (con ChatGPT/Codex) · 2026-12-28
+**Actualizado:** entrada 039 · Claude (con ChatGPT/Codex) · 2026-12-29
 
-**Etapa: Android también como equipo asistido (entrada 038).** Ya se puede ver y controlar en estos sentidos:
-- Windows ↔ Windows;
-- Android 10+ → Windows;
-- **Windows → Android 10+** (nuevo);
-- Android → Android (con los dos teléfonos en Android 10+).
+**Etapa: versión 0.4.0 (entrada 039).**
+- **Sesiones** en todos los sentidos (Windows ↔ Windows, Windows ↔ Android 10+, Android ↔ Android), con control, portapapeles y contraseña de acceso.
+- **Windows:**
+  - un solo `.exe` portable que ofrece instalarse al cerrarlo;
+  - instalación por usuario sin pedir administrador, también durante una sesión, desde Ajustes;
+  - Iniciar con Windows;
+  - Ajustes y acceso sin confirmación rediseñados;
+  - inicio de sesión con una cuenta del panel;
+  - video en tiempo real hasta 30 FPS (DXGI en Windows 8+, GDI en Vista y 7).
+- **Android:** cuenta, portapapeles automático en el visor y codificador en tiempo real.
+- **Panel:**
+  - selección múltiple en Equipos y Clientes;
+  - clientes con datos completos y número aleatorio;
+  - ficha del equipo con tipo, marca, modelo, serie, parte y contraseñas cifradas con ojo, que exigen permiso y quedan registradas;
+  - vincular equipos a cuentas;
+  - Descargas rediseñada.
 
-**Cómo funciona el teléfono asistido:**
-- El teléfono confirma con «Aceptar / Solo ver / Rechazar» o recibe la contraseña de acceso. Android igual pide confirmar la captura en cada sesión.
-- Manda su pantalla en VP8 por MediaCodec.
-- Recibe toques, teclado y botones del sistema por el servicio de accesibilidad.
-- La app Android tiene una pantalla de **Ajustes**: recibir asistencia, permisos, contraseña, rendimiento, privacidad y Acerca de.
-
-**Publicación:** el panel y el relay están en la VPS (guía en [despliegue/README.md](../despliegue/README.md)). Descargas es pública. Para actualizar: push a `main` y el paso 2 de la guía, que reinicia el panel **y el relay**.
+**Publicación:** el panel y el relay están en la VPS (despliegue/README.md). Para actualizar: push a `main`, después el paso 2 de la guía, y Descargas con los `.exe`.
 
 **Trabajo con dos IA:** Claude coordina y lanza a ChatGPT/Codex con `codex exec` en segundo plano, con archivos disjuntos.
-- Codex no hace commits.
-- Claude revisa el diff y corre `probar-todo.ps1` fuera del sandbox de Codex, porque ahí DPAPI no funciona.
+- Codex no hace commits; Claude revisa y prueba fuera del sandbox.
+- En la entrada 039, Codex agotó su cuota al final de la parte de Windows y Claude completó la verificación.
 
-**Funciona y está probado** (`scripts\probar-todo.ps1`, 12 verificaciones en OK: probar-todo hasta Android y el motor con sus 4 presets corrido aparte; 124 pruebas Django, 28 pruebas Kotlin y 10 de punta a punta del cliente Kotlin contra el relay real):
-- **Protocolo:** `SessionAccept.platform` (0 sin indicar, 1 Windows, 2 Android; lo desconocido se lee como 0), con los mismos bytes en Python, C++ y Kotlin. Teclas de Android documentadas en motor/PROTOCOLO.md.
-- **Relay:** reenvía la plataforma al técnico.
-- **App de Windows 0.3.0** (Codex):
-  - con Android del otro lado, manda el texto como caracteres (respeta la distribución del teclado), solo manda como teclas las que no escriben y suma los botones Atrás, Inicio y Recientes;
-  - se adapta a la imagen vertical y al giro del teléfono.
-- **App Android 0.3.0:** el cliente del relay como asistido, con aceptar o rechazar, video con descarte hasta el cuadro clave si la red se atrasa, INPUT validado, la traducción a gestos, la edición de texto, el acceso con contraseña y la escala. Todo probado en la JVM.
-- Lo anterior sigue igual (entradas 031 a 037).
+**Funciona y está probado** (corridas separadas, ver la entrada 039):
+- 145 pruebas Django;
+- 28 pruebas Kotlin y 10 de punta a punta del cliente Android contra el relay;
+- el motor y la app de Windows en los 4 presets: 9 de 9 pruebas y compatibles con Vista y 7.
 
-**No existe todavía:** lo que pidió el propietario en su mensaje de la entrada 038, que pasa a la entrada 039:
-- portapapeles que no funciona entre equipos;
-- más fluidez;
-- rediseño de Ajustes y del acceso sin confirmación;
-- inicio de sesión con una cuenta del panel;
-- en el panel: selección múltiple y clientes y equipos con datos completos, incluidas las contraseñas con ojo;
-- Descargas rediseñada;
-- un .exe portable que se instala al cerrar e inicia con Windows.
-
-Además: Conscrypt (sesiones en Android 7 a 9), archivos, cifrado de punta a punta, servicio de Windows (UAC y pantalla de inicio de sesión) y firma digital.
+**No existe todavía:**
+- servicio de Windows (pantalla de inicio de sesión, UAC y arranque antes de iniciar sesión);
+- Conscrypt (sesiones en Android 7 a 9);
+- archivos;
+- cifrado de punta a punta;
+- firma digital del `.exe`.
 
 **Sin probar:**
-- en un teléfono real: captura, accesibilidad, notificaciones, servicio en primer plano y giro;
-- entre dos PC reales;
-- los FPS reales, y Vista y 7 reales.
+- en equipos reales: la interfaz nueva de Windows (Codex la probó con una prueba de diseño en 4 tamaños; Claude no la vio en pantalla), la instalación y el inicio con Windows, el portapapeles entre dos PC, Android asistido en un teléfono y los FPS en red real;
+- Vista y 7 reales.
 
-**VPS:** SSH como root con la clave `C:\Users\grupokairos\.ssh\kairos_remote_vps`. Aloja muchos otros servicios: no se toca nada fuera de Kairos Remote.
+**VPS:** SSH como root con la clave `C:\Users\grupokairos\.ssh\kairos_remote_vps`. Aloja otros servicios: solo se toca Kairos Remote. `KAIROS_CLAVE_SECRETOS` está en `.env.produccion`: **sin ella no se leen las contraseñas guardadas**.
 
 **Decisiones vigentes:**
-- Win32 C++ (GDI+), Django + PostgreSQL, v141_xp para Vista y TLS 1.3 propio.
+- Win32 C++ (GDI+), Django + PostgreSQL, v141_xp y TLS 1.3 propio.
 - Diseño «Nébula».
 - Relay en Python en el puerto 8443.
-- Control y contraseña por equipo, desactivada por defecto (037).
-- Android asistido con confirmación del sistema en cada sesión (038).
+- Contraseña de acceso por equipo.
+- Android asistido con confirmación del sistema.
+- Contraseñas de equipos en el panel, cifradas y visibles solo con permiso (039).
+- Instalación por usuario sin elevación (039).
 
-**Próximo paso:** entrada 039, el pedido completo del propietario (ver arriba), repartido entre Claude y Codex.
+**Próximo paso:** que el propietario pruebe la 0.4.0 en sus equipos:
+- portapapeles en todos los sentidos;
+- fluidez;
+- Ajustes;
+- instalar al cerrar;
+- Iniciar con Windows;
+- vincular la cuenta;
+- teléfono asistido.
 
-**Entorno del panel en la PC de desarrollo (entrada 030):** `scripts\pg_local.py iniciar`, `manage.py runserver 127.0.0.1:8770` y, para sesiones, `manage.py relay`.
+Corregir lo que aparezca. Después, el servicio de Windows.
+
+**Entorno del panel en la PC de desarrollo (entrada 030):**
+- `scripts\pg_local.py iniciar`;
+- `manage.py runserver 127.0.0.1:8770`;
+- `manage.py relay`;
+- `cryptography` está instalada en `panel-venv`.
 
 **Para retomar:** AGENTS.md → «Cómo retomar el trabajo».
 ## Encargo
@@ -1246,3 +1257,60 @@ Límites, riesgos o pendientes:
 - En la PC de desarrollo, después de «Destroying test database», `DROP DATABASE` se queda varios minutos esperando un checkpoint del PostgreSQL embebido. Es el problema conocido de los WAL que Windows bloquea (docs/HERRAMIENTAS.md), no un error del código. Las pruebas que corté a mitad dejaron sesiones esperando y se terminaron con `pg_terminate_backend`, solo en la base local.
 
 Próximo paso: entrada 039, con el pedido nuevo del propietario: portapapeles, fluidez, diseño, cuenta, panel (clientes, equipos, selección múltiple), Descargas, y un .exe portable con instalación e inicio con el sistema.
+
+## 039 · Claude (con ChatGPT/Codex) · Portapapeles, fluidez, rediseño, cuenta, panel de clientes y equipos, .exe portable con instalación
+Pedido del usuario (resumen fiel):
+- el portapapeles no funciona en ningún sentido;
+- la imagen no es tan fluida como en otros programas de acceso remoto;
+- Ajustes y el acceso no presencial son feos y desproporcionados;
+- falta iniciar sesión con una cuenta del panel para agregar el equipo a esa cuenta;
+- en el panel: seleccionar varios equipos para eliminar, desactivar o modificar;
+- clientes con apellido y nombre, número aleatorio, familia, dirección, provincia, país, celular/WhatsApp, correo y cantidad de equipos;
+- equipos con tipo, marca, modelo, serie, número de parte, contraseña de usuario y de acceso remoto, ocultas con un ojo;
+- Descargas elegante y con publicidad;
+- un solo archivo portable que al cerrarse ofrezca instalarse, con inicio automático y que se pueda instalar a distancia sin perder el control;
+- trabajar con Codex, subir a main y actualizar producción.
+
+Decisiones del propietario:
+- **Contraseñas de equipos:** las de usuario y de acceso remoto se guardan en el panel, cifradas (Fernet, `KAIROS_CLAVE_SECRETOS`) y visibles solo con el permiso `dispositivos.ver_contrasenas` (Administrador), con registro de quién las ve.
+- **Instalación:** por usuario y sin administrador, así se puede hacer a distancia. La ventana de UAC no se ve desde el técnico.
+- **Despliegue:** autorizado.
+
+Cambios y archivos:
+- **Panel (Codex):**
+  - `dispositivos/` (modelos, migraciones `0007` y `0008`, la `0008` irreversible; `secretos.py`, vistas, formularios, plantillas `equipos`, `clients`, `ficha`, `seleccion`, `conexion`, `descargas_cuerpo`);
+  - `api/` (`vincular`, `desvincular` y `cuenta` en enroll y heartbeat, con límite de 10 intentos cada 10 min);
+  - `templates/`, `static/panel/`, `usuarios/views.py`, `proyecto/settings.py`, `.env.example`, `docs/PANEL.md`, `docs/HERRAMIENTAS.md`;
+  - pruebas `test_gestion`, `test_migracion_clientes` y `test_vinculo`.
+- **Dependencia nueva:** `cryptography==50.0.2` (publicada el 2026-09-30), con `cffi==2.1.1` y `pycparser==3.12` fijadas por Claude. Fechas verificadas en la API JSON de PyPI.
+- **Windows y motor 0.4.0 (Codex):**
+  - portapapeles con reintentos si otro programa lo tiene abierto y respaldo sin listener; el Ctrl+V que llega junto con el texto espera a que se termine de escribir;
+  - VP8 en tiempo real, sin enviar cuadros repetidos, `capture_dxgi.cpp` con GDI de respaldo, y Calidad y FPS que funcionan;
+  - `settings_ui.inc` y `access_ui.inc` en estilo Nébula, campo de contraseña con ojo;
+  - `installation.cpp/.h`: instalación en `%LOCALAPPDATA%\Programs\Kairos Remote`, entrada de desinstalación y Run en HKCU, `/segundo-plano` e instancia única;
+  - cuenta (motor `panel.cpp` lee `cuenta` y `nombre`);
+  - `.exe` sin DLL; `empaquetar_produccion.py` deja los `.exe`.
+- **Claude:**
+  - la prueba `test_control.cpp`: cada espera dice en qué línea se agotó, y Ctrl+V se cuenta exactamente una vez;
+  - Android:
+    - `Panel.kt` y la sección Cuenta en `Ajustes.kt`;
+    - `cuenta` en `Main.kt` y `Preferencias.kt`;
+    - portapapeles automático en el visor (`Visor.kt`, `Sesiones.sincronizarPortapapeles`);
+    - codificador con prioridad de tiempo real (`Pantalla.kt`), 20 FPS por defecto y versión 0.4.0;
+  - documentación: `app_movil/README.md`, `despliegue/README.md` (`.exe` y clave de secretos) y este archivo.
+
+Pruebas ejecutadas y resultado real (por partes, porque las dos instancias de Codex trabajaban en paralelo):
+- **Panel:** `manage.py check` sin problemas; `makemigrations --check` sin cambios; `manage.py test`: «Ran 145 tests … OK (skipped=10)». Las 10 salteadas son las de Android, que corren aparte.
+- **Android:** `app_movil\pruebas\probar.ps1` dio «28 pruebas, 0 fallas» y «Ran 10 tests … OK». `compilar.ps1` armó el APK 0.4.0.
+- **Motor y app (4 presets):** configurar, compilar, ctest «100% tests passed, 0 tests failed out of 9» y `verificar-windows` OK (Vista o 7) en vista-x64, vista-x86, win7-x64 y win7-x86.
+  - Codex midió 26,45 y después 29,98 FPS con VP8 1280x720 por TCP local, sin red real.
+- **Prueba de control:** la de win7-x64 falló primero 4 veces seguidas: el Ctrl+V que espera al portapapeles no llegaba. Después de reconstruir con la prueba instrumentada pasó 7 veces seguidas. No se encontró una causa en el código; queda anotado por si vuelve a aparecer.
+- No se corrió probar-todo de una sola vez en esta entrada.
+
+Límites, riesgos o pendientes:
+- La interfaz nueva de Windows no se vio en pantalla; tampoco se probó en equipos reales la instalación, el inicio con Windows ni el portapapeles entre dos PC.
+- Sin un servicio de Windows no se ve la pantalla de inicio de sesión ni la de UAC.
+- El `.exe` no está firmado: Windows SmartScreen puede advertir al abrirlo.
+- Si se pierde `KAIROS_CLAVE_SECRETOS`, las contraseñas guardadas no se recuperan.
+
+Próximo paso: pruebas del propietario con la 0.4.0 y correcciones. Después, el servicio de Windows.

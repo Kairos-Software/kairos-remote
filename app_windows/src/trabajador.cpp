@@ -13,6 +13,7 @@
 #include <process.h>
 
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -24,7 +25,8 @@ struct Compartido {
     HWND ventana = nullptr;
     UINT mensaje = 0;
     HANDLE parar = nullptr;
-    HANDLE hilo = nullptr;
+    HANDLE hilo = nullptr, accountEvent = nullptr;
+    char username[601]{}, password[513]{};
     Configuracion config;
     Cancelador cancelador;
 };
@@ -123,6 +125,53 @@ Intercambio llamar(kr_panel_op op, const Identidad& id, const kr_inventory& inv,
     return r;
 }
 
+std::wstring wide(const char* text) {
+    wchar_t result[1205]{};
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, result, 1205)) return {};
+    return result;
+}
+
+void update_account(const kr_panel_reply& reply) {
+    const auto account = wide(reply.account);
+    const auto name = wide(reply.name);
+    EnterCriticalSection(&g->cs);
+    if (account != g->vista.account || !name.empty()) g->vista.name = name;
+    g->vista.account = account;
+    LeaveCriticalSection(&g->cs);
+    PostMessageW(g->ventana, g->mensaje, 0, 0);
+}
+
+void process_account(const Identidad& id) {
+    char request[KR_PANEL_MAX_REQUEST]{};
+    size_t n = 0;
+    EnterCriticalSection(&g->cs);
+    const bool link = *g->username != 0;
+    const kr_status status = kr_panel_build_account_request(g->config.url.host_header.c_str(), id.token,
+        link ? g->username : nullptr, link ? g->password : nullptr, request, sizeof request, &n);
+    SecureZeroMemory(g->username, sizeof g->username);
+    SecureZeroMemory(g->password, sizeof g->password);
+    LeaveCriticalSection(&g->cs);
+    const wchar_t* message = L"Revisá el usuario y la contraseña.";
+    if (status == KR_OK) {
+        const auto r = panel_exchange(g->config.url, g->config.ca_pem.c_str(), request, n, &g->cancelador);
+        if (r.resultado == Resultado::Seguridad) message = L"No se pudo verificar el certificado del panel.";
+        else if (r.resultado != Resultado::Ok) message = L"No se pudo conectar con el panel. Volvé a intentar.";
+        else if (r.reply.http_status == 401) message = L"El panel no reconoce este equipo. Verificá el registro.";
+        else if (r.reply.http_status == 429) message = L"Demasiados intentos. Esperá unos minutos.";
+        else if (r.reply.http_status == 403) message = link ? L"Usuario o contraseña incorrectos." : L"El panel rechazó la desvinculación.";
+        else if (r.reply.http_status == 200 && r.reply.code == id.codigo && (*r.reply.account != 0) == link) {
+            update_account(r.reply);
+            message = link ? L"Cuenta vinculada." : L"Sesión cerrada.";
+        } else message = L"El panel no pudo confirmar el cambio.";
+    }
+    SecureZeroMemory(request, sizeof request);
+    EnterCriticalSection(&g->cs);
+    g->vista.accountBusy = false;
+    g->vista.accountMessage = message;
+    LeaveCriticalSection(&g->cs);
+    PostMessageW(g->ventana, g->mensaje, 0, 0);
+}
+
 unsigned __stdcall hilo_principal(void*) {
     // Inventario: al arrancar y cada 10 minutos (cambia el espacio libre de los discos).
     Inventario inventario = leer_inventario();
@@ -167,6 +216,7 @@ unsigned __stdcall hilo_principal(void*) {
         DWORD siguiente = espera_red;
 
         if (r.resultado == Resultado::Ok && (r.reply.http_status == 200 || r.reply.http_status == 201)) {
+            update_account(r.reply);
             intervalo = r.reply.interval;
             espera_red = 5;
             siguiente = intervalo;
@@ -224,7 +274,14 @@ unsigned __stdcall hilo_principal(void*) {
             caido = true;
             espera_red = espera_red * 2 > 60 ? 60 : espera_red * 2;
         }
-        if (!esperar(siguiente)) break;
+        const ULONGLONG deadline = GetTickCount64() + siguiente * 1000;
+        HANDLE signals[] = {g->parar, g->accountEvent};
+        for (;;) {
+            const ULONGLONG now = GetTickCount64();
+            if (now >= deadline || WaitForMultipleObjects(2, signals, FALSE, static_cast<DWORD>(deadline - now))
+                                   != WAIT_OBJECT_0 + 1) break;
+            process_account(id);
+        }
     }
     borrar(&id);
     return 0;
@@ -240,7 +297,8 @@ bool iniciar_trabajador(const Configuracion& config, HWND ventana, UINT mensaje)
     g->ventana = ventana;
     g->mensaje = mensaje;
     g->parar = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (g->parar == nullptr) return false;
+    g->accountEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g->parar || !g->accountEvent) return false;
     g->hilo = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, hilo_principal, nullptr, 0, nullptr));
     return g->hilo != nullptr;
 }
@@ -254,10 +312,31 @@ void detener_trabajador(DWORD espera_ms) {
         if (WaitForSingleObject(g->hilo, espera_ms) != WAIT_OBJECT_0) return;
         CloseHandle(g->hilo);
     }
+    SecureZeroMemory(g->password, sizeof g->password);
+    if (g->accountEvent) CloseHandle(g->accountEvent);
     if (g->parar != nullptr) CloseHandle(g->parar);
     DeleteCriticalSection(&g->cs);
     delete g;
     g = nullptr;
+}
+
+bool change_account(const char* user, const char* password) {
+    if (!g || !g->config.url.https || (!user != !password) ||
+        (user && (!*user || !*password || std::strlen(user) >= sizeof g->username ||
+                  std::strlen(password) >= sizeof g->password))) return false;
+    EnterCriticalSection(&g->cs);
+    const bool ready = g->vista.estado == Estado::EnLinea && !g->vista.accountBusy && g->accountEvent;
+    if (ready) {
+        if (user) {
+            strcpy_s(g->username, user);
+            strcpy_s(g->password, password);
+        }
+        g->vista.accountBusy = true;
+        g->vista.accountMessage = L"Consultando al panel…";
+        SetEvent(g->accountEvent);
+    }
+    LeaveCriticalSection(&g->cs);
+    return ready;
 }
 
 Vista leer_vista() {
