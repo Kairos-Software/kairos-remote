@@ -158,6 +158,120 @@ fun main() {
         igual(6, Protocolo.leerRechazo(desdeHex("0a10" + hex(SESION) + "1006")).motivo)
         rechaza { Protocolo.leerRechazo(desdeHex("0a10" + hex(SESION) + "1007")) }
     }
+    // ---- Entrada 038: Android como equipo asistido -------------------------------------------
+    prueba("SESSION_ACCEPT con plataforma Android igual al relay") {
+        igual("0a100102030405060708090a0b0c0d0e0f1010071802", hex(Protocolo.aceptacion(SESION, 7)))
+        val a = Protocolo.leerAceptacion(desdeHex("0a100102030405060708090a0b0c0d0e0f1010071802"))
+        igual(7, a.permisos); igual(Protocolo.PLATAFORMA_ANDROID, a.plataforma)
+        // Sin campo 3 (versiones anteriores) o con un valor desconocido: «sin indicar».
+        igual(0, Protocolo.leerAceptacion(desdeHex("0a10" + hex(SESION) + "1001")).plataforma)
+        igual(0, Protocolo.leerAceptacion(desdeHex("0a10" + hex(SESION) + "10011807")).plataforma)
+    }
+    prueba("SESSION_REQUEST recibido con prueba de acceso") {
+        val s = Protocolo.leerSolicitud(desdeHex("0a100102030405060708090a0b0c0d0e0f1010c9ffdc850318072a20" + "05".repeat(32)))
+        igual(817315785L, s.destino); igual(32, s.prueba.size)
+        rechaza { Protocolo.leerSolicitud(desdeHex("0a10" + hex(SESION) + "10c9ffdc850318072a0105")) }  // prueba de 1 byte
+    }
+    prueba("VIDEO del teléfono igual al relay") {
+        igual("0a100102030405060708090a0b0c0d0e0f10100118d00520c00c280132021002",
+            hex(Protocolo.video(SESION, 1, 720, 1600, true, byteArrayOf(0x10, 0x02))))
+        val v = Protocolo.leerVideo(Protocolo.video(SESION, 9, 1600, 720, false, byteArrayOf(1)))
+        igual("1600x720 false 9", "${v.ancho}x${v.alto} ${v.clave} ${v.secuencia}")
+    }
+    prueba("INPUT recibido: valores y rangos como el relay") {
+        val e = Protocolo.leerInput(desdeHex("0a100102030405060708090a0b0c0d0e0f10100218808002208080012801"))
+        igual("2 32768 16384 1", "${e.tipo} ${e.x} ${e.y} ${e.boton}")
+        igual(-120, Protocolo.leerInput(Protocolo.input(SESION, Protocolo.EV_RUEDA, 1, 2, rueda = -120)).rueda)
+        igual("ñandú", Protocolo.leerInput(Protocolo.input(SESION, Protocolo.EV_TEXTO, texto = "ñandú")).texto)
+        rechaza { Protocolo.leerInput(desdeHex("0a10" + hex(SESION) + "1008")) }              // tipo 8
+        rechaza { Protocolo.leerInput(desdeHex("0a10" + hex(SESION) + "100218808004")) }      // x > 65535
+        rechaza { Protocolo.leerInput(desdeHex("0a10" + hex(SESION) + "10022804")) }          // botón 4
+        rechaza { Protocolo.leerInput(desdeHex("0a10" + hex(SESION) + "1004")) }              // rueda 0
+        rechaza { Protocolo.leerInput(desdeHex("0a10" + hex(SESION) + "1005")) }              // tecla 0
+        rechaza { Protocolo.leerInput(desdeHex("0a10" + hex(SESION) + "100538ff01")) }        // tecla 255
+        rechaza { Protocolo.leerInput(desdeHex("0a10" + hex(SESION) + "1007")) }              // texto vacío
+        rechaza { Protocolo.leerInput(desdeHex("0a10" + hex(SESION) + "10074201ff")) }        // UTF-8 inválido
+        rechaza { Protocolo.leerInput(desdeHex("0a10" + "00".repeat(16) + "1001")) }          // sesión en cero
+    }
+    prueba("Gestos: toque, toque largo, deslizar y clic derecho") {
+        var ahora = 1000L
+        val t = Traductor { ahora }
+        fun ev(tipo: Int, x: Int = 0, y: Int = 0, boton: Int = 0, rueda: Int = 0, tecla: Int = 0, texto: String = "") =
+            t.procesar(Protocolo.leerInput(Protocolo.input(SESION, tipo, x, y, boton, rueda, tecla, texto)))
+        igual(null, ev(Protocolo.EV_MOVER, 100, 100))                       // sin botón no hace nada
+        igual(null, ev(Protocolo.EV_BAJAR, 32768, 16384, 1))
+        ahora += 100
+        val toque = ev(Protocolo.EV_SUBIR, 32900, 16400, 1) as Accion.Toque
+        igual("0.50 0.25", "%.2f %.2f".format(java.util.Locale.ROOT, toque.x, toque.y))
+        ev(Protocolo.EV_BAJAR, 1000, 1000, 1); ahora += 700
+        if (ev(Protocolo.EV_SUBIR, 1000, 1000, 1) !is Accion.ToqueLargo) throw AssertionError("se esperaba toque largo")
+        ev(Protocolo.EV_BAJAR, 30000, 50000, 1)
+        for (y in 49000 downTo 20000 step 1000) ev(Protocolo.EV_MOVER, 30000, y)
+        ahora += 300
+        val d = ev(Protocolo.EV_SUBIR, 30000, 20000, 1) as Accion.Deslizar
+        igual(300L, d.duracionMs)
+        if (d.puntos.size < 10) throw AssertionError("recorrido corto: ${d.puntos.size}")
+        igual(Accion.Atras, ev(Protocolo.EV_BAJAR, 10, 10, 2))
+        igual(null, ev(Protocolo.EV_SUBIR, 10, 10, 2))
+        igual(null, ev(Protocolo.EV_SUBIR, 10, 10, 1))                      // soltar sin haber apretado
+        igual(Accion.Rueda(0f, 0f, -1f), ev(Protocolo.EV_RUEDA, 0, 0, rueda = -120))
+    }
+    prueba("Gestos: teclas de Android, atajos con Ctrl y texto") {
+        val t = Traductor()
+        fun tecla(vk: Int, abajo: Boolean = true) = t.procesar(Protocolo.leerInput(
+            Protocolo.input(SESION, if (abajo) Protocolo.EV_TECLA_ABAJO else Protocolo.EV_TECLA_ARRIBA, tecla = vk)))
+        igual(Accion.Atras, tecla(0xA6)); igual(Accion.Atras, tecla(0x1B))
+        igual(Accion.Inicio, tecla(0xAC)); igual(Accion.Inicio, tecla(0x5B))
+        igual(Accion.Recientes, tecla(0x5D))
+        igual(Accion.Borrar, tecla(0x08)); igual(Accion.Suprimir, tecla(0x2E)); igual(Accion.Enter, tecla(0x0D))
+        igual(Accion.Cursor(-1), tecla(0x25)); igual(Accion.CursorFin, tecla(0x23))
+        igual(null, tecla(0xA2)); igual(null, tecla(0xA2))                   // Ctrl con repetición automática
+        igual(Accion.Pegar, tecla('V'.code)); igual(Accion.Copiar, tecla('C'.code))
+        igual(Accion.SeleccionarTodo, tecla('A'.code)); igual(Accion.Cortar, tecla('X'.code))
+        tecla(0xA2, abajo = false)
+        igual(Accion.Texto("v"), tecla('V'.code))                            // visor viejo: letras como teclas
+        tecla(0x10); igual(Accion.Texto("V"), tecla('V'.code)); tecla(0x10, abajo = false)
+        igual(null, tecla(0x70))                                             // F1: nada
+        igual(Accion.Texto("¿qué?"), t.procesar(Protocolo.leerInput(Protocolo.input(SESION, Protocolo.EV_TEXTO, texto = "¿qué?"))))
+    }
+    prueba("Edición del campo con foco") {
+        igual("holaX mundo" to 5, Edicion.insertar("hola mundo", 4, 4, "X"))
+        igual("hola" to 4, Edicion.insertar("hola mundo", 4, 10, ""))
+        igual("abc!" to 4, Edicion.insertar("abc", -1, -1, "!"))             // sin cursor: al final
+        igual("ab" to 2, Edicion.borrarAtras("abc", 3, 3))
+        igual("a" to 1, Edicion.borrarAtras("a😀", 3, 3))         // un emoji entero
+        igual("" to 0, Edicion.borrarAtras("", 0, 0))
+        igual("bc" to 0, Edicion.borrarAdelante("abc", 0, 0))
+        igual("abc" to 3, Edicion.borrarAdelante("abc", 3, 3))
+        igual("ac" to 1, Edicion.borrarAtras("abc", 2, 1))                   // selección al revés
+        igual("la", Edicion.seleccionado("hola", 99, 2))
+        igual("la", Edicion.seleccionado("hola", 2, 4))
+        igual("", Edicion.seleccionado("hola", -1, -1))
+    }
+    prueba("Acceso: contraseña válida, comparación y bloqueo por intentos") {
+        igual(true, Acceso.claveValida("ñandú123"))
+        igual(false, Acceso.claveValida("corta"))
+        igual(false, Acceso.claveValida("x".repeat(129)))
+        igual(true, Acceso.iguales(byteArrayOf(1, 2), byteArrayOf(1, 2)))
+        igual(false, Acceso.iguales(byteArrayOf(1, 2), byteArrayOf(1, 3)))
+        igual(false, Acceso.iguales(byteArrayOf(1), byteArrayOf(1, 2)))
+        var ahora = 0L
+        val i = Acceso.Intentos { ahora }
+        repeat(4) { i.fallo() }
+        igual(false, i.bloqueado())
+        ahora += Acceso.Intentos.VENTANA_MS                                  // los viejos ya no cuentan
+        i.fallo(); igual(false, i.bloqueado())
+        repeat(4) { i.fallo() }
+        igual(true, i.bloqueado())
+        ahora += Acceso.Intentos.BLOQUEO_MS
+        igual(false, i.bloqueado())
+    }
+    prueba("Escala de la pantalla transmitida") {
+        igual(1280 to 576, Escala.medida(2400, 1080, 1280))
+        igual(576 to 1280, Escala.medida(1080, 2400, 1280))
+        igual(720 to 1600, Escala.medida(720, 1600, 1920))                   // no agranda
+        igual(16 to 16, Escala.medida(10, 10, 960))
+    }
     println("$pruebas pruebas, $fallas fallas")
     exitProcess(if (fallas == 0) 0 else 1)
 }

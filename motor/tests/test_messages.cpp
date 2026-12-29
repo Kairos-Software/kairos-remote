@@ -120,6 +120,31 @@ void test_session_request() {
     CHECK(kr_msg_decode_session_request(wire.data(), wire.size() - 3, &out) == KR_ERR_ARGUMENT);  // truncado
 }
 
+void test_accept_platform() {
+    uint8_t wire[] = {0x0a, 0x10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0x10, 7, 0x18, 2};
+    kr_msg_session_accept in{}, out{};
+    std::memcpy(in.session_id, wire + 2, KR_SESSION_ID_SIZE);
+    in.granted_permissions = 7;
+    uint8_t buf[64];
+    size_t n = 0;
+    for (uint32_t platform : {KR_PLATFORM_UNSPECIFIED, KR_PLATFORM_WINDOWS, KR_PLATFORM_ANDROID}) {
+        in.platform = platform;
+        CHECK(kr_msg_encode_session_accept(&in, buf, sizeof buf, &n) == KR_OK);
+        if (platform == KR_PLATFORM_ANDROID) CHECK(n == sizeof wire && std::memcmp(buf, wire, n) == 0);
+        CHECK(kr_msg_decode_session_accept(buf, n, &out) == KR_OK);
+        CHECK(out.platform == platform && out.granted_permissions == 7);
+        CHECK(std::memcmp(in.session_id, out.session_id, KR_SESSION_ID_SIZE) == 0);
+    }
+    CHECK(kr_msg_decode_session_accept(wire, sizeof wire - 2, &out) == KR_OK);  // versión anterior
+    CHECK(out.platform == KR_PLATFORM_UNSPECIFIED);
+    out.platform = KR_PLATFORM_ANDROID;
+    wire[21] = 7;
+    CHECK(kr_msg_decode_session_accept(wire, sizeof wire, &out) == KR_OK);
+    CHECK(out.platform == KR_PLATFORM_UNSPECIFIED && out.granted_permissions == 7);
+    wire[19] = 64;
+    CHECK(kr_msg_decode_session_accept(wire, sizeof wire, &out) == KR_ERR_ARGUMENT);
+}
+
 void test_accept_reject_close() {
     uint8_t buf[128];
     size_t n = 0;
@@ -370,6 +395,7 @@ int main() {
     test_hello();
     test_welcome();
     test_session_request();
+    test_accept_platform();
     test_accept_reject_close();
     test_access();
     test_control();

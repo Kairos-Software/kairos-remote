@@ -2,6 +2,7 @@
 
 #include "kairos/kairos.h"
 #include <windows.h>
+#include <algorithm>
 #include <cstring>
 
 // Ventana móvil. La cuenta pertenece al equipo y sobrevive a las reconexiones del relay.
@@ -29,6 +30,15 @@ public:
         return false;
     }
 };
+
+// Dibujo y puntero usan el mismo rectángulo, calculado con el tamaño del cuadro actual.
+inline RECT viewer_image_rect(float width, float height, float bar, uint32_t fw, uint32_t fh) {
+    if (width <= 0 || height <= bar || !fw || !fh) return {};
+    const float scale = std::min(width / fw, (height - bar) / fh);
+    const LONG w = static_cast<LONG>(fw * scale), h = static_cast<LONG>(fh * scale);
+    const LONG x = static_cast<LONG>((width - w) / 2), y = static_cast<LONG>(bar + (height - bar - h) / 2);
+    return {x, y, x + w, y + h};
+}
 
 inline bool normalize_point(const RECT& image, POINT p, bool dragging, kr_msg_input& m) {
     if (image.right <= image.left || image.bottom <= image.top || (!dragging && !PtInRect(&image, p))) return false;

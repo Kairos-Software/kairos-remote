@@ -1,6 +1,6 @@
 # App de Windows · Kairos Remote
 
-Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). La versión 0.2.0 registra el equipo automáticamente y permite sesiones de asistencia por relay con permisos de vista, control y portapapeles (entrada 037).
+Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). La versión 0.3.0 registra el equipo automáticamente y permite asistir por relay a equipos Windows y Android (entrada 038).
 
 ## Qué hace hoy
 
@@ -33,6 +33,14 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
 | Dado de baja | El panel respondió 403 al alta. Se vuelve a consultar cada 5 minutos |
 | Rechazado | Otra respuesta inesperada (400, 401...). Se reintenta cada 5 minutos |
 | Error local | No se pudo crear o guardar la identidad |
+
+## Asistir a un teléfono Android
+
+Conectate con el ID del teléfono. La persona tiene que confirmar la captura en Android en cada sesión, incluso si usaste una contraseña. El visor identifica Android en el título y ajusta la imagen al girar el teléfono. Las bandas negras quedan fuera del área de control.
+
+Con permiso de control y accesibilidad habilitada en el teléfono, usá el clic izquierdo para tocar, mantenelo para un toque largo o arrastrá para deslizar. El clic derecho vuelve atrás y la rueda desplaza el contenido. La barra incorpora **Atrás**, **Inicio** y **Recientes** a la izquierda de **Finalizar**. En ventanas estrechas se muestran como íconos. En «Solo ver» se ocultan los tres botones.
+
+El visor envía el texto en UTF-8 según la distribución del teclado local, incluidas las tildes y los símbolos de AltGr. Las teclas de navegación y los atajos Ctrl+A, Ctrl+C, Ctrl+X y Ctrl+V se envían como teclas. Con Windows y equipos que no indican la plataforma se conservan las teclas virtuales para toda la escritura.
 
 ## Seguridad
 
@@ -70,6 +78,8 @@ Se compila con el motor, con los mismos presets: `cmake --preset vista-x64` y `c
 - Inventario.
 - Intercambio HTTP completo contra un servidor local (201, 403, cierre sin respuesta, basura y puerto cerrado).
 - Dirección del relay (`tls://`, `tcp://` solo local, puerto obligatorio) y lector de tramas con entradas inválidas.
+
+La prueba `visor` (`kairos_app_tests --visor`) comprueba el teclado Android, la conversión UTF-16 a UTF-8, los botones de navegación, el centrado y las coordenadas tras girar la imagen. Se puede ejecutar sin DPAPI.
 
 `kairos_control_tests` verifica los eventos Win32 sin inyectarlos, el bloqueo por intentos y el intercambio de tramas con un relay simulado en 127.0.0.1 y una identidad de prueba.
 

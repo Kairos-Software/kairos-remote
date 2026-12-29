@@ -83,6 +83,30 @@ void roundtrip(uint32_t w, uint32_t h) {
     kr_decoder_close(dec);
 }
 
+void test_rotation() {
+    kr_decoder* dec = nullptr;
+    CHECK(kr_decoder_open(&dec) == KR_OK);
+    if (!dec) return;
+    // Al girar el teléfono cambia el codificador, pero el visor conserva su decodificador.
+    for (uint32_t w : {640u, 360u}) {
+        const uint32_t h = w == 640 ? 360u : 640u;
+        kr_encoder* enc = nullptr;
+        CHECK(kr_encoder_open(w, h, 30, 1500, &enc) == KR_OK);
+        if (!enc) break;
+        const Picture pic = make_picture(w, h, 0);
+        const kr_image img = pic.view();
+        kr_packet pkt{};
+        CHECK(kr_encoder_encode(enc, &img, 1, &pkt) == KR_OK && pkt.keyframe == 1);
+        kr_image out{};
+        CHECK(kr_decoder_decode(dec, pkt.data, pkt.size, &out) == KR_OK);
+        CHECK(out.width == w && out.height == h && out.stride == w * 4 && out.pixels);
+        if (out.pixels && out.width == w && out.height == h && out.stride == w * 4)
+            CHECK(mean_abs_error(pic, out) < 10.0);
+        kr_encoder_close(enc);
+    }
+    kr_decoder_close(dec);
+}
+
 void test_corrupt_input() {
     kr_decoder* dec = nullptr;
     CHECK(kr_decoder_open(&dec) == KR_OK);
@@ -184,6 +208,7 @@ int main() {
 #endif
     roundtrip(320, 240);
     roundtrip(161, 121);  // dimensiones impares
+    test_rotation();
     test_corrupt_input();
     test_arguments();
     measure_screen();

@@ -62,6 +62,11 @@ object Protocolo {
     const val CIERRE_PERMISO_REVOCADO = 2
     const val CIERRE_ERROR = 3
 
+    // SessionAccept.platform (entrada 038)
+    const val PLATAFORMA_SIN_INDICAR = 0
+    const val PLATAFORMA_WINDOWS = 1
+    const val PLATAFORMA_ANDROID = 2
+
     fun codigoValido(codigo: Long) = codigo in 100_000_000L..999_999_999L
 
     // ---- Tramas --------------------------------------------------------------------------
@@ -239,8 +244,11 @@ object Protocolo {
     // ---- Mensajes ----------------------------------------------------------------------------
 
     class Welcome(val codigo: Long, val ping: Int)
-    class Solicitud(val sesion: ByteArray, val destino: Long, val permisos: Int, val tecnico: String)
-    class Aceptacion(val sesion: ByteArray, val permisos: Int)
+    class Solicitud(val sesion: ByteArray, val destino: Long, val permisos: Int, val tecnico: String,
+                    val prueba: ByteArray = ByteArray(0))
+    class Aceptacion(val sesion: ByteArray, val permisos: Int, val plataforma: Int = PLATAFORMA_SIN_INDICAR)
+    class Entrada(val sesion: ByteArray, val tipo: Int, val x: Int, val y: Int, val boton: Int, val rueda: Int,
+                  val tecla: Int, val texto: String)
     class Rechazo(val sesion: ByteArray, val motivo: Int)
     class Cierre(val sesion: ByteArray, val motivo: Int)
     class Video(val sesion: ByteArray, val secuencia: Long, val ancho: Int, val alto: Int, val clave: Boolean, val datos: ByteArray)
@@ -263,8 +271,38 @@ object Protocolo {
             7 to tecla, 8 to recortarUtf8(texto, MAX_TEXTO_INPUT))
     }
 
-    /** Solo valida la sesión de una trama INPUT recibida (Android todavía no aplica eventos). */
-    fun leerInputSesion(carga: ByteArray): ByteArray = sesion(campos(carga))
+    /** INPUT recibido, con las mismas reglas que relay/protocolo.py y el motor. */
+    fun leerInput(carga: ByteArray): Entrada {
+        val c = campos(carga)
+        val s = sesion(c)
+        val tipo = entero(c, 2).toInt()
+        if (tipo !in EV_MOVER..EV_TEXTO) throw ErrorProtocolo("evento desconocido")
+        val x = entero(c, 3)
+        val y = entero(c, 4)
+        val boton = entero(c, 5)
+        val tecla = entero(c, 7)
+        val z = entero(c, 6)
+        val rueda = ((z ushr 1) xor -(z and 1)).toInt()
+        val texto = texto(c, 8, MAX_TEXTO_INPUT)
+        if (x > 65535 || y > 65535) throw ErrorProtocolo("coordenadas fuera de rango")
+        if ((tipo == EV_BAJAR || tipo == EV_SUBIR) && boton !in 1L..3L) throw ErrorProtocolo("botón inválido")
+        if (tipo == EV_RUEDA && (rueda == 0 || rueda !in -1200..1200)) throw ErrorProtocolo("rueda fuera de rango")
+        if ((tipo == EV_TECLA_ABAJO || tipo == EV_TECLA_ARRIBA) && tecla !in 1L..254L) throw ErrorProtocolo("tecla inválida")
+        if (tipo == EV_TEXTO && texto.isEmpty()) throw ErrorProtocolo("texto vacío")
+        return Entrada(s, tipo, x.toInt(), y.toInt(), boton.toInt(), rueda, tecla.toInt(), texto)
+    }
+
+    fun aceptacion(sesion: ByteArray, permisos: Int, plataforma: Int = PLATAFORMA_ANDROID): ByteArray {
+        require(sesion.size == TAM_SESION && permisos in 1..PERM_TODOS)
+        return codificar(1 to sesion, 2 to permisos, 3 to plataforma)
+    }
+
+    /** Fotograma VP8 que manda el teléfono asistido. */
+    fun video(sesion: ByteArray, secuencia: Long, ancho: Int, alto: Int, clave: Boolean, datos: ByteArray): ByteArray {
+        require(sesion.size == TAM_SESION && ancho in 1..8192 && alto in 1..8192 && datos.isNotEmpty() &&
+            datos.size <= MAX_CARGA - 64)
+        return codificar(1 to sesion, 2 to secuencia, 3 to ancho, 4 to alto, 5 to clave, 6 to datos)
+    }
 
     fun portapapeles(sesion: ByteArray, texto: String) = codificar(1 to sesion, 2 to recortarUtf8(texto, MAX_PORTAPAPELES))
 
@@ -313,7 +351,9 @@ object Protocolo {
         val permisos = entero(c, 3)
         if (!codigoValido(destino)) throw ErrorProtocolo("ID de destino inválido")
         if (permisos == 0L || permisos and PERM_TODOS.toLong().inv() != 0L) throw ErrorProtocolo("permisos inválidos")
-        return Solicitud(s, destino, permisos.toInt(), texto(c, 4, 64))
+        val prueba = bytes(c, 5)
+        if (prueba.isNotEmpty() && prueba.size != TAM_PRUEBA) throw ErrorProtocolo("prueba de acceso inválida")
+        return Solicitud(s, destino, permisos.toInt(), texto(c, 4, 64), prueba)
     }
 
     fun leerAceptacion(carga: ByteArray): Aceptacion {
@@ -321,7 +361,8 @@ object Protocolo {
         val s = sesion(c)
         val permisos = entero(c, 2)
         if (permisos == 0L || permisos and PERM_TODOS.toLong().inv() != 0L) throw ErrorProtocolo("permisos inválidos")
-        return Aceptacion(s, permisos.toInt())
+        val plataforma = entero(c, 3, Long.MAX_VALUE)
+        return Aceptacion(s, permisos.toInt(), if (plataforma <= PLATAFORMA_ANDROID) plataforma.toInt() else PLATAFORMA_SIN_INDICAR)
     }
 
     fun leerRechazo(carga: ByteArray): Rechazo {

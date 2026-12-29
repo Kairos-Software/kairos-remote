@@ -320,7 +320,7 @@ class Relay:
         return sv
 
     async def _aceptacion(self, c: Conexion, carga: bytes):
-        sesion, permisos = p.leer_aceptacion(carga)
+        sesion, permisos, plataforma = p.leer_aceptacion(carga)
         sv = self._sesion_de(c, sesion)
         if sv is None or c is not sv.receptor or sv.activa:
             return
@@ -333,8 +333,8 @@ class Relay:
         sv.concedidos = concedidos
         if sv.temporizador is not None:
             sv.temporizador.cancel()
-        sv.tecnico.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, concedidos))
-        log.info('sesion %s: aceptada', sesion.hex()[:8])
+        sv.tecnico.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, concedidos, plataforma))
+        log.info('sesion %s: aceptada%s', sesion.hex()[:8], ' (Android)' if plataforma == p.Plataforma.ANDROID else '')
         await self._bd(basedatos.aceptar_sesion, sesion, concedidos)
 
     async def _rechazo(self, c: Conexion, carga: bytes):

@@ -4,6 +4,29 @@
 
 #pragma code_page(65001)
 #include <windows.h>
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 0,3,0,0
+ PRODUCTVERSION 0,3,0,0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "2C0A04B0"
+        BEGIN
+            VALUE "FileDescription", "Kairos Remote"
+            VALUE "FileVersion", "0.3.0.0"
+            VALUE "ProductName", "Kairos Remote"
+            VALUE "ProductVersion", "0.3.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x2C0A, 1200
+    END
+END
+
 100 DIALOGEX 0, 0, 264, 162
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Kairos Remote · Seguridad"

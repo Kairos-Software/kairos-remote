@@ -65,6 +65,13 @@ class Evento(enum.IntEnum):
     TEXTO = 7
 
 
+class Plataforma(enum.IntEnum):
+    """SessionAccept.platform (entrada 038)."""
+    SIN_INDICAR = 0
+    WINDOWS = 1
+    ANDROID = 2
+
+
 class ErrorProtocolo(Exception):
     """Entrada que no respeta el protocolo: se corta la conexión."""
 
@@ -278,16 +285,18 @@ def prueba_acceso(clave: str, destino: int) -> bytes:
 
 
 def leer_aceptacion(carga: bytes):
+    """(sesión, permisos, plataforma). Una plataforma desconocida se lee como SIN_INDICAR."""
     c = campos(carga)
     sesion = _sesion(c)
     permisos = _entero(c, 2)
     if permisos == 0 or permisos & ~PERM_TODOS:
         raise ErrorProtocolo('permisos inválidos')
-    return sesion, permisos
+    plataforma = _entero(c, 3, (1 << 64) - 1)
+    return sesion, permisos, Plataforma(plataforma) if plataforma <= max(Plataforma) else Plataforma.SIN_INDICAR
 
 
-def aceptacion(sesion: bytes, permisos: int) -> bytes:
-    return codificar((1, sesion), (2, permisos))
+def aceptacion(sesion: bytes, permisos: int, plataforma: int = 0) -> bytes:
+    return codificar((1, sesion), (2, permisos), (3, int(plataforma)))
 
 
 def leer_rechazo(carga: bytes):

@@ -1,6 +1,6 @@
 # app_movil/ · App Android (Kotlin)
 
-Versión 0.2.0 (entrada 037), para Android 7 (API 24) o posterior. Registra el dispositivo en el panel, muestra su ID y, **desde Android 10, ve y controla otros equipos** a través del relay.
+Versión 0.3.0 (entrada 038), para Android 7 (API 24) o posterior. Registra el dispositivo en el panel, muestra su ID y, **desde Android 10, ve y controla otros equipos y comparte su propia pantalla** a través del relay.
 
 ## Qué hace
 
@@ -16,19 +16,44 @@ Versión 0.2.0 (entrada 037), para Android 7 (API 24) o posterior. Registra el d
     - dos dedos acercan; con zoom, desplazan, y sin zoom, hacen de rueda.
   - **Barra:** Teclado (el del teléfono, más Esc, Tab, Win, Supr, Inicio, Fin, flechas y F5), Pegar (manda el portapapeles del teléfono y pulsa Ctrl+V), Ocultar y Finalizar.
   - Lo que se copia en el otro equipo llega al portapapeles del teléfono.
-- **Recibir asistencia:** el teléfono **todavía no comparte su pantalla**. Si alguien le pide una sesión, la rechaza enseguida con «no acepta solicitudes».
+- **Recibir asistencia (entrada 038):**
+  - Llega la solicitud y se abre «Solicitud de asistencia» (o una notificación, si Android no deja abrir pantallas desde segundo plano), con Aceptar, Solo ver y Rechazar. Vence a los 58 s.
+  - Con la contraseña de acceso correcta no se pregunta, pero **Android igual muestra su ventana para confirmar la captura de pantalla en cada sesión**: ninguna app puede saltearla.
+  - La pantalla sale en VP8 por MediaCodec (`Pantalla.kt`), escalada según la calidad elegida. Al girar el teléfono se reinicia con un cuadro clave del nuevo tamaño.
+  - **Control:** con el servicio de accesibilidad activado (`Accesibilidad.kt`), el clic es un toque, mantener es toque largo, arrastrar desliza, el clic derecho es Atrás, la rueda desplaza y el teclado escribe en el campo con foco. Esc, Win y Aplicaciones (o los botones del visor de Windows) son Atrás, Inicio y Recientes. Ctrl+A, C, X y V seleccionan, copian, cortan y pegan.
+  - Durante la sesión hay una notificación fija con «Finalizar».
+- **Ajustes (`Ajustes.kt`):**
+  - Recibir asistencia: aceptar solicitudes, permitir control, compartir portapapeles, disponible con la app cerrada e iniciar con el teléfono.
+  - Permisos del teléfono: accesibilidad, notificaciones y batería sin restricciones.
+  - Seguridad: contraseña de acceso sin confirmación, guardada cifrada con una clave del almacén de Android, con bloqueo de 10 minutos tras 5 fallos.
+  - Rendimiento: calidad y cuadros por segundo de la pantalla compartida.
+  - Privacidad y Acerca de.
 
 ## Límites conocidos
 
 - **TLS 1.3:** el relay solo acepta TLS 1.3, que Android trae desde la versión 10. En Android 7 a 9 la app se registra, pero no puede abrir sesiones. Para eso hay que sumar Conscrypt (biblioteca de Google), que es el paso pendiente.
-- **Android como equipo controlado:** requiere MediaProjection para capturar la pantalla, que Android hace confirmar en cada sesión, y un servicio de accesibilidad para los toques. Por eso, en un teléfono el acceso con contraseña no puede ser totalmente sin confirmación.
-- **Sin probar en un teléfono:** las pruebas de esta carpeta corren el protocolo y el cliente del relay en la JVM de la PC. La interfaz, MediaCodec y los gestos se prueban en un teléfono.
+- **Android como equipo asistido:**
+  - MediaProjection se confirma en cada sesión; por eso, en un teléfono el acceso con contraseña no es totalmente sin confirmación.
+  - Con el teléfono bloqueado no se puede confirmar: la solicitud vence.
+  - Las ventanas marcadas como seguras (bancos, contraseñas) se ven en negro.
+- **Accesibilidad en Android 13+:** en apps instaladas fuera de Play, primero hay que permitir la «configuración restringida» desde la información de la app (lo explica Ajustes).
+- **Portapapeles del teléfono asistido hacia el técnico:** Android no deja leer el portapapeles desde segundo plano. Lo que se copia con Ctrl+C o Ctrl+X desde el técnico se le manda directo; lo copiado a mano en el teléfono no.
+- **Sin probar en un teléfono:** las pruebas de esta carpeta corren el protocolo, el cliente del relay, la traducción de gestos y el acceso en la JVM de la PC. La interfaz, MediaProjection, MediaCodec y la accesibilidad se prueban en un teléfono.
 
 ## Archivos
 
 | Archivo | Qué es |
 |---|---|
-| `Main.kt` | Pantalla principal: alta, ID, Dar asistencia (ID, contraseña, Conectar o Cancelar) y Ajustes |
+| `Main.kt` | Pantalla principal: alta, ID, estado de Recibir asistencia, Dar asistencia (ID, contraseña, Conectar o Cancelar) y acceso a Ajustes |
+| `Ajustes.kt` | Pantalla de Ajustes (entrada 038) |
+| `Preferencias.kt` | Ajustes guardados y contraseña de acceso cifrada (AndroidKeyStore) |
+| `Acceso.kt` | Contraseña válida, comparación en tiempo constante y bloqueo por intentos. Sin Android |
+| `Compartir.kt` | Solicitud de asistencia y ventana de captura de Android |
+| `ServicioRemoto.kt` | Servicio en primer plano (espera en segundo plano y captura), notificaciones y arranque con el teléfono |
+| `Pantalla.kt` | MediaProjection y codificador VP8 (MediaCodec) |
+| `Accesibilidad.kt` | Servicio de accesibilidad: toques, botones del sistema y edición de texto |
+| `Gestos.kt` | Traducción de INPUT a acciones de Android, edición de texto y escala de la pantalla. Sin Android |
+| `res/` | Configuración del servicio de accesibilidad y sus textos |
 | `Sesiones.kt` | Cliente único del relay para toda la app (TLS 1.3 con el nombre del servidor verificado), portapapeles y avisos |
 | `Relay.kt` | Conexión con el relay: HELLO, WELCOME, PING, pedido, aceptación, video, control, portapapeles y reconexión. Sin dependencias de Android |
 | `Protocolo.kt` | Tramas y mensajes del protocolo Kairos, más la prueba de la contraseña (PBKDF2). Sin dependencias de Android |

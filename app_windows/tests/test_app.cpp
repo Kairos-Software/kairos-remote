@@ -1,8 +1,10 @@
 // Pruebas de la app Win32: dirección del panel, identidad con DPAPI, inventario e
 // intercambio HTTP completo contra un servidor local de prueba (sin TLS; el TLS lo prueba el motor).
 #include "conexion.h"
+#include "control.h"
 #include "identidad.h"
 #include "inventario.h"
+#include "teclado_android.h"
 #include "tramas.h"
 
 #include <windows.h>
@@ -23,6 +25,64 @@ static int failures = 0;
     } while (0)
 
 namespace {
+
+void test_android_keyboard() {
+    const uint32_t printable[] = {'A', 'Z', '0', '9', VK_SPACE, VK_OEM_1, VK_OEM_PLUS, VK_OEM_7,
+                                  VK_OEM_102, VK_NUMPAD1, VK_ADD, VK_DIVIDE, VK_PACKET, VK_PROCESSKEY};
+    for (uint32_t key : printable) {
+        CHECK(!android_send_key(key, false, false));
+        CHECK(!android_send_key(key, true, true));  // AltGr
+    }
+    for (char key : {'A', 'C', 'X', 'V'}) CHECK(android_send_key(key, true, false));
+    CHECK(!android_send_key(0xc1, false, false, '/'));  // VK_ABNT_C1
+    CHECK(android_send_key(VK_RETURN, false, false, '\r'));
+    CHECK(android_send_key('C', true, false, 'C') && !android_send_key('C', true, true, 'C'));
+    const uint32_t special[] = {VK_ESCAPE, VK_BACK, VK_DELETE, VK_RETURN, VK_TAB, VK_LEFT, VK_UP, VK_RIGHT,
+                                VK_DOWN, VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_F1, VK_F12, VK_LWIN, VK_RWIN,
+                                VK_APPS, VK_CONTROL, VK_RCONTROL, VK_SHIFT, VK_MENU, VK_RMENU, VK_BROWSER_BACK};
+    for (uint32_t key : special) CHECK(android_send_key(key, false, false));
+    CHECK(!android_send_key(0, false, false) && !android_send_key(255, true, false));
+
+    AndroidText text;
+    kr_msg_input event{};
+    for (unsigned i = 0; i < 32; ++i) CHECK(!text.append(i, false, event));
+    CHECK(!text.append(0x7f, false, event) && !text.append(0x10000, false, event));
+    CHECK(!text.append('A', true, event));
+    CHECK(text.append(' ', false, event) && !std::strcmp(event.text, " "));
+    CHECK(text.append(L'ñ', false, event) && event.kind == KR_INPUT_TEXT && !std::strcmp(event.text, "ñ"));
+    CHECK(text.append(L'€', false, event) && !std::strcmp(event.text, "€"));
+    CHECK(!text.append(0xde00, false, event));  // bajo suelto
+    CHECK(!text.append(0xd83d, false, event));
+    CHECK(text.append('a', false, event) && !std::strcmp(event.text, "a"));
+    CHECK(!text.append(0xd83d, false, event) && !text.append(VK_RETURN, false, event));
+    CHECK(!text.append(0xde00, false, event));
+    CHECK(!text.append(0xd800, false, event) && !text.append(0xd83d, false, event));
+    CHECK(text.append(0xde00, false, event) && !std::strcmp(event.text, "😀"));
+    CHECK(!text.append(0xde00, false, event));
+    for (uint32_t key : {0xa6u, 0xacu, 0x5du, 0u}) {
+        std::vector<kr_msg_input> events;
+        android_navigation(key, [&](kr_msg_input m) { events.push_back(m); return true; });
+        if (!key) CHECK(events.empty());
+        else CHECK(events.size() == 2 && events[0].kind == KR_INPUT_KEY_DOWN && events[0].key == key &&
+                   events[1].kind == KR_INPUT_KEY_UP && events[1].key == key);
+    }
+}
+
+void test_viewer_rotation() {
+    const RECT portrait = viewer_image_rect(1280, 772, 52, 720, 1600);
+    CHECK(portrait.left == 478 && portrait.right == 802 && portrait.top == 52 && portrait.bottom == 772);
+    kr_msg_input m{};
+    CHECK(!normalize_point(portrait, {477, 412}, false, m));  // banda izquierda
+    CHECK(normalize_point(portrait, {478, 52}, false, m) && !m.x && !m.y);
+    CHECK(normalize_point(portrait, {801, 771}, false, m) && m.x == 65535 && m.y == 65535);
+    const RECT landscape = viewer_image_rect(1280, 772, 52, 1600, 720);
+    CHECK(landscape.left == 0 && landscape.right == 1280 && landscape.top == 124 && landscape.bottom == 700);
+    CHECK(!normalize_point(landscape, {478, 52}, false, m));  // ahora es la banda superior
+    CHECK(normalize_point(landscape, {0, 124}, false, m) && !m.x && !m.y);
+    CHECK(normalize_point(landscape, {1279, 699}, false, m) && m.x == 65535 && m.y == 65535);
+    CHECK(!normalize_point(viewer_image_rect(1280, 52, 52, 640, 360), {}, true, m));
+    CHECK(!normalize_point(viewer_image_rect(1280, 772, 52, 0, 360), {}, true, m));
+}
 
 void test_relay_url() {
     PanelUrl u;
@@ -356,7 +416,13 @@ void test_intercambio() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && !std::strcmp(argv[1], "--visor")) {
+        test_android_keyboard();
+        test_viewer_rotation();
+        if (!failures) std::printf("OK: teclado, navegación Android, rotación y coordenadas del visor\n");
+        return failures == 0 ? 0 : 1;
+    }
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 1;
     test_url();

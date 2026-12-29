@@ -15,11 +15,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import android.app.ActivityManager
 
-const val VERSION_APP="0.2.0"
+const val VERSION_APP="0.3.0"
 
 class Main: Activity() {
     private val prefs by lazy { getSharedPreferences("local",0) }
     private lateinit var relayEstado: TextView
+    private lateinit var recibirEstado: TextView
     private lateinit var conectar: Button
     private lateinit var campo: EditText
     private lateinit var clave: EditText
@@ -89,6 +90,8 @@ class Main: Activity() {
                     toast("ID copiado")
                 }else toast("No hay un ID visible")
             }
+            recibirEstado=line("",13)
+            recibirEstado.setOnClickListener { abrirRecibir() }
         }
         with(cards.card("Dar asistencia")){
             campo=EditText(this@Main).apply {
@@ -106,18 +109,30 @@ class Main: Activity() {
             relayEstado=line("",13)
         }
         with(root.card("Ajustes")){
-            addView(Switch(this@Main).apply {
-                text="Ocultar ID e impedir la copia";setTextColor(Color.WHITE);minHeight=dp(48)
-                isChecked=prefs.getBoolean("hide",false)
-                setOnCheckedChangeListener { _,yes -> prefs.edit().putBoolean("hide",yes).apply();showId() }
-            })
-            line("Registra modelo y versión de Android al abrir la app. Desde este teléfono se puede ver y controlar otro equipo; este teléfono todavía no comparte su pantalla.",14)
+            line("Recibir asistencia, permisos del teléfono, contraseña de acceso, calidad de la pantalla compartida y privacidad.",14)
+            action("Abrir ajustes"){ startActivity(Intent(this@Main,Ajustes::class.java)) }
             action("Reintentar registro"){refresh()}
+        }
+        // Android 13+: las solicitudes de asistencia llegan por notificación. Se pide una sola vez;
+        // después se maneja desde Ajustes.
+        if(Build.VERSION.SDK_INT>=33&&!prefs.getBoolean("pidio_avisos",false)&&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            prefs.edit().putBoolean("pidio_avisos",true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),1)
+        }
+    }
+    // Hay una solicitud esperando o una sesión en curso en este teléfono.
+    private fun abrirRecibir(){
+        when{
+            Sesiones.pendiente!=null -> startActivity(Intent(this,Compartir::class.java))
+            Sesiones.asistido -> {}
+            else -> startActivity(Intent(this,Ajustes::class.java))
         }
     }
     private fun toast(msg:String)=Toast.makeText(this,msg,Toast.LENGTH_SHORT).show()
     // Sesiones como técnico (entrada 037): pedir por ID, cancelar y abrir el visor al aceptar.
     private fun conectarOCancelar(){
+        if(Sesiones.rol==ClienteRelay.Rol.PREGUNTANDO){ abrirRecibir(); return }
         if(Sesiones.rol!=ClienteRelay.Rol.NINGUNO){ Sesiones.terminar(); return }
         val value=campo.text.toString().filter{it.isDigit()}
         when{
@@ -139,15 +154,33 @@ class Main: Activity() {
         if(!::conectar.isInitialized)return
         val rol=Sesiones.rol
         if(rol==ClienteRelay.Rol.VIENDO){ startActivity(Intent(this,Visor::class.java)); return }
-        conectar.text=if(rol==ClienteRelay.Rol.PIDIENDO)"Cancelar solicitud" else "Conectar"
+        conectar.text=when(rol){
+            ClienteRelay.Rol.PIDIENDO -> "Cancelar solicitud"
+            ClienteRelay.Rol.ASISTIDO -> "Finalizar sesión"
+            ClienteRelay.Rol.PREGUNTANDO -> "Responder solicitud"
+            else -> "Conectar"
+        }
         campo.isEnabled=rol==ClienteRelay.Rol.NINGUNO
         clave.isEnabled=rol==ClienteRelay.Rol.NINGUNO
         relayEstado.text=when{
             rol==ClienteRelay.Rol.PIDIENDO -> "Esperando la respuesta de ${Sesiones.destino.toString().chunked(3).joinToString(" ")}…"
+            rol==ClienteRelay.Rol.ASISTIDO -> "Este teléfono está compartiendo su pantalla con ${Sesiones.tecnico}."
+            rol==ClienteRelay.Rol.PREGUNTANDO -> "Hay una solicitud de asistencia esperando respuesta."
             !Sesiones.disponible -> "Ver otros equipos requiere Android 10 o posterior por ahora."
             !enrolled -> "Las sesiones se habilitan cuando el dispositivo está en línea."
             Sesiones.conectado -> "Servicio de sesiones conectado. Con la contraseña del equipo se entra sin esperar que acepten."
             else -> "Conectando con el servicio de sesiones…"
+        }
+        val p=Preferencias(this)
+        recibirEstado.setTextColor(color(if(Sesiones.asistido||Sesiones.pendiente!=null)"FFB547" else "B7CDE1"))
+        recibirEstado.text=when{
+            Sesiones.asistido -> "●  Compartiendo la pantalla. Se termina con Finalizar en la notificación."
+            Sesiones.pendiente!=null -> "●  Solicitud de asistencia: tocá acá para responder."
+            !Sesiones.disponible -> "Recibir asistencia requiere Android 10 o posterior."
+            !p.aceptarSolicitudes -> "Las solicitudes están desactivadas (Ajustes)."
+            p.permitirControl&&!Accesibilidad.activo(this) -> "Pueden ver este teléfono. Para que también lo controlen, activá el control por accesibilidad en Ajustes."
+            p.segundoPlano -> "Listo para recibir asistencia, también con la app cerrada."
+            else -> "Listo para recibir asistencia mientras la app está abierta."
         }
     }
     private fun showId(){
@@ -156,18 +189,10 @@ class Main: Activity() {
     }
     override fun onStart(){super.onStart();Sesiones.usar();Sesiones.escuchar(alCambiar);mostrarSesion()}
     override fun onStop(){Sesiones.dejar(alCambiar);Sesiones.soltar();super.onStop()}
-    override fun onResume(){super.onResume();active=true;refresh()}
+    override fun onResume(){super.onResume();active=true;showId();mostrarSesion();refresh()}
     override fun onPause(){active=false;timer.removeCallbacks(sync);super.onPause()}
-    // Los 32 bytes del token del dispositivo: el panel los recibe en hexadecimal (Bearer) y el relay
-    // tal cual (HELLO). Salen de una clave HMAC que nunca deja el almacén de claves de Android.
-    private fun tokenBytes():ByteArray {
-        val store=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val key=store.getKey("device",null) ?: KeyGenerator.getInstance("HmacSHA256","AndroidKeyStore").run {
-            init(KeyGenParameterSpec.Builder("device",KeyProperties.PURPOSE_SIGN).build());generateKey()
-        }
-        return Mac.getInstance("HmacSHA256").run { init(key);doFinal("Kairos Remote v1".toByteArray()) }
-    }
-    private fun token():String=tokenBytes().joinToString(""){"%02x".format(it)}
+    // Token del dispositivo (Sesiones.kt): en hexadecimal para el panel.
+    private fun token():String=tokenDispositivo().joinToString(""){"%02x".format(it)}
     // Hardware para el Gestor de IDs (entrada 032). Android no deja a una app común leer los
     // usuarios del teléfono ni la marca del chip de almacenamiento: no se envían.
     private fun hardware(json:JSONObject){
@@ -224,7 +249,8 @@ class Main: Activity() {
                 enrolled=result!=null
                 if(result!=null){
                     prefs.edit().putString("id",result.first).apply()
-                    runCatching { Sesiones.arrancar(this,tokenBytes(),VERSION_APP) }
+                    runCatching { Sesiones.arrancar(this,tokenDispositivo(),VERSION_APP) }
+                    runCatching { ServicioRemoto.actualizar(this) }
                 }
                 mostrarSesion()
                 showId();status.text=if(enrolled)"●  En línea" else "Sin conexión al panel · Reintentando"

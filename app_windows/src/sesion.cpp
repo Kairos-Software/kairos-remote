@@ -153,6 +153,7 @@ void reset_session() {
     }
     g->vista.rol = Rol::Ninguno;
     g->vista.permisos = 0;
+    g->vista.platform = KR_PLATFORM_UNSPECIFIED;
     g->injected.release(inject);
     g->clipboard.clear();
     g->clipboardPending = false;
@@ -441,6 +442,7 @@ struct Procesador {
                         (m.granted_permissions & ~kSessionPermissions)) return false;
                     g->vista.rol = Rol::Viendo;
                     g->vista.permisos = m.granted_permissions;
+                    g->vista.platform = m.platform;
                     avisar();
                 }
                 return true;
@@ -738,6 +740,7 @@ void start_sharing(uint32_t generation) {
         kr_msg_session_accept m{};
         std::memcpy(m.session_id, g->sesion, KR_SESSION_ID_SIZE);
         m.granted_permissions = g->vista.permisos;
+        m.platform = KR_PLATFORM_WINDOWS;
         encolar(mensaje(KR_FRAME_SESSION_ACCEPT, m, kr_msg_encode_session_accept));
         g->vista.rol = Rol::Compartiendo;
         InterlockedExchange(&g->capturando, 1);

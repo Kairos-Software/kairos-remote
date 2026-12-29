@@ -178,9 +178,14 @@ KR_API kr_status kr_msg_decode_input(const uint8_t* data, size_t size, kr_msg_in
 KR_API kr_status kr_msg_encode_clipboard(const kr_msg_clipboard* m, uint8_t* out, size_t out_size, size_t* written);
 KR_API kr_status kr_msg_decode_clipboard(const uint8_t* data, size_t size, kr_msg_clipboard* m);
 
+#define KR_PLATFORM_UNSPECIFIED 0u
+#define KR_PLATFORM_WINDOWS 1u
+#define KR_PLATFORM_ANDROID 2u
+
 typedef struct kr_msg_session_accept {
     uint8_t session_id[KR_SESSION_ID_SIZE];
     uint32_t granted_permissions;
+    uint32_t platform;                /* KR_PLATFORM_* del equipo asistido, 0 si se desconoce */
 } kr_msg_session_accept;
 
 typedef struct kr_msg_session_reject {

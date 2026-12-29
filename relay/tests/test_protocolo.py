@@ -73,7 +73,13 @@ class MensajesTests(SimpleTestCase):
             p.leer_welcome(p.codificar((1, 123456789), (2, 4)))
 
     def test_aceptacion_rechazo_y_cierre(self):
-        self.assertEqual(p.leer_aceptacion(p.aceptacion(SESION, 1)), (SESION, 1))
+        self.assertEqual(p.leer_aceptacion(p.aceptacion(SESION, 1)), (SESION, 1, p.Plataforma.SIN_INDICAR))
+        # Entrada 038: plataforma del receptor; lo desconocido se lee como «sin indicar».
+        self.assertEqual(p.aceptacion(SESION, 7, p.Plataforma.ANDROID).hex(),
+                         '0a10' + SESION.hex() + '10071802')
+        self.assertEqual(p.leer_aceptacion(p.aceptacion(SESION, 7, 2))[2], p.Plataforma.ANDROID)
+        self.assertEqual(p.leer_aceptacion(p.codificar((1, SESION), (2, 1), (3, 7)))[2], p.Plataforma.SIN_INDICAR)
+        self.assertEqual(p.leer_aceptacion(p.codificar((1, SESION), (2, 1), (3, 1 << 40)))[2], p.Plataforma.SIN_INDICAR)
         with self.assertRaises(ErrorProtocolo):
             p.leer_aceptacion(p.codificar((1, SESION)))  # sin permisos
         self.assertEqual(p.leer_rechazo(p.rechazo(SESION, Rechazo.NO_CONECTADO)), (SESION, Rechazo.NO_CONECTADO))

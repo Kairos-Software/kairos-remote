@@ -4,88 +4,63 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 037 · Claude (con ChatGPT/Codex) · 2026-12-28
+**Actualizado:** entrada 038 · Claude (con ChatGPT/Codex) · 2026-12-28
 
-**Etapa: sesiones remotas con control, portapapeles y acceso con contraseña (entrada 037).**
-- **Windows ↔ Windows:**
-  - se ve y se controla con mouse y teclado;
-  - se comparte el portapapeles de texto;
-  - se puede entrar **sin confirmación** con la contraseña de acceso que se configura en cada equipo (Ajustes, F2 → Seguridad).
-- **Android 10 o posterior:** ve y controla PC (toques como mouse, teclado del teléfono, portapapeles y contraseña).
-- **Android controlado:** todavía no existe.
-- **Relay en la VPS** (`kairosremote-relay`, TLS 1.3, puerto **8443**): reenvía el control y el portapapeles solo con el permiso concedido.
+**Etapa: Android también como equipo asistido (entrada 038).** Ya se puede ver y controlar en estos sentidos:
+- Windows ↔ Windows;
+- Android 10+ → Windows;
+- **Windows → Android 10+** (nuevo);
+- Android → Android (con los dos teléfonos en Android 10+).
 
-**Publicación:**
-- el panel y el relay están en la VPS (guía real en [despliegue/README.md](../despliegue/README.md));
-- Descargas es pública (entrada 036);
-- para actualizar: push a `main` y después el paso 2 de esa guía, que reinicia el panel **y el relay**.
+**Cómo funciona el teléfono asistido:**
+- El teléfono confirma con «Aceptar / Solo ver / Rechazar» o recibe la contraseña de acceso. Android igual pide confirmar la captura en cada sesión.
+- Manda su pantalla en VP8 por MediaCodec.
+- Recibe toques, teclado y botones del sistema por el servicio de accesibilidad.
+- La app Android tiene una pantalla de **Ajustes**: recibir asistencia, permisos, contraseña, rendimiento, privacidad y Acerca de.
 
-**Trabajo con dos IA (pedido del propietario, entrada 037):**
-- **Cómo se coordina:** Claude coordina y lanza a ChatGPT/Codex con `codex exec` en segundo plano, con archivos disjuntos.
-- **Lo que hizo cada una en la entrada 037:**
-  - **Codex:** `motor/` y `app_windows/`;
-  - **Claude:** el protocolo, `relay/`, `app_movil/`, la documentación, la revisión del código de Codex, las pruebas completas y el despliegue.
-- **Regla:** Codex no hace commits; Claude revisa su diff y corre `probar-todo.ps1` fuera del sandbox de Codex, donde DPAPI no funciona.
+**Publicación:** el panel y el relay están en la VPS (guía en [despliegue/README.md](../despliegue/README.md)). Descargas es pública. Para actualizar: push a `main` y el paso 2 de la guía, que reinicia el panel **y el relay**.
 
-**Funciona y está probado** (`scripts\probar-todo.ps1`, TODO OK en 24 verificaciones, 7 pruebas Django, más las pruebas Kotlin de Android):
-- **Protocolo (entrada 037):**
-  - tramas INPUT (9) y CLIPBOARD (10), y `SessionRequest.access_proof`: PBKDF2-HMAC-SHA256 con la sal `kairos-remote/acceso/v1/<ID>` y 100000 iteraciones;
-  - motivo de rechazo 6, «contraseña incorrecta»;
-  - los mismos bytes en Python, C++ y Kotlin, con vectores en motor/PROTOCOLO.md.
-- **Relay:**
-  - HELLO, WELCOME, PING, pedido por ID con el nombre verificado, aceptación o rechazo, vencimiento, video solo tras aceptar, cierre y corte de red;
-  - control solo con CONTROL, portapapeles solo con CLIPBOARD y la prueba de la contraseña reenviada sin registrarla;
-  - límites: 400 INPUT por segundo y 256 KiB de portapapeles.
-- **App de Windows 0.2.0:**
-  - aviso «Aceptar / Solo ver / Rechazar»;
-  - SendInput, con las teclas apretadas soltadas al terminar;
-  - cursor dibujado en la captura;
-  - 20 cuadros por segundo a 4000 kbps;
-  - portapapeles CF_UNICODETEXT;
-  - contraseña de acceso guardada con DPAPI, como prueba derivada y nunca en texto, con bloqueo de 10 minutos tras 5 fallos;
-  - campo «Contraseña» opcional al conectar.
-- **App Android 0.2.0:** cliente del relay, visor con MediaCodec, gestos, teclado, portapapeles y contraseña. El protocolo y el cliente se prueban en la JVM contra el relay real (`app_movil/pruebas/probar.ps1`).
-- **Lo anterior sigue igual:**
-  - Gestor de IDs (entrada 032), diseño «Nébula», panel completo y motor en los 4 presets;
-  - alta automática, Recientes, Favoritos y Ajustes.
+**Trabajo con dos IA:** Claude coordina y lanza a ChatGPT/Codex con `codex exec` en segundo plano, con archivos disjuntos.
+- Codex no hace commits.
+- Claude revisa el diff y corre `probar-todo.ps1` fuera del sandbox de Codex, porque ahí DPAPI no funciona.
 
-**No existe todavía:**
-- **Sesiones:** Android como equipo controlado; sesiones en Android 7 a 9 (falta Conscrypt para TLS 1.3); multimonitor (solo el principal).
-- **Datos y seguridad:** transferencia de archivos; cifrado de punta a punta (hoy el TLS termina en el relay); conexión directa.
-- **Distribución:** servicio de Windows (para controlar ventanas elevadas y UAC) e instalador; firma digital.
+**Funciona y está probado** (`scripts\probar-todo.ps1`, 12 verificaciones en OK: probar-todo hasta Android y el motor con sus 4 presets corrido aparte; 124 pruebas Django, 28 pruebas Kotlin y 10 de punta a punta del cliente Kotlin contra el relay real):
+- **Protocolo:** `SessionAccept.platform` (0 sin indicar, 1 Windows, 2 Android; lo desconocido se lee como 0), con los mismos bytes en Python, C++ y Kotlin. Teclas de Android documentadas en motor/PROTOCOLO.md.
+- **Relay:** reenvía la plataforma al técnico.
+- **App de Windows 0.3.0** (Codex):
+  - con Android del otro lado, manda el texto como caracteres (respeta la distribución del teclado), solo manda como teclas las que no escriben y suma los botones Atrás, Inicio y Recientes;
+  - se adapta a la imagen vertical y al giro del teléfono.
+- **App Android 0.3.0:** el cliente del relay como asistido, con aceptar o rechazar, video con descarte hasta el cuadro clave si la red se atrasa, INPUT validado, la traducción a gestos, la edición de texto, el acceso con contraseña y la escala. Todo probado en la JVM.
+- Lo anterior sigue igual (entradas 031 a 037).
+
+**No existe todavía:** lo que pidió el propietario en su mensaje de la entrada 038, que pasa a la entrada 039:
+- portapapeles que no funciona entre equipos;
+- más fluidez;
+- rediseño de Ajustes y del acceso sin confirmación;
+- inicio de sesión con una cuenta del panel;
+- en el panel: selección múltiple y clientes y equipos con datos completos, incluidas las contraseñas con ojo;
+- Descargas rediseñada;
+- un .exe portable que se instala al cerrar e inicia con Windows.
+
+Además: Conscrypt (sesiones en Android 7 a 9), archivos, cifrado de punta a punta, servicio de Windows (UAC y pantalla de inicio de sesión) y firma digital.
 
 **Sin probar:**
-- control, portapapeles y contraseña **entre dos PC reales** y desde un teléfono;
-- los FPS y la demora reales;
-- Vista y 7 reales;
-- Android 10 o posterior en un teléfono (visor, gestos y teclado);
-- carga del relay con varias sesiones.
+- en un teléfono real: captura, accesibilidad, notificaciones, servicio en primer plano y giro;
+- entre dos PC reales;
+- los FPS reales, y Vista y 7 reales.
 
-**VPS:**
-- Acceso SSH como root con la clave `kairos-remote-claude` (`C:\Users\grupokairos\.ssh\kairos_remote_vps`).
-- Relevamiento en docs/VPS-Y-COMPATIBILIDAD.md. La VPS aloja muchos otros sitios y servicios: no se toca nada fuera de Kairos Remote.
+**VPS:** SSH como root con la clave `C:\Users\grupokairos\.ssh\kairos_remote_vps`. Aloja muchos otros servicios: no se toca nada fuera de Kairos Remote.
 
 **Decisiones vigentes:**
-- Interfaz Win32 C++ (GDI+), panel Django + PostgreSQL y v141_xp para Vista.
-- La app usa Winsock más el TLS 1.3 del motor (entrada 022).
-- Diseño «Nébula» común (entrada 027).
-- El panel no publica el administrador de Django (entrada 027).
-- Relay en Python dentro del repositorio, puerto 8443 del mismo servidor del panel (entradas 031 y 034).
-- Control, portapapeles y acceso sin confirmación con contraseña por equipo (entrada 037). Viene desactivado: cada equipo lo activa en Ajustes.
+- Win32 C++ (GDI+), Django + PostgreSQL, v141_xp para Vista y TLS 1.3 propio.
+- Diseño «Nébula».
+- Relay en Python en el puerto 8443.
+- Control y contraseña por equipo, desactivada por defecto (037).
+- Android asistido con confirmación del sistema en cada sesión (038).
 
-**Próximo paso:** probar con el propietario entre dos PC distintas y desde un teléfono Android 10 o posterior:
-- ver y controlar;
-- portapapeles;
-- contraseña correcta, incorrecta y bloqueo.
+**Próximo paso:** entrada 039, el pedido completo del propietario (ver arriba), repartido entre Claude y Codex.
 
-Después, elegir entre:
-1. Android como equipo controlado: MediaProjection, servicio de accesibilidad y VP8 con MediaCodec.
-2. Conscrypt para sesiones en Android 7 a 9.
-3. Transferencia de archivos.
-4. Agregar ISRG Root YE y YR a las raíces de la app.
-5. Servicio de Windows para controlar ventanas elevadas.
-
-**Entorno del panel en la PC de desarrollo (entrada 030):** `entorno\Scripts\python.exe` (Python 3.13, ignorado por git), con `.env` y `.env.desarrollo` sin secretos apuntando al PostgreSQL embebido `127.0.0.1:55440`. Tras reiniciar: `scripts\pg_local.py iniciar`, `manage.py runserver 127.0.0.1:8770` y, para sesiones, `manage.py relay`.
+**Entorno del panel en la PC de desarrollo (entrada 030):** `scripts\pg_local.py iniciar`, `manage.py runserver 127.0.0.1:8770` y, para sesiones, `manage.py relay`.
 
 **Para retomar:** AGENTS.md → «Cómo retomar el trabajo».
 ## Encargo
@@ -1195,3 +1170,79 @@ Límites, riesgos o pendientes:
 - **Compatibilidad:** la app 0.1.0 sigue funcionando con este relay, porque solo concede ver y nunca recibe INPUT ni CLIPBOARD.
 
 Próximo paso: el indicado en Estado actual.
+
+## 038 · Claude (con ChatGPT/Codex) · Ver y controlar un teléfono Android desde la PC, y Ajustes en Android
+Pedido del usuario: «Del celular conectó a la PC, de la PC al celular no conectó. En el celular no tengo las opciones para configurar como en la PC (rendimiento, seguridad, entre otras) para poder controlar desde una PC un celular con Android. Corregí eso, trabajá con Codex, subí los cambios a main y actualizá producción.»
+
+Decisiones del propietario:
+- Android pasa a ser equipo asistido (ver y controlar desde otro equipo).
+- Sigue el trabajo conjunto con Codex.
+- Despliegue en la VPS con el procedimiento de despliegue/README.md.
+
+Causa del fallo: la app Android 0.2.0 rechazaba toda solicitud entrante con «bloqueado» («El equipo no acepta solicitudes en este momento»), porque todavía no compartía su pantalla.
+
+Cambios y archivos:
+- **Protocolo:**
+  - `SessionAccept.platform = 3` (`motor/proto/kairos.proto`);
+  - motor/PROTOCOLO.md, sección «Android como equipo asistido», con las teclas y los gestos.
+- **Relay:** `relay/protocolo.py` (`Plataforma`; `leer_aceptacion` devuelve también la plataforma) y `servidor.py` (la reenvía). Pruebas en `test_protocolo.py`, `test_servidor.py` y `test_control.py`.
+- **Android 0.3.0 (Claude):**
+  - `Relay.kt`: roles PREGUNTANDO y ASISTIDO, `aceptar`, `rechazar`, `enviarVideo` (con 2 fotogramas en cola como máximo; si no, pide un cuadro clave), INPUT y portapapeles como asistido.
+  - `Protocolo.kt`: `leerInput`, `aceptacion` con plataforma, `video` y la prueba en la solicitud.
+  - Nuevos:
+    - `Gestos.kt` (traductor de INPUT, edición de texto y escala);
+    - `Acceso.kt` (contraseña, comparación en tiempo constante y bloqueo de 10 minutos tras 5 fallos);
+    - `Preferencias.kt` (ajustes, y la contraseña cifrada con AES-GCM del almacén de Android);
+    - `Pantalla.kt` (MediaProjection y VP8 con MediaCodec, con repetición del último cuadro cada 500 ms, `max-fps-to-encoder` y reinicio al girar);
+    - `Accesibilidad.kt` (dispatchGesture, acciones globales y edición del campo con foco);
+    - `Compartir.kt` (solicitud y ventana de captura);
+    - `ServicioRemoto.kt` (servicio en primer plano mediaProjection|specialUse, notificaciones con Finalizar y arranque con el teléfono).
+  - Modificados:
+    - `Sesiones.kt` (decisión de las solicitudes, contraseña y transmisión);
+    - `Main.kt` (estado de Recibir asistencia y botón Ajustes);
+    - `Visor.kt` (decodificador en baja demora; si se pierde un fotograma, espera el próximo cuadro clave);
+    - `AndroidManifest.xml` (permisos, servicios, receptor, versión 3 / 0.3.0);
+    - `res/` (configuración de accesibilidad);
+    - `compilar.ps1` (copia `res/`).
+- **Android, pantalla de Ajustes (Codex):** `Ajustes.kt`. Claude agregó la explicación de la «configuración restringida» de Android 13+.
+- **Windows 0.3.0 y motor 0.3.0 (Codex):**
+  - `kr_msg_session_accept.platform`;
+  - visor con texto por WM_CHAR hacia Android (`teclado_android.h`), botones Atrás, Inicio y Recientes, y rectángulo de imagen recalculado al girar;
+  - pruebas en `test_messages.cpp`, `test_video.cpp` (640x360 → 360x640 con el mismo decodificador), `test_control.cpp` y `test_app.cpp`.
+- **Pruebas Android:**
+  - `PruebasProtocolo.kt` suma 9 pruebas;
+  - `ClientePrueba.kt` suma el modo `asistido` y escribe la salida siempre en UTF-8;
+  - `relay/tests/test_cliente_android.py` suma «la PC ve y controla el celular», «solo ver no llega el control», «entrar al celular con contraseña» y «solicitudes apagadas».
+- **Docs:** `app_movil/README.md` y este archivo.
+
+Pruebas ejecutadas y resultado real:
+- Antes de cambiar: el panel dio OK (120 pruebas). El paso de Android falló porque compilaba código a medio escribir. El motor no tenía cambios desde la entrada 037 (TODO OK).
+- Codex, dentro de su sandbox: 4 presets OK; ctest 7 de 8, porque la prueba de DPAPI falla dentro del sandbox, igual que en la entrada 037.
+- Al terminar, fuera del sandbox: probar-todo hasta Android, y el motor con sus 4 presets corrido aparte con los mismos comandos:
+
+```
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Android: compilar APK (app_movil\compilar.ps1)
+OK     Android: protocolo y cliente del relay (28 pruebas Kotlin; 10 pruebas de punta a punta: Ran 10 tests ... OK)
+       (probar-todo marcó FALLA en este paso solo porque, después del OK, el PostgreSQL local cortó la conexión
+        al borrar la base de prueba: lo reinició la otra tarea que arrancaba en paralelo)
+OK     Motor vista-x64 configurar, compilar, pruebas y compatible con vista
+OK     Motor vista-x86 configurar, compilar, pruebas y compatible con vista
+OK     Motor win7-x64 configurar, compilar, pruebas y compatible con win7
+OK     Motor win7-x86 configurar, compilar, pruebas y compatible con win7
+(motor: 8 de 8 pruebas en cada preset, DPAPI incluida)
+```
+
+Límites, riesgos o pendientes:
+- Nada de lo de Android asistido se probó en un teléfono real todavía: captura, codificador VP8 del equipo, accesibilidad, notificaciones y giro.
+- Android exige confirmar la captura en cada sesión, y con el teléfono bloqueado no se puede.
+- En Android 13+ hay que permitir la «configuración restringida» para activar la accesibilidad.
+- El portapapeles copiado a mano en el teléfono asistido no llega al técnico (Android no deja leerlo en segundo plano); lo copiado con Ctrl+C desde el técnico sí.
+- En la PC de desarrollo, después de «Destroying test database», `DROP DATABASE` se queda varios minutos esperando un checkpoint del PostgreSQL embebido. Es el problema conocido de los WAL que Windows bloquea (docs/HERRAMIENTAS.md), no un error del código. Las pruebas que corté a mitad dejaron sesiones esperando y se terminaron con `pg_terminate_backend`, solo en la base local.
+
+Próximo paso: entrada 039, con el pedido nuevo del propietario: portapapeles, fluidez, diseño, cuenta, panel (clientes, equipos, selección múltiple), Descargas, y un .exe portable con instalación e inicio con el sistema.

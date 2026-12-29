@@ -183,7 +183,7 @@ class RelayTests(TestCase):
         # Concede más de lo pedido: solo vale la intersección.
         caja.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, p.PERM_TODOS))
         tipo, carga = await tecnico.recibir()
-        self.assertEqual((tipo, p.leer_aceptacion(carga)), (Tipo.SESSION_ACCEPT, (sesion, 3)))
+        self.assertEqual((tipo, p.leer_aceptacion(carga)), (Tipo.SESSION_ACCEPT, (sesion, 3, p.Plataforma.SIN_INDICAR)))
 
         fotograma = p.video(sesion, 1, 640, 480, True, b'\x10' * 50000)
         caja.enviar(Tipo.VIDEO, fotograma)

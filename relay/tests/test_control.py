@@ -79,15 +79,24 @@ class ControlRelayTests(TestCase):
     pedir = RelayTests.pedir
     sesion_bd = RelayTests.sesion_bd
 
-    async def sesion_activa(self, concedidos):
+    async def sesion_activa(self, concedidos, plataforma=0):
         tecnico, _ = await self.presentar(TOKEN_TECNICO)
         caja, _ = await self.presentar(TOKEN_CAJA)
         sesion = await self.pedir(tecnico, 123456789, permisos=TODOS)
         await caja.recibir()
-        caja.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, concedidos))
+        caja.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, concedidos, plataforma))
         tipo, carga = await tecnico.recibir()
-        self.assertEqual((tipo, p.leer_aceptacion(carga)[1]), (Tipo.SESSION_ACCEPT, concedidos))
+        self.assertEqual((tipo, p.leer_aceptacion(carga)[1:]), (Tipo.SESSION_ACCEPT, (concedidos, plataforma)))
         return tecnico, caja, sesion
+
+    async def test_plataforma_android_llega_al_tecnico(self):
+        # Entrada 038: el teléfono asistido avisa que es Android; el relay lo reenvía con los permisos recortados.
+        await self.iniciar()
+        tecnico, caja, sesion = await self.sesion_activa(TODOS, p.Plataforma.ANDROID)
+        video = p.video(sesion, 1, 720, 1600, True, b'vp8')
+        caja.enviar(Tipo.VIDEO, video)
+        self.assertEqual(await tecnico.recibir(), (Tipo.VIDEO, video))
+        await self.terminar()
 
     async def test_input_y_portapapeles_con_permisos(self):
         await self.iniciar()

@@ -82,6 +82,28 @@ Vectores de prueba (PBKDF2, 100000 iteraciones, 32 bytes):
 | `Clave-Prueba-2026` | 960833734 | `c2b0980d4e38dfe89f87cf6f7ea539e3e323e5ddca0c7a31b90ae2ff70621811` |
 | `ñandú 123` (UTF-8) | 123456789 | `6a2038f2a0294e35e3cd12e27857d6305247396cc3b085f59da8bfcb43f4e341` |
 
+## Android como equipo asistido (entrada 038)
+
+**`SessionAccept.platform` (campo 3).** El receptor informa su sistema: 0 sin indicar (versiones anteriores, se trata como Windows), 1 Windows, 2 Android. Un valor mayor se lee como 0, no es un error. El relay lo reenvía al técnico con los permisos ya recortados.
+
+**Teclado hacia Android.** Con `platform = 2`, el visor de Windows manda los caracteres que se pueden imprimir como `KIND_TEXT` (lo que escribe la persona, con su distribución de teclado) y como `KEY_DOWN`/`KEY_UP` solo las teclas que no escriben un carácter. Android interpreta:
+
+| Tecla virtual | En Android |
+|---|---|
+| `VK_ESCAPE` (0x1B), `VK_BROWSER_BACK` (0xA6) | Atrás |
+| `VK_LWIN` (0x5B), `VK_RWIN` (0x5C), `VK_BROWSER_HOME` (0xAC) | Inicio |
+| `VK_APPS` (0x5D) | Aplicaciones recientes |
+| `VK_BACK` (0x08), `VK_DELETE` (0x2E) | Borra antes o después del cursor en el campo con foco |
+| `VK_RETURN` (0x0D) | Acción del teclado (Enviar, Buscar, Siguiente) o salto de línea |
+| Flechas, `VK_HOME`, `VK_END` | Mueven el cursor en el campo con foco |
+| `Ctrl` + `A`, `C`, `X`, `V` | Seleccionar todo, copiar, cortar y pegar en el campo con foco |
+
+**Mouse hacia Android.** Clic izquierdo: toque (mantenido más de medio segundo, toque largo). Arrastrar con el botón izquierdo: deslizar el dedo por el mismo recorrido. Clic derecho: Atrás. Rueda: desplazamiento vertical en el punto del puntero. El movimiento sin botón no hace nada.
+
+**Pantalla.** Android manda VP8 de su pantalla escalada (lado mayor de 960 a 1920 píxeles según la calidad elegida, múltiplos de 16) y vuelve a empezar con un cuadro clave cuando gira el teléfono, con el nuevo ancho y alto. El técnico ajusta el visor a cada cuadro.
+
+**Consentimiento.** Android exige que la persona confirme la captura de pantalla en el teléfono en cada sesión (ventana del sistema), también con la contraseña correcta. Sin esa confirmación, el teléfono responde SESSION_REJECT (rechazada).
+
 ## Conexión con el panel web (HTTP)
 
 El alta y la señal de presencia no usan estas tramas: van por HTTPS al panel, con el contrato de [../docs/PANEL.md](../docs/PANEL.md). El motor arma la petición (`kr_panel_build_request`) y valida la respuesta (`kr_panel_parse_response`):

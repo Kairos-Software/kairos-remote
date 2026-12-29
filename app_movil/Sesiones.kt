@@ -1,24 +1,50 @@
-// Sesiones remotas en Android (entrada 037): por ahora solo como técnico («ver desde el celular»).
+// Sesiones remotas en Android: como técnico (entrada 037) y como teléfono asistido (entrada 038).
 //
 // Un único cliente del relay para toda la app, vivo mientras alguna pantalla de Kairos Remote está
-// a la vista (y un minuto más). Las pantallas se enteran de los cambios con `escuchar` y el visor
-// recibe el video con `destinoVideo`. Todo lo que toca la interfaz se ejecuta en el hilo principal.
+// a la vista (y un minuto más) o mientras corre ServicioRemoto. Las pantallas se enteran de los
+// cambios con `escuchar` y el visor recibe el video con `destinoVideo`. Todo lo que toca la
+// interfaz se ejecuta en el hilo principal.
+//
+// Asistido: una solicitud abre Compartir (o una notificación, si Android no deja abrir pantallas
+// desde segundo plano). Con la contraseña correcta no se pregunta, pero Android igual pide
+// confirmar la captura. ServicioRemoto obtiene la proyección y llama a `compartir`.
 package ar.com.grupokairos.remote
 
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.media.projection.MediaProjection
 import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.security.KeyStore
+import javax.crypto.KeyGenerator
+import javax.crypto.Mac
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+
+/**
+ * Los 32 bytes del token del dispositivo: el panel los recibe en hexadecimal (Bearer) y el relay
+ * tal cual (HELLO). Salen de una clave HMAC que nunca deja el almacén de claves de Android.
+ */
+fun tokenDispositivo(): ByteArray {
+    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    val key = store.getKey("device", null) ?: KeyGenerator.getInstance("HmacSHA256", "AndroidKeyStore").run {
+        init(KeyGenParameterSpec.Builder("device", KeyProperties.PURPOSE_SIGN).build()); generateKey()
+    }
+    return Mac.getInstance("HmacSHA256").run { init(key); doFinal("Kairos Remote v1".toByteArray()) }
+}
 
 object Sesiones : ClienteRelay.Oyente {
     const val HOST = "kairosremote.grupokairosarg.com"
@@ -46,6 +72,17 @@ object Sesiones : ClienteRelay.Oyente {
     val comparteTexto get() = rol == ClienteRelay.Rol.VIENDO && permisos and Protocolo.PERM_PORTAPAPELES != 0
     /** Último texto que llegó del otro equipo: no se devuelve como si fuera nuevo. */
     @Volatile private var recibido: String? = null
+
+    // ---- Asistido ----
+    /** Solicitud que espera respuesta en este teléfono. [conClave]: la contraseña coincidió. */
+    class Pendiente(val tecnico: String, val pedidos: Int, val conClave: Boolean, val llegada: Long)
+    @Volatile var pendiente: Pendiente? = null
+        private set
+    val tecnico get() = cliente?.tecnico ?: ""
+    val asistido get() = rol == ClienteRelay.Rol.ASISTIDO
+    private val intentos = Acceso.Intentos()
+    private val traductor = Traductor()
+    private var transmision: Transmision? = null
 
     /** Se llama cuando el panel confirmó el alta: el relay solo acepta equipos registrados. */
     fun arrancar(contexto: Context, token: ByteArray, version: String) {
@@ -91,7 +128,128 @@ object Sesiones : ClienteRelay.Oyente {
         recibido = texto
         return cliente?.enviarPortapapeles(texto) == true
     }
-    fun terminar() { cliente?.terminar(); avisarCambio() }
+    fun terminar() {
+        cliente?.terminar()
+        pendiente = null
+        principal.post { if (transmision != null) { dejarDeCompartir(); ServicioRemoto.instancia?.finCompartir() } }
+        avisarCambio()
+    }
+
+    // ---- Asistido (entrada 038) ---------------------------------------------------------------
+
+    fun rechazarPendiente(motivo: Int) {
+        pendiente = null
+        cliente?.rechazar(motivo)
+        cancelarAviso()
+        avisarCambio()
+    }
+
+    /**
+     * Arranca la transmisión con la proyección que dio Android y acepta la solicitud. Devuelve un
+     * texto de error (y rechaza) si no se pudo; null si la sesión empezó.
+     */
+    fun compartir(contexto: Context, proyeccion: MediaProjection, permisos: Int): String? {
+        val c = cliente
+        if (c == null || pendiente == null || c.rol != ClienteRelay.Rol.PREGUNTANDO) {
+            runCatching { proyeccion.stop() }
+            return "La solicitud venció o el técnico la canceló."
+        }
+        val prefs = Preferencias(contexto)
+        val t = Transmision(contexto, proyeccion, Preferencias.CALIDADES[prefs.calidad], prefs.fps,
+            enviar = { w, h, clave, datos -> cliente?.enviarVideo(w, h, clave, datos) == true },
+            alTerminar = { error ->
+                principal.post {
+                    if (transmision != null) {
+                        transmision = null
+                        cliente?.terminar()
+                        aviso(error ?: "Se dejó de compartir la pantalla.")
+                        ServicioRemoto.instancia?.finCompartir()
+                    }
+                }
+            })
+        try {
+            t.iniciar()
+        } catch (e: Exception) {
+            t.detener()
+            rechazarPendiente(Protocolo.RECHAZO_RECHAZADA)
+            return "Este teléfono no pudo iniciar el video VP8 para compartir la pantalla."
+        }
+        traductor.reiniciar()
+        pendiente = null
+        if (!c.aceptar(permisos)) {
+            t.detener()
+            avisarCambio()
+            return "La solicitud venció o el técnico la canceló."
+        }
+        transmision = t
+        t.pedirClave()
+        avisarCambio()
+        return null
+    }
+
+    /** Detiene la captura (sin avisar al técnico: para eso, terminar). Hilo principal. */
+    fun dejarDeCompartir() {
+        val t = transmision ?: return
+        transmision = null
+        t.detener()
+        traductor.reiniciar()
+    }
+
+    override fun solicitud(s: Protocolo.Solicitud) {
+        val a = app ?: return cliente?.rechazar(Protocolo.RECHAZO_BLOQUEADO) ?: Unit
+        val prefs = Preferencias(a)
+        when {
+            !prefs.aceptarSolicitudes -> { cliente?.rechazar(Protocolo.RECHAZO_BLOQUEADO); return }
+            s.prueba.isEmpty() -> preguntar(a, s, false)
+            else -> Thread {
+                // 100000 iteraciones de PBKDF2: fuera del hilo de red, que tiene que seguir leyendo.
+                val bien = !intentos.bloqueado() && prefs.clave()?.let { clave ->
+                    val esperada = runCatching { Protocolo.pruebaAcceso(clave, cliente?.codigo ?: 0L) }.getOrNull()
+                    (esperada != null && Acceso.iguales(esperada, s.prueba)).also { esperada?.fill(0) }
+                } == true
+                if (bien) { intentos.acierto(); preguntar(a, s, true) }
+                else {
+                    if (!intentos.bloqueado()) intentos.fallo()
+                    cliente?.rechazar(Protocolo.RECHAZO_CLAVE_INCORRECTA)
+                }
+            }.start()
+        }
+    }
+
+    private fun preguntar(a: Context, s: Protocolo.Solicitud, conClave: Boolean) {
+        pendiente = Pendiente(s.tecnico, s.permisos, conClave, System.currentTimeMillis())
+        principal.post {
+            val abrir = Intent(a, Compartir::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            // Android 10+ solo deja abrir pantallas desde segundo plano en algunos casos (por ejemplo,
+            // con el servicio de accesibilidad activo): por las dudas, también va una notificación.
+            runCatching { a.startActivity(abrir) }
+            runCatching {
+                val pi = PendingIntent.getActivity(a, 2, abrir, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                ServicioRemoto.canales(a)
+                val n = ServicioRemoto.constructor(a, ServicioRemoto.CANAL_SOLICITUDES)
+                    .setSmallIcon(R.drawable.icon)
+                    .setContentTitle("Solicitud de asistencia")
+                    .setContentText("${s.tecnico.ifEmpty { "Un técnico" }} quiere conectarse. Tocá para responder.")
+                    .setContentIntent(pi)
+                    .setFullScreenIntent(pi, true)
+                    .setAutoCancel(true)
+                    .setTimeoutAfter(Compartir.ESPERA_MS)
+                    .setCategory(android.app.Notification.CATEGORY_CALL)
+                    .build()
+                a.getSystemService(NotificationManager::class.java).notify(ServicioRemoto.ID_SOLICITUD, n)
+            }
+            cambio()
+        }
+    }
+
+    private fun cancelarAviso() {
+        principal.post { runCatching { app?.getSystemService(NotificationManager::class.java)?.cancel(ServicioRemoto.ID_SOLICITUD) } }
+    }
+
+    override fun entrada(e: Protocolo.Entrada) {
+        val accion = traductor.procesar(e) ?: return
+        Accesibilidad.instancia?.ejecutar(accion)
+    }
 
     // ---- Eventos del cliente (hilo de red) ----------------------------------------------------
 
@@ -117,11 +275,20 @@ object Sesiones : ClienteRelay.Oyente {
         }
     }
 
-    override fun cerrada(motivo: Int, porCorte: Boolean) = aviso(when {
-        porCorte -> "Se cortó la conexión: la sesión terminó."
-        motivo == Protocolo.CIERRE_ERROR -> "Se cortó la conexión con el otro equipo."
-        else -> "El otro equipo terminó la sesión."
-    })
+    override fun cerrada(motivo: Int, porCorte: Boolean) {
+        val preguntando = pendiente != null
+        pendiente = null
+        cancelarAviso()
+        principal.post {
+            if (transmision != null) { dejarDeCompartir(); ServicioRemoto.instancia?.finCompartir() }
+        }
+        if (preguntando) { avisarCambio(); return }  // venció o la cancelaron: Compartir se cierra sola
+        aviso(when {
+            porCorte -> "Se cortó la conexión: la sesión terminó."
+            motivo == Protocolo.CIERRE_ERROR -> "Se cortó la conexión con el otro equipo."
+            else -> "El otro equipo terminó la sesión."
+        })
+    }
 
     private fun aviso(texto: String) {
         principal.post {

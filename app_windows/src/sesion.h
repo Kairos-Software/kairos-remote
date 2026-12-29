@@ -27,6 +27,7 @@ struct EstadoSesion {
     uint32_t otro = 0;        // técnico: ID del equipo pedido
     std::wstring quien;       // equipo asistido: "111 222 333 · NOMBRE", verificado por el relay
     uint32_t permisos = 0;    // pedidos (Preguntado) o concedidos (Viendo, Compartiendo)
+    uint32_t platform = KR_PLATFORM_UNSPECIFIED;  // sistema remoto al recibir SESSION_ACCEPT
     std::wstring aviso;       // resultado para mostrar (rechazo, fin, corte)
     uint32_t avisos = 0;      // aumenta con cada aviso nuevo
 };

@@ -32,7 +32,7 @@ std::wstring espaciado(const wchar_t* t) {
 
 // ---- Íconos vectoriales (rejilla de 24 unidades, trazo redondeado) --------------------
 enum Ico { IcoInicio, IcoRecientes, IcoFavoritos, IcoAjustes, IcoRecibir, IcoDar, IcoCopiar, IcoServidor,
-           IcoCandado, IcoEquipo, IcoFlecha, IcoCheck, IcoCruz };
+           IcoCandado, IcoEquipo, IcoFlecha, IcoCheck, IcoCruz, IcoBack };
 
 void dibujarIcono(Graphics& g, Ico tipo, REAL x, REAL y, REAL tam, uint32_t color, REAL trazo = 1.8f) {
     const auto estado = g.Save();
@@ -117,6 +117,10 @@ void dibujarIcono(Graphics& g, Ico tipo, REAL x, REAL y, REAL tam, uint32_t colo
             g.DrawLine(&p, 8.f, 20.5f, 16.f, 20.5f);
             g.DrawLine(&p, 12.f, 16.5f, 12.f, 20.5f);
             break;
+        case IcoBack:
+            g.TranslateTransform(24.f, 0.f);
+            g.ScaleTransform(-1.f, 1.f);
+            [[fallthrough]];
         case IcoFlecha:
             g.DrawLine(&p, 4.f, 12.f, 19.f, 12.f);
             g.DrawLine(&p, 13.f, 6.f, 19.f, 12.f);
@@ -237,6 +241,11 @@ void botonMarca(Graphics& g, RectF r, const std::wstring& t, Ico tipo, bool prin
         g.DrawPath(&borde, &path);
     }
     const uint32_t letra = principal && !apagado ? 0x02101f : (apagado ? 0x6e85a3 : kTexto);
+    if (t.empty()) {
+        const REAL icon = std::min(tam * 1.25f, r.Width);
+        dibujarIcono(g, tipo, r.X + (r.Width - icon) / 2, r.Y + (r.Height - icon) / 2, icon, letra, 2.f);
+        return;
+    }
     Font f(L"Segoe UI", tam, FontStyleBold, UnitPixel);
     StringFormat fmt(StringFormat::GenericTypographic());
     RectF medida;

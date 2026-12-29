@@ -15,6 +15,7 @@
 #include "raices_panel.h"
 #include "sesion.h"
 #include "control.h"
+#include "teclado_android.h"
 #include "trabajador.h"
 
 #include <windows.h>

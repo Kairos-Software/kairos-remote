@@ -2,7 +2,7 @@
 <!-- Kairos Remote: sistemas declarados (Vista a 11), sin elevar permisos y consciente del DPI.
      dpiAware lo respeta Windows Vista y posteriores; dpiAwareness (PerMonitorV2) Windows 10 1607+. -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="GrupoKairos.KairosRemote" version="0.2.0.0" processorArchitecture="*"/>
+  <assemblyIdentity type="win32" name="GrupoKairos.KairosRemote" version="0.3.0.0" processorArchitecture="*"/>
   <description>Kairos Remote</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>

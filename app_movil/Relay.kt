@@ -1,9 +1,12 @@
-// Conexión permanente con el relay de sesiones (relay/servidor.py), lado técnico.
+// Conexión permanente con el relay de sesiones (relay/servidor.py), como técnico y como asistido.
 //
 // Igual que la app de Windows (app_windows/src/sesion.cpp): se presenta con HELLO, recibe WELCOME,
-// mantiene la conexión con PING y se reconecta sola. El técnico pide la sesión por ID
-// (SESSION_REQUEST), espera SESSION_ACCEPT o SESSION_REJECT y recibe VIDEO hasta el CLOSE.
-// Android todavía no comparte su pantalla: si alguien le pide una sesión, la rechaza enseguida.
+// mantiene la conexión con PING y se reconecta sola.
+// - Técnico: pide la sesión por ID (SESSION_REQUEST), espera SESSION_ACCEPT o SESSION_REJECT y
+//   recibe VIDEO hasta el CLOSE.
+// - Asistido (entrada 038): recibe SESSION_REQUEST, la app decide (aceptar o rechazar), envía
+//   VIDEO y recibe INPUT. Mientras hay una sesión o una pregunta abierta, otra solicitud recibe
+//   «ocupado».
 //
 // No usa nada de Android: la conexión TLS la arma quien crea el cliente (función `abrir`), y así
 // también se prueba en la PC contra el relay real (app_movil/pruebas).
@@ -32,9 +35,14 @@ class ClienteRelay(
         fun cerrada(motivo: Int, porCorte: Boolean) {}
         /** Texto del portapapeles del otro equipo (solo con el permiso de portapapeles). */
         fun portapapeles(texto: String) {}
+        /** Alguien pide asistir a este equipo: responder con aceptar o rechazar. */
+        fun solicitud(s: Protocolo.Solicitud) {}
+        /** Evento de mouse o teclado del técnico (solo asistido y con control concedido). */
+        fun entrada(e: Protocolo.Entrada) {}
     }
 
-    enum class Rol { NINGUNO, PIDIENDO, VIENDO }
+    /** PREGUNTANDO: llegó una solicitud y la app todavía no respondió. ASISTIDO: compartiendo. */
+    enum class Rol { NINGUNO, PIDIENDO, VIENDO, PREGUNTANDO, ASISTIDO }
 
     private val token = token.copyOf()
     private val azar = SecureRandom()
@@ -53,9 +61,17 @@ class ClienteRelay(
         private set
     @Volatile var destino = 0L
         private set
-    /** Permisos que concedió el otro equipo en la sesión en curso. */
+    /** Permisos concedidos en la sesión en curso (por el otro equipo, o por este si es el asistido). */
     @Volatile var permisos = 0
         private set
+    /** Asistido: «ID · nombre» del técnico, verificado por el relay, y los permisos que pidió. */
+    @Volatile var tecnico = ""
+        private set
+    @Volatile var pedidos = 0
+        private set
+    private var secuencia = 0L
+    // Fotogramas que esperan salir: con la red lenta no se acumulan (se pide un cuadro clave).
+    private val videosEnCola = java.util.concurrent.ConcurrentHashMap.newKeySet<ByteArray>()
 
     init {
         require(token.size == Protocolo.TAM_TOKEN)
@@ -126,18 +142,65 @@ class ClienteRelay(
     /** Copia [texto] al portapapeles del otro equipo. false si no hay permiso de portapapeles. */
     fun enviarPortapapeles(texto: String): Boolean {
         synchronized(candado) {
-            if (rol != Rol.VIENDO || permisos and Protocolo.PERM_PORTAPAPELES == 0) return false
+            if ((rol != Rol.VIENDO && rol != Rol.ASISTIDO) || permisos and Protocolo.PERM_PORTAPAPELES == 0) return false
             cola?.put(Protocolo.trama(Protocolo.CLIPBOARD, Protocolo.portapapeles(sesion, texto))) ?: return false
             return true
         }
     }
 
-    /** Cancela la solicitud o termina la sesión (CLOSE con motivo usuario). */
+    /** Cancela la solicitud, rechaza la pregunta abierta o termina la sesión (CLOSE con motivo usuario). */
     fun terminar() {
         synchronized(candado) {
-            if (rol == Rol.NINGUNO) return
+            when (rol) {
+                Rol.NINGUNO -> return
+                Rol.PREGUNTANDO -> cola?.put(Protocolo.trama(Protocolo.SESSION_REJECT,
+                    Protocolo.rechazo(sesion, Protocolo.RECHAZO_RECHAZADA)))
+                else -> cola?.put(Protocolo.trama(Protocolo.CLOSE, Protocolo.cierre(sesion, Protocolo.CIERRE_USUARIO)))
+            }
             rol = Rol.NINGUNO
-            cola?.put(Protocolo.trama(Protocolo.CLOSE, Protocolo.cierre(sesion, Protocolo.CIERRE_USUARIO)))
+        }
+    }
+
+    // ---- Asistido (entrada 038) -----------------------------------------------------------
+
+    /**
+     * Acepta la solicitud abierta con [concedidos] ∩ lo pedido (tiene que incluir ver). false si ya no
+     * hay solicitud (venció o el técnico canceló).
+     */
+    fun aceptar(concedidos: Int): Boolean {
+        synchronized(candado) {
+            val p = concedidos and pedidos
+            val c = cola
+            if (rol != Rol.PREGUNTANDO || c == null || p and Protocolo.PERM_VER == 0) return false
+            c.put(Protocolo.trama(Protocolo.SESSION_ACCEPT, Protocolo.aceptacion(sesion, p, Protocolo.PLATAFORMA_ANDROID)))
+            rol = Rol.ASISTIDO
+            permisos = p
+            secuencia = 0
+            return true
+        }
+    }
+
+    fun rechazar(motivo: Int) {
+        synchronized(candado) {
+            if (rol != Rol.PREGUNTANDO) return
+            cola?.put(Protocolo.trama(Protocolo.SESSION_REJECT, Protocolo.rechazo(sesion, motivo)))
+            rol = Rol.NINGUNO
+        }
+    }
+
+    /**
+     * Fotograma VP8 de la pantalla. false si no se envió: sin sesión, o con la red atrasada y un
+     * fotograma que no es clave (entonces quien codifica tiene que pedir un cuadro clave).
+     */
+    fun enviarVideo(ancho: Int, alto: Int, clave: Boolean, datos: ByteArray): Boolean {
+        synchronized(candado) {
+            val c = cola
+            if (rol != Rol.ASISTIDO || c == null) return false
+            if (!clave && videosEnCola.size >= MAX_VIDEOS_EN_COLA) return false
+            val t = Protocolo.trama(Protocolo.VIDEO, Protocolo.video(sesion, ++secuencia, ancho, alto, clave, datos))
+            videosEnCola += t
+            c.put(t)
+            return true
         }
     }
 
@@ -186,6 +249,7 @@ class ClienteRelay(
             if (!vigente()) { s.close(); return false }
             socket = s
             cola = salida
+            videosEnCola.clear()
         }
         s.soTimeout = 1000
         s.tcpNoDelay = true
@@ -197,6 +261,7 @@ class ClienteRelay(
                     if (t === FIN) break
                     out.write(t)
                     out.flush()
+                    videosEnCola -= t
                 }
             } catch (e: Exception) {
                 runCatching { s.close() }
@@ -262,9 +327,19 @@ class ClienteRelay(
             Protocolo.PING -> if (carga.isNotEmpty()) throw ErrorProtocolo("PING con carga")
             Protocolo.SESSION_REQUEST -> {
                 val m = Protocolo.leerSolicitud(carga)
-                // Compartir la pantalla de Android todavía no existe: se rechaza sin preguntar.
-                val motivo = if (rol == Rol.NINGUNO) Protocolo.RECHAZO_BLOQUEADO else Protocolo.RECHAZO_OCUPADO
-                salida.put(Protocolo.trama(Protocolo.SESSION_REJECT, Protocolo.rechazo(m.sesion, motivo)))
+                val libre = synchronized(candado) {
+                    (rol == Rol.NINGUNO).also { ok ->
+                        if (ok) {
+                            rol = Rol.PREGUNTANDO
+                            sesion = m.sesion
+                            tecnico = m.tecnico
+                            pedidos = m.permisos
+                            permisos = 0
+                        }
+                    }
+                }
+                if (libre) oyente.solicitud(m)
+                else salida.put(Protocolo.trama(Protocolo.SESSION_REJECT, Protocolo.rechazo(m.sesion, Protocolo.RECHAZO_OCUPADO)))
             }
             Protocolo.SESSION_ACCEPT -> {
                 val m = Protocolo.leerAceptacion(carga)
@@ -296,10 +371,14 @@ class ClienteRelay(
                 val m = Protocolo.leerVideo(carga)
                 if (rol == Rol.VIENDO && esMia(m.sesion)) oyente.video(m)
             }
-            Protocolo.INPUT -> Protocolo.leerInputSesion(carga)  // Android no es controlado todavía: se ignora
+            Protocolo.INPUT -> {
+                val e = Protocolo.leerInput(carga)
+                if (rol == Rol.ASISTIDO && esMia(e.sesion) && permisos and Protocolo.PERM_CONTROL != 0) oyente.entrada(e)
+            }
             Protocolo.CLIPBOARD -> {
                 val (s, texto) = Protocolo.leerPortapapeles(carga)
-                if (rol == Rol.VIENDO && esMia(s) && permisos and Protocolo.PERM_PORTAPAPELES != 0) oyente.portapapeles(texto)
+                if ((rol == Rol.VIENDO || rol == Rol.ASISTIDO) && esMia(s) && permisos and Protocolo.PERM_PORTAPAPELES != 0)
+                    oyente.portapapeles(texto)
             }
             Protocolo.CLOSE -> {
                 val m = Protocolo.leerCierre(carga)
@@ -314,6 +393,7 @@ class ClienteRelay(
 
     companion object {
         private val FIN = ByteArray(0)
+        private const val MAX_VIDEOS_EN_COLA = 2
         private const val ESPERA_WELCOME_MS = 15_000L
 
         fun textoRechazo(motivo: Int) = when (motivo) {

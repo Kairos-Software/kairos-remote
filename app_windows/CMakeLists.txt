@@ -38,6 +38,7 @@ if(KAIROS_BUILD_TESTS)
         target_link_options(kairos_app_tests PRIVATE /SUBSYSTEM:CONSOLE,${_kairos_subsistema})
     endif()
     add_test(NAME app COMMAND kairos_app_tests)
+    add_test(NAME visor COMMAND kairos_app_tests --visor)
 
     # Relay de prueba en loopback, con identidad y almacén simulados.
     add_executable(kairos_control_tests ../motor/tests/test_control.cpp src/sesion.cpp src/conexion.cpp)

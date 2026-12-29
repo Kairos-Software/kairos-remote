@@ -579,7 +579,12 @@ class Decodificador(private val superficie: Surface, private val alTamano: (Int,
                         codec?.run { runCatching { stop() }; release() }
                         codec = null
                         val c = MediaCodec.createDecoderByType(MIME)
-                        c.configure(MediaFormat.createVideoFormat(MIME, v.ancho, v.alto), superficie, null, 0)
+                        val f = MediaFormat.createVideoFormat(MIME, v.ancho, v.alto).apply {
+                            // Menor demora posible: sin reordenar ni esperar (Android 11+ lo respeta).
+                            if (android.os.Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                            if (android.os.Build.VERSION.SDK_INT >= 23) setInteger(MediaFormat.KEY_PRIORITY, 0)
+                        }
+                        c.configure(f, superficie, null, 0)
                         c.start()
                         codec = c
                         ancho = v.ancho
@@ -594,7 +599,7 @@ class Decodificador(private val superficie: Surface, private val alTamano: (Int,
                         b.put(v.datos)
                         c.queueInputBuffer(entrada, 0, v.datos.size, v.secuencia * 50_000L, 0)
                         necesitaClave = false
-                    }
+                    } else necesitaClave = true  // se perdió este fotograma: los siguientes no se pueden decodificar
                     // Se dibuja apenas sale: sin esperar la hora del fotograma, para la menor demora posible.
                     while (true) {
                         val salida = c.dequeueOutputBuffer(info, 5_000)

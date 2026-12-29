@@ -191,6 +191,7 @@ extern "C" kr_status kr_msg_encode_session_accept(const kr_msg_session_accept* m
     kairos_v1_SessionAccept pb = kairos_v1_SessionAccept_init_zero;
     std::memcpy(pb.session_id, m->session_id, KR_SESSION_ID_SIZE);
     pb.granted_permissions = m->granted_permissions;
+    pb.platform = m->platform;
     return encode(kairos_v1_SessionAccept_fields, &pb, out, out_size, written);
 }
 
@@ -205,6 +206,7 @@ extern "C" kr_status kr_msg_decode_session_accept(const uint8_t* data, size_t si
     }
     std::memcpy(m->session_id, pb.session_id, KR_SESSION_ID_SIZE);
     m->granted_permissions = pb.granted_permissions;
+    m->platform = pb.platform <= KR_PLATFORM_ANDROID ? pb.platform : KR_PLATFORM_UNSPECIFIED;
     return KR_OK;
 }
 

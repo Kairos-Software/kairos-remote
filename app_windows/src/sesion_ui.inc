@@ -10,7 +10,21 @@ const wchar_t kClaseVisor[] = L"KairosRemote.Visor";
 HWND g_aviso = nullptr, g_visor = nullptr;
 int modoAviso = 0;          // 0 ninguno, 1 solicitud, 2 compartiendo
 int hoverAviso = 0;         // 1 aceptar o finalizar, 2 rechazar
-bool hoverVisor = false;
+constexpr uint32_t kFinish = 1;
+uint32_t hoverVisor = 0;
+bool androidControl = false;
+AndroidText androidText;
+struct NavigationButton {
+    uint32_t key;
+    const wchar_t* label;
+    Ico icon;
+    RectF bounds;
+};
+NavigationButton navigation[] = {
+    {VK_BROWSER_BACK, L"Atrás", IcoBack, {}},
+    {VK_BROWSER_HOME, L"Inicio", IcoInicio, {}},
+    {VK_APPS, L"Recientes", IcoRecientes, {}}
+};
 RectF avisoSi, avisoNo, avisoVer, visorFin;
 uint32_t noticeGeneration = 0, viewerGeneration = 0;
 RECT imageRect{};
@@ -201,6 +215,16 @@ void actualizarAviso(const EstadoSesion& s) {
 
 // ---- Visor ---------------------------------------------------------------------------------
 
+uint32_t viewerButton(LPARAM lp) {
+    const REAL x = static_cast<REAL>(static_cast<short>(LOWORD(lp)));
+    const REAL y = static_cast<REAL>(static_cast<short>(HIWORD(lp)));
+    if (visorFin.Contains(x, y)) return kFinish;
+    if (androidControl) {
+        for (const auto& button : navigation) if (button.bounds.Contains(x, y)) return button.key;
+    }
+    return 0;
+}
+
 void dibujarVisor(HDC hdc, REAL W, REAL H) {
     const EstadoSesion s = leer_sesion();
     const REAL u = escalaDe(g_visor);
@@ -213,14 +237,11 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
     bool hayImagen = false;
     con_fotograma([&](const std::vector<uint8_t>& bgra, uint32_t fw, uint32_t fh) {
         if (fw == 0 || fh == 0 || bgra.size() < static_cast<size_t>(fw) * fh * 4) return;
-        if (H <= barra) return;
+        imageRect = viewer_image_rect(W, H, barra, fw, fh);
+        const int dx = imageRect.left, dy = imageRect.top;
+        const int dw = imageRect.right - dx, dh = imageRect.bottom - dy;
+        if (dw <= 0 || dh <= 0) return;
         hayImagen = true;
-        // Escalada sin deformar, centrada debajo de la barra.
-        const REAL disponibleH = H - barra;
-        const REAL esc = std::min(W / fw, disponibleH / fh);
-        const int dw = static_cast<int>(fw * esc), dh = static_cast<int>(fh * esc);
-        const int dx = static_cast<int>((W - dw) / 2), dy = static_cast<int>(barra + (disponibleH - dh) / 2);
-        imageRect = {dx, dy, dx + dw, dy + dh};
         BITMAPINFO bi = {};
         bi.bmiHeader.biSize = sizeof bi.bmiHeader;
         bi.bmiHeader.biWidth = static_cast<LONG>(fw);
@@ -228,7 +249,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
         bi.bmiHeader.biPlanes = 1;
         bi.bmiHeader.biBitCount = 32;
         bi.bmiHeader.biCompression = BI_RGB;
-        SetStretchBltMode(hdc, esc < 1.f ? HALFTONE : COLORONCOLOR);
+        SetStretchBltMode(hdc, W < fw || H - barra < fh ? HALFTONE : COLORONCOLOR);
         SetBrushOrgEx(hdc, 0, 0, nullptr);
         StretchDIBits(hdc, dx, dy, dw, dh, 0, 0, static_cast<int>(fw), static_cast<int>(fh), bgra.data(), &bi,
                       DIB_RGB_COLORS, SRCCOPY);
@@ -243,21 +264,45 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
     g.DrawLine(&linea, 0.f, barra - .5f, W, barra - .5f);
     const REAL m = 16.f * u;
     const REAL ic = 30.f * u;
-    cajaIcono(g, RectF(m, (barra - ic) / 2, ic, ic), IcoEquipo, accent());
-    const REAL bw = 124.f * u, hb = barra - 16.f * u;
+    const bool android = s.platform == KR_PLATFORM_ANDROID;
+    const bool compact = androidControl && W < 500.f * u;
+    const bool iconsOnly = androidControl && W < 300.f * u;
+    const REAL bw = iconsOnly ? 36.f * u : 124.f * u, hb = barra - 16.f * u;
     visorFin = RectF(W - m - bw, (barra - hb) / 2, bw, hb);
+    REAL left = visorFin.X;
+    if (androidControl) {
+        const REAL gap = 8.f * u;
+        const REAL width = compact ? std::clamp((left - m) / 3 - gap, 1.f, 40.f * u) : 106.f * u;
+        left -= 3 * (width + gap);
+        REAL x = left;
+        for (auto& button : navigation) {
+            button.bounds = RectF(x, visorFin.Y, width, hb);
+            botonMarca(g, button.bounds, compact ? L"" : button.label, button.icon, false,
+                       hoverVisor == button.key, 13.5f * u);
+            x += width + gap;
+        }
+    }
     const REAL tx = m + ic + 12.f * u;
-    texto(g, L"Viendo la pantalla de " + formatear_codigo(s.otro), L"Segoe UI", FontStyleBold, 15.f * u, kTexto,
-          RectF(tx, 0, std::max(10.f, visorFin.X - tx - 150.f * u), barra), StringAlignmentNear);
-    const RectF chip(visorFin.X - 132.f * u, (barra - 26.f * u) / 2, 118.f * u, 26.f * u);
-    GraphicsPath path;
-    redondeado(path, chip.X, chip.Y, chip.Width, chip.Height, chip.Height / 2);
-    SolidBrush fc(rgb(0x082a26));
-    Pen bc(rgb(0x1a6b56), 1.f);
-    g.FillPath(&fc, &path);
-    g.DrawPath(&bc, &path);
-    texto(g, (s.permisos & KR_PERM_CONTROL) ? L"Control" : L"Solo ver", L"Segoe UI", FontStyleBold, 12.f * u, 0x5cffc8, chip, StringAlignmentCenter);
-    botonMarca(g, visorFin, L"Finalizar", IcoCruz, false, hoverVisor, 13.5f * u);
+    const REAL titleWidth = left - tx - 150.f * u;
+    if (!android || titleWidth >= 110.f * u) {
+        cajaIcono(g, RectF(m, (barra - ic) / 2, ic, ic), IcoEquipo, accent());
+        const std::wstring title = android && titleWidth < 300.f * u ? L"" : L"Viendo la pantalla de ";
+        texto(g, title + formatear_codigo(s.otro), L"Segoe UI", FontStyleBold, 15.f * u, kTexto,
+              RectF(tx, 0, std::max(10.f, titleWidth), barra), StringAlignmentNear);
+    }
+    if (!android || left >= 148.f * u) {
+        const RectF chip(left - 132.f * u, (barra - 26.f * u) / 2, 118.f * u, 26.f * u);
+        GraphicsPath path;
+        redondeado(path, chip.X, chip.Y, chip.Width, chip.Height, chip.Height / 2);
+        SolidBrush fc(rgb(0x082a26));
+        Pen bc(rgb(0x1a6b56), 1.f);
+        g.FillPath(&fc, &path);
+        g.DrawPath(&bc, &path);
+        const std::wstring mode = (s.permisos & KR_PERM_CONTROL) ? L"Control" : L"Solo ver";
+        texto(g, android ? L"Android · " + mode : mode, L"Segoe UI", FontStyleBold,
+              (android ? 11.f : 12.f) * u, 0x5cffc8, chip, StringAlignmentCenter);
+    }
+    botonMarca(g, visorFin, iconsOnly ? L"" : L"Finalizar", IcoCruz, false, hoverVisor == kFinish, 13.5f * u);
     if (!hayImagen) {
         texto(g, L"Esperando la imagen del otro equipo…", L"Segoe UI", FontStyleRegular, 16.f * u, kTenue,
               RectF(0, barra, W, H - barra), StringAlignmentCenter);
@@ -265,6 +310,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
 }
 
 void releaseViewer(HWND hwnd) {
+    androidText = {};
     moving = previousMove = false;
     KillTimer(hwnd, 1);
     sent.release([](kr_msg_input m) { send_input(m, viewerGeneration); });
@@ -332,6 +378,13 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CAPTURECHANGED:
             if (sent.dragging()) releaseViewer(hwnd);
             return 0;
+        case WM_CHAR: case WM_SYSCHAR: {
+            if (!androidControl || GetFocus() != hwnd) break;
+            const bool shortcut = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_RMENU) >= 0;
+            kr_msg_input m{};
+            if (androidText.append(wp, shortcut, m)) send_input(m, viewerGeneration);
+            return 0;
+        }
         case WM_KEYDOWN: case WM_SYSKEYDOWN:
         case WM_KEYUP: case WM_SYSKEYUP: {
             if (wp < 1 || wp > 254 || GetFocus() != hwnd) break;
@@ -342,7 +395,14 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (wp == VK_CONTROL) m.key = VK_RCONTROL;
                 if (wp == VK_MENU) m.key = VK_RMENU;
             }
-            if (m.kind == KR_INPUT_KEY_UP && !sent.keys[m.key]) break;
+            if (androidControl && m.kind == KR_INPUT_KEY_DOWN &&
+                !android_send_key(m.key, GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_RMENU) < 0,
+                                  MapVirtualKeyW(m.key, MAPVK_VK_TO_CHAR))) return 0;
+            // La tecla puede soltarse después de Ctrl. Emparejar con el DOWN que se envió.
+            if (m.kind == KR_INPUT_KEY_UP && !sent.keys[m.key]) {
+                if (androidControl) return 0;
+                break;
+            }
             if (send_input(m, viewerGeneration)) {
                 sent.record(m);
                 return 0;
@@ -362,8 +422,7 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_MOUSEMOVE: {
             viewerMouse(hwnd, msg, wp, lp);
-            const bool nuevo = visorFin.Contains(static_cast<REAL>(static_cast<short>(LOWORD(lp))),
-                                                 static_cast<REAL>(static_cast<short>(HIWORD(lp))));
+            const uint32_t nuevo = viewerButton(lp);
             if (nuevo != hoverVisor) {
                 hoverVisor = nuevo;
                 InvalidateRect(hwnd, nullptr, FALSE);
@@ -373,7 +432,7 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_MOUSELEAVE:
-            hoverVisor = false;
+            hoverVisor = 0;
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         case WM_SETCURSOR:
@@ -386,12 +445,15 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_RBUTTONUP: case WM_MBUTTONUP: case WM_MOUSEWHEEL:
             viewerMouse(hwnd, msg, wp, lp);
             return 0;
-        case WM_LBUTTONUP:
-            if (!sent.buttons[1] && visorFin.Contains(static_cast<REAL>(static_cast<short>(LOWORD(lp))),
-                                  static_cast<REAL>(static_cast<short>(HIWORD(lp))))) {
+        case WM_LBUTTONUP: {
+            const uint32_t button = sent.buttons[1] ? 0 : viewerButton(lp);
+            if (button == kFinish) {
                 terminar_sesion();
+            } else if (button) {
+                android_navigation(button, [](kr_msg_input key) { return send_input(key, viewerGeneration); });
             } else viewerMouse(hwnd, msg, wp, lp);
             return 0;
+        }
         case WM_CLOSE:
             terminar_sesion();
             return 0;
@@ -403,13 +465,15 @@ void actualizarVisor(const EstadoSesion& s) {
     if (g_visor && viewerGeneration != s.generation) {
         DestroyWindow(g_visor);
         g_visor = nullptr;
-        hoverVisor = false;
+        hoverVisor = 0;
     }
     if (s.rol == Rol::Viendo && g_visor == nullptr) {
         viewerGeneration = s.generation;
+        androidControl = s.platform == KR_PLATFORM_ANDROID && (s.permisos & KR_PERM_CONTROL);
         imageRect = {};
         wchar_t titulo[96];
-        swprintf(titulo, 96, L"Kairos Remote · %ls", formatear_codigo(s.otro).c_str());
+        swprintf(titulo, 96, L"Kairos Remote · %ls%ls", s.platform == KR_PLATFORM_ANDROID ? L"Android · " : L"",
+                 formatear_codigo(s.otro).c_str());
         g_visor = CreateWindowExW(0, kClaseVisor, titulo, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1100, 720,
                                   nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!g_visor) { terminar_sesion(); return; }
@@ -418,7 +482,8 @@ void actualizarVisor(const EstadoSesion& s) {
     } else if (s.rol != Rol::Viendo && g_visor != nullptr) {
         DestroyWindow(g_visor);
         g_visor = nullptr;
-        hoverVisor = false;
+        hoverVisor = 0;
+        androidControl = false;
     }
 }
 

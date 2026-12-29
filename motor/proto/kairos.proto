@@ -41,10 +41,19 @@ message SessionRequest {
   bytes access_proof = 5;
 }
 
+// Sistema del equipo que acepta (entrada 038): el técnico adapta el teclado y los botones.
+enum Platform {
+  PLATFORM_UNSPECIFIED = 0;   // versiones anteriores: se trata como Windows
+  PLATFORM_WINDOWS = 1;
+  PLATFORM_ANDROID = 2;
+}
+
 // Trama SESSION_ACCEPT: el receptor acepta y concede permisos concretos.
 message SessionAccept {
   bytes session_id = 1;
   uint32 granted_permissions = 2;
+  // Platform. Un valor desconocido se lee como PLATFORM_UNSPECIFIED (no es un error).
+  uint32 platform = 3;
 }
 
 // Trama SESSION_REJECT.

@@ -13,7 +13,7 @@ from django.test import TestCase
 from dispositivos.models import Equipo
 from dispositivos.servicios import hash_token
 from relay import protocolo as p
-from relay.protocolo import Cierre, Rechazo, Tipo
+from relay.protocolo import Cierre, Evento, Plataforma, Rechazo, Tipo
 from relay.servidor import Relay
 from relay.tests.test_servidor import Cliente
 
@@ -21,6 +21,7 @@ JAR = os.environ.get('KAIROS_PRUEBA_ANDROID_JAR', '')
 JAVA = shutil.which('java') or ''
 TOKEN_CELULAR = b'\x21' * 32
 TOKEN_PC = b'\x22' * 32
+TOKEN_OTRA_PC = b'\x23' * 32
 
 
 @unittest.skipUnless(JAR and os.path.isfile(JAR) and JAVA, 'falta el jar de app_movil/pruebas/probar.ps1 o Java')
@@ -30,6 +31,7 @@ class ClienteAndroidTests(TestCase):
         Equipo.objects.create(token_hash=hash_token(TOKEN_CELULAR), codigo=817315785, nombre_equipo='moto g75 5G',
                               sistema='android')
         Equipo.objects.create(token_hash=hash_token(TOKEN_PC), codigo=960833734, nombre_equipo='CAJA-01')
+        Equipo.objects.create(token_hash=hash_token(TOKEN_OTRA_PC), codigo=910958341, nombre_equipo='CAJA-02')
 
     async def iniciar(self):
         self.relay = Relay()
@@ -70,13 +72,16 @@ class ClienteAndroidTests(TestCase):
         self.assertEqual(await asyncio.wait_for(proceso.wait(), 10), 0, renglones)
         return renglones
 
-    async def pc(self):
+    async def pc(self, token=TOKEN_PC):
         c = await Cliente.abrir(self.puerto)
         self.extras.append(c)
-        c.enviar(Tipo.HELLO, p.hello(TOKEN_PC, '0.1.0'))
+        c.enviar(Tipo.HELLO, p.hello(token, '0.1.0'))
         tipo, _ = await c.recibir()
         self.assertEqual(tipo, Tipo.WELCOME)
         return c
+
+    async def pc_extra(self):
+        return await self.pc(TOKEN_OTRA_PC)
 
     async def test_ver_la_pc_desde_el_celular(self):
         await self.iniciar()
@@ -136,17 +141,118 @@ class ClienteAndroidTests(TestCase):
         self.assertEqual(await self.hasta_el_fin(cel), ['DESCONECTADO', 'FIN'])
         await self.terminar()
 
-    async def test_el_celular_rechaza_que_lo_asistan(self):
-        """Android todavía no comparte su pantalla: rechaza la solicitud sin preguntar (bloqueado)."""
+    async def test_el_celular_rechaza_con_solicitudes_apagadas(self):
+        """Con «Aceptar solicitudes» apagado, el teléfono responde bloqueado."""
         await self.iniciar()
         cel = await self.celular('esperar')
         self.assertEqual(await self.renglon(cel), 'WELCOME 817315785')
         pc = await self.pc()
         sesion = os.urandom(16)
         pc.enviar(Tipo.SESSION_REQUEST, p.solicitud(sesion, 817315785, p.PERM_VER, ''))
+        renglon = await self.renglon(cel)
+        self.assertTrue(renglon.startswith('SOLICITUD 960 833 734') and renglon.endswith(' 1 prueba=0 rol=PREGUNTANDO'), renglon)
+        self.assertEqual(await self.renglon(cel), 'RECHACE')
         tipo, carga = await pc.recibir(espera=10)
         self.assertEqual(tipo, Tipo.SESSION_REJECT)
         self.assertEqual(p.leer_rechazo(carga), (sesion, Rechazo.BLOQUEADO))
+        self.assertEqual(await self.hasta_el_fin(cel), ['DESCONECTADO', 'FIN'])
+        await self.terminar()
+
+    async def pedir_al_celular(self, pc, permisos=7, prueba=b''):
+        sesion = os.urandom(16)
+        pc.enviar(Tipo.SESSION_REQUEST, p.solicitud(sesion, 817315785, permisos, '', prueba))
+        return sesion
+
+    async def test_la_pc_ve_y_controla_el_celular(self):
+        """Entrada 038: el teléfono acepta, manda video, traduce mouse y teclado y comparte el portapapeles."""
+        await self.iniciar()
+        cel = await self.celular('asistido')
+        self.assertEqual(await self.renglon(cel), 'WELCOME 817315785')
+        pc = await self.pc()
+        sesion = await self.pedir_al_celular(pc)
+        self.assertTrue((await self.renglon(cel)).endswith(' 7 prueba=0 rol=PREGUNTANDO'))
+        self.assertEqual(await self.renglon(cel), 'ACEPTE 7')
+        tipo, carga = await pc.recibir(espera=10)
+        self.assertEqual((tipo, p.leer_aceptacion(carga)), (Tipo.SESSION_ACCEPT, (sesion, 7, Plataforma.ANDROID)))
+        self.assertEqual(await self.renglon(cel), 'VIDEO_CLAVE true')
+        self.assertEqual(await self.renglon(cel), 'VIDEO_DELTA true')
+        for secuencia, clave in ((1, True), (2, False)):
+            tipo, carga = await pc.recibir(espera=10)
+            self.assertEqual(tipo, Tipo.VIDEO)
+            c = p.campos(carga)
+            self.assertEqual((c[2][1], c[3][1], c[4][1], bool(c.get(5, (0, 0))[1])), (secuencia, 720, 1600, clave))
+        # Otra solicitud mientras tanto: ocupado.
+        otra = await self.pc_extra()
+        sesion_otra = await self.pedir_al_celular(otra)
+        tipo, carga = await otra.recibir(espera=10)
+        self.assertEqual(p.leer_rechazo(carga), (sesion_otra, Rechazo.OCUPADO))
+
+        eventos = [
+            (p.input_evento(sesion, Evento.BAJAR, x=32768, y=16384, boton=1), None),
+            (p.input_evento(sesion, Evento.SUBIR, x=32768, y=16384, boton=1), 'TOQUE 0.50 0.25'),
+            (p.input_evento(sesion, Evento.TECLA_ABAJO, tecla=0xA6), 'ATRAS'),
+            (p.input_evento(sesion, Evento.TECLA_ABAJO, tecla=0xAC), 'INICIO'),
+            (p.input_evento(sesion, Evento.TECLA_ABAJO, tecla=0x5D), 'RECIENTES'),
+            (p.input_evento(sesion, Evento.TEXTO, texto='ñandú'), 'TEXTO ñandú'),
+            (p.input_evento(sesion, Evento.TECLA_ABAJO, tecla=0xA2), None),
+            (p.input_evento(sesion, Evento.TECLA_ABAJO, tecla=ord('V')), 'PEGAR'),
+            (p.input_evento(sesion, Evento.BAJAR, x=1, y=1, boton=2), 'ATRAS'),
+        ]
+        for trama, esperado in eventos:
+            pc.enviar(Tipo.INPUT, trama)
+            renglon = await self.renglon(cel)
+            if esperado is None:
+                self.assertTrue(renglon.startswith('SIN_ACCION'), renglon)
+            else:
+                self.assertEqual(renglon, esperado)
+        pc.enviar(Tipo.CLIPBOARD, p.portapapeles(sesion, 'desde la PC'))
+        self.assertEqual(await self.renglon(cel), 'PORTAPAPELES desde la PC')
+        self.assertEqual(await self.renglon(cel), 'PORTAPAPELES_ENVIADO')
+        self.assertEqual(await pc.recibir(espera=10), (Tipo.CLIPBOARD, p.portapapeles(sesion, 'desde el celular')))
+        pc.enviar(Tipo.CLOSE, p.cierre(sesion, Cierre.USUARIO))
+        self.assertEqual(await self.renglon(cel), 'CERRADA 1 corte=false')
+        self.assertEqual(await self.hasta_el_fin(cel), ['DESCONECTADO', 'FIN'])
+        await self.terminar()
+
+    async def test_solo_ver_no_llega_el_control_al_celular(self):
+        """Si se pidió solo ver, el relay no reenvía INPUT ni CLIPBOARD al teléfono."""
+        await self.iniciar()
+        cel = await self.celular('asistido')
+        await self.renglon(cel)
+        pc = await self.pc()
+        sesion = await self.pedir_al_celular(pc, permisos=p.PERM_VER)
+        await self.renglon(cel)
+        self.assertEqual(await self.renglon(cel), 'ACEPTE 1')
+        tipo, carga = await pc.recibir(espera=10)
+        self.assertEqual(p.leer_aceptacion(carga)[1:], (1, Plataforma.ANDROID))
+        pc.enviar(Tipo.INPUT, p.input_evento(sesion, Evento.TECLA_ABAJO, tecla=0xA6))
+        pc.enviar(Tipo.CLIPBOARD, p.portapapeles(sesion, 'no debería llegar'))
+        pc.enviar(Tipo.CLOSE, p.cierre(sesion, Cierre.USUARIO))
+        renglones = [await self.renglon(cel) for _ in range(3)]
+        self.assertEqual(renglones, ['VIDEO_CLAVE true', 'VIDEO_DELTA true', 'CERRADA 1 corte=false'])
+        self.assertEqual(await self.hasta_el_fin(cel), ['DESCONECTADO', 'FIN'])
+        await self.terminar()
+
+    async def test_entrar_al_celular_con_contrasena(self):
+        await self.iniciar()
+        cel = await self.celular('asistido', 1, clave='Clave-Celular-2026')
+        await self.renglon(cel)
+        pc = await self.pc()
+        sesion = await self.pedir_al_celular(pc, prueba=p.prueba_acceso('otra-clave-123', 817315785))
+        renglon = await self.renglon(cel)
+        self.assertTrue(renglon.endswith('prueba=32 rol=PREGUNTANDO'), renglon)
+        self.assertEqual(await self.renglon(cel), 'CLAVE_MAL')
+        tipo, carga = await pc.recibir(espera=10)
+        self.assertEqual(p.leer_rechazo(carga), (sesion, Rechazo.CLAVE_INCORRECTA))
+        sesion = await self.pedir_al_celular(pc, prueba=p.prueba_acceso('Clave-Celular-2026', 817315785))
+        await self.renglon(cel)
+        self.assertEqual(await self.renglon(cel), 'CLAVE_OK')
+        self.assertEqual(await self.renglon(cel), 'ACEPTE 7')
+        tipo, carga = await pc.recibir(espera=10)
+        self.assertEqual(p.leer_aceptacion(carga), (sesion, 7, Plataforma.ANDROID))
+        pc.enviar(Tipo.CLOSE, p.cierre(sesion, Cierre.USUARIO))
+        renglones = [await self.renglon(cel) for _ in range(3)]
+        self.assertEqual(renglones[-1], 'CERRADA 1 corte=false')
         self.assertEqual(await self.hasta_el_fin(cel), ['DESCONECTADO', 'FIN'])
         await self.terminar()
 

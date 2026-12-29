@@ -2,6 +2,7 @@
 // escucha en 127.0.0.1. La autorización se comprueba antes de arrancar la captura.
 #include "sesion.h"
 #include "control.h"
+#include "teclado_android.h"
 #include "identidad.h"
 #include "trabajador.h"
 #include "tramas.h"
@@ -141,10 +142,11 @@ void test_sessions() {
     transmit(KR_FRAME_WELCOME, kr_msg_welcome{localCode, 20}, kr_msg_encode_welcome);
     wait_until([] { return leer_sesion().relay == EstadoRelay::Conectado; });
 
-    kr_msg_input input{};
-    input.kind = KR_INPUT_KEY_DOWN;
-    input.key = 'X';
-    for (unsigned permissions : {1u, 7u}) {
+    struct SessionCase { uint32_t platform, permissions; };
+    const SessionCase cases[] = {{KR_PLATFORM_ANDROID, 1}, {KR_PLATFORM_ANDROID, 7},
+                                 {KR_PLATFORM_UNSPECIFIED, 1}, {KR_PLATFORM_WINDOWS, 7}};
+    for (const auto& session : cases) {
+        const uint32_t permissions = session.permissions;
         CHECK(pedir_sesion(123456789, nullptr, 0));
         kr_msg_session_request request{};
         expect(KR_FRAME_SESSION_REQUEST, request, kr_msg_decode_session_request);
@@ -152,16 +154,40 @@ void test_sessions() {
         kr_msg_session_accept reply{};
         std::memcpy(reply.session_id, request.session_id, 16);
         reply.granted_permissions = permissions;
+        reply.platform = session.platform;
         transmit(KR_FRAME_SESSION_ACCEPT, reply, kr_msg_encode_session_accept);
         wait_until([] { return leer_sesion().rol == Rol::Viendo; });
+        CHECK(leer_sesion().platform == reply.platform);
         const uint32_t generation = leer_sesion().generation;
+        kr_msg_input input{};
+        if (session.platform == KR_PLATFORM_ANDROID) {
+            AndroidText text;
+            CHECK(!text.append(0xd83d, false, input) && text.append(0xde00, false, input));
+        } else {
+            input.kind = KR_INPUT_KEY_DOWN;
+            input.key = 'X';
+        }
         CHECK(!send_input(input, generation - 1));
         CHECK(send_input(input, generation) == (permissions == 7));
+        if (session.platform == KR_PLATFORM_ANDROID) {
+            android_navigation(VK_BROWSER_BACK, [&](kr_msg_input m) {
+                const bool sent = send_input(m, generation);
+                CHECK(sent == (permissions == 7));
+                return sent;
+            });
+        }
         send_clipboard("prueba", generation);
         if (permissions == 7) {
             kr_msg_input event{};
             expect(KR_FRAME_INPUT, event, kr_msg_decode_input);
-            CHECK(event.key == 'X' && !std::memcmp(event.session_id, reply.session_id, 16));
+            CHECK(!std::memcmp(event.session_id, reply.session_id, 16));
+            if (session.platform == KR_PLATFORM_ANDROID) {
+                CHECK(event.kind == KR_INPUT_TEXT && !std::strcmp(event.text, "😀"));
+                expect(KR_FRAME_INPUT, event, kr_msg_decode_input);
+                CHECK(event.kind == KR_INPUT_KEY_DOWN && event.key == VK_BROWSER_BACK);
+                expect(KR_FRAME_INPUT, event, kr_msg_decode_input);
+                CHECK(event.kind == KR_INPUT_KEY_UP && event.key == VK_BROWSER_BACK);
+            } else CHECK(event.kind == KR_INPUT_KEY_DOWN && event.key == 'X');
             kr_msg_clipboard clip{};
             expect(KR_FRAME_CLIPBOARD, clip, kr_msg_decode_clipboard);
             CHECK(clip.size == 6 && !std::memcmp(clip.session_id, reply.session_id, 16));
@@ -172,6 +198,7 @@ void test_sessions() {
             CHECK(text == "vuelta" && !take_clipboard(text, generation));
         }
         terminar_sesion();
+        CHECK(leer_sesion().platform == KR_PLATFORM_UNSPECIFIED);
         kr_msg_close close{};
         expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
     }

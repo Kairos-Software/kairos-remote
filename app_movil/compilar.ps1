@@ -11,6 +11,7 @@ function Assert-Step {if($LASTEXITCODE){throw "Error $LASTEXITCODE"}}
 Push-Location $work
 try {
  New-Item -Type Directory res/drawable | Out-Null
+ Copy-Item -Recurse "$PSScriptRoot/res/*" res/   # xml/ y values/ (accesibilidad, entrada 038)
  Copy-Item "$PSScriptRoot/../diseno_kairos_remote/marca/Logo.png" res/drawable/logo.png
  Copy-Item "$PSScriptRoot/../diseno_kairos_remote/marca/Icono.png" res/drawable/icon.png
  & "$b/aapt2.exe" compile --dir res -o res.zip

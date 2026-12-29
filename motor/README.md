@@ -1,6 +1,8 @@
 # Motor · núcleo C++17 de Kairos Remote
 
-Código propio (decisión 013). Expone una API C en `include/kairos/kairos.h` que usa la app Win32 (`../Windows/`) y usará Android (JNI). Protocolo en [PROTOCOLO.md](PROTOCOLO.md). Stack en [../DECISION-TECNOLOGIA.md](../docs/DECISION-TECNOLOGIA.md).
+Código propio (decisión 013). Expone una API C en `include/kairos/kairos.h` que usa la [app Win32](../app_windows/). Protocolo en [PROTOCOLO.md](PROTOCOLO.md). Stack en [../DECISION-TECNOLOGIA.md](../docs/DECISION-TECNOLOGIA.md).
+
+Desde la versión 0.3.0, `kr_msg_session_accept.platform` identifica al equipo asistido. El motor devuelve `KR_PLATFORM_WINDOWS` (1), `KR_PLATFORM_ANDROID` (2) o `KR_PLATFORM_UNSPECIFIED` (0) si el campo falta o es desconocido. Al actualizar la DLL hay que recompilar los clientes C y C++ con el nuevo encabezado porque cambió el tamaño de la estructura.
 
 ## Contenido actual
 
@@ -13,10 +15,11 @@ Código propio (decisión 013). Expone una API C en `include/kairos/kairos.h` qu
 - `tests/test_main.cpp`: pruebas sin dependencias externas (encuadre, rechazos, barrido de cabeceras y captura).
 - `tests/test_tls.cpp`: servidor legítimo, impostor, solo TLS 1.2, fallo de transporte y argumentos; con autoridades: cadenas EC y RSA con intermedio, nombre distinto, vencido, autoridad desconocida y falta de intermedio.
 - `tests/test_panel.cpp`: peticiones (escape, recorte por caracteres, inyección de cabeceras, UTF-8 inválido) y respuestas (cada prefijo incompleto, 2 000 respuestas al azar, JSON hostil y límites).
-- `tests/test_video.cpp`: ida y vuelta VP8, fotogramas clave, tamaños impares, datos corruptos y medición con la pantalla real.
-- `tests/test_messages.cpp`: ida y vuelta, mensajes hostiles armados a mano y 12 000 decodificaciones aleatorias.
+- `tests/test_video.cpp`: ida y vuelta VP8, cambio de resolución en un cuadro clave con el mismo decodificador, tamaños impares, datos corruptos y medición con la pantalla real.
+- `tests/test_messages.cpp`: ida y vuelta, bytes de SESSION_ACCEPT y compatibilidad con versiones anteriores, mensajes hostiles armados a mano y 12 000 decodificaciones aleatorias.
+- `tests/test_control.cpp`: sesiones de la app Win32 contra un relay local simulado, permisos y reinicio de la plataforma al finalizar.
 
-Dependencias, hashes y licencias en [DEPENDENCIAS.md](DEPENDENCIAS.md). Todavía no incluye relay, máquina de estados de sesión ni control remoto. Los sockets los pone la app (ver `../Windows/`).
+Dependencias, hashes y licencias en [DEPENDENCIAS.md](DEPENDENCIAS.md). La [app de Windows](../app_windows/) administra los sockets, el estado de sesión y el control remoto.
 
 ## Compilar y probar (Windows, VS 2022 Build Tools)
 
