@@ -10,6 +10,7 @@ App de Django sin modelos propios (usa los de `dispositivos`). La consumen las a
 | `POST /api/v1/desvincular` | Quita el vínculo y conserva el ID |
 | `POST /api/v1/equipos` | Lista los equipos activos de la cuenta vinculada |
 | `POST /api/v1/equipos/clave` | Consulta, guarda o borra la contraseña remota de la ficha |
+| `POST /api/v1/equipos/vincular` | Vincula un equipo a la cuenta o lo desvincula (entrada 044) |
 | `GET /salud/` | Estado del servicio |
 
 - `views.py` valida tamaño, JSON, campos, token y límites por IP o equipo.
@@ -36,3 +37,17 @@ Las dos rutas requieren un equipo activo vinculado a una cuenta activa. Comparte
 - `POST /api/v1/equipos/clave` con `{"codigo":960833734,"accion":"ver"}` requiere `dispositivos.ver_contrasenas` y devuelve `200 {"clave":"..."}` o `{"clave":""}` si está vacía.
 - La misma ruta con `{"codigo":960833734,"accion":"guardar","clave":"valor-de-prueba"}` requiere `dispositivos.change_equipo` y devuelve `200 {}`. Acepta hasta 128 caracteres sin NUL. `""` borra la contraseña. Solo cambia la ficha. La API cifra el valor y audita ambas operaciones sin registrar el secreto.
 - Errores comunes de estas dos rutas incluyen `400 json_invalido`, `401 token_invalido`, `403 sin_cuenta`, `413 cuerpo_demasiado_grande`, `429 demasiadas_solicitudes` y `503` por servicio o cifrado no disponible. Para la contraseña se devuelve `404 equipo_desconocido` si el destino no existe, está de baja o pertenece a otra cuenta, y `403 sin_permiso` si falta el permiso.
+
+## Versión 2 de la lista y vincular (entrada 044)
+
+- `POST /api/v1/equipos` con `{"version": 2}` responde `{"version": 2, "equipos": [...]}`.
+  - Cada equipo trae los 13 campos de siempre más `vinculado` (true si es de esta cuenta) y `cuenta` (usuario de su cuenta, o "").
+  - Si el usuario tiene `dispositivos.view_equipo` (personal del panel), la lista incluye **todos** los equipos activos; si no, solo los de su cuenta.
+  - Orden: vinculados, en línea y por nombre.
+  - Con `{}` responde lo mismo que antes, para la app 0.5.1.
+- `POST /api/v1/equipos/vincular` con `{"codigo": N, "vincular": true|false}`:
+  - **Permisos:** requiere `dispositivos.change_equipo`, y además `view_equipo` para un equipo que no es de la cuenta.
+  - **Desvincular** solo afecta a los equipos propios.
+  - **Respuesta:** `200 {"codigo": N, "vinculado": bool}`. Si no hay permiso, `403 sin_permiso`; si el equipo no existe, está dado de baja o es ajeno sin permiso, `404 equipo_desconocido`.
+  - **Auditoría:** queda en `dispositivos.auditoria`.
+- `POST /api/v1/equipos/clave` también llega a cualquier equipo activo cuando el usuario tiene `view_equipo`.

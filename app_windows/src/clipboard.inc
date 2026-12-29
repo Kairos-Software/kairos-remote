@@ -19,6 +19,12 @@ void watchClipboard(HWND hwnd, const EstadoSesion& s) {
         clip.active = true;
         clip.generation = s.generation;
         clip.sequence = GetClipboardSequenceNumber();
+        // Entrada 044: el técnico suele copiar el texto (un ID, una clave) antes de conectarse. Sin
+        // esto solo viajaba lo copiado durante la sesión y al pegar en el otro equipo no llegaba nada.
+        if (s.rol == Rol::Viendo) {
+            --clip.sequence;
+            SetTimer(hwnd, 2, 50, nullptr);
+        }
         clip.listening = AddClipboardFormatListener(hwnd) != FALSE;
         // El aviso puede perderse, y el registro no es requisito para escribir.
         SetTimer(hwnd, 3, clip.listening ? 500 : 100, nullptr);

@@ -3,7 +3,7 @@ struct Option {
     const wchar_t* key;
     const wchar_t* caption;
     const wchar_t* description;
-    const wchar_t* values[3];
+    const wchar_t* values[4];
     int value;
 };
 struct Group { const wchar_t* name; Option fields[4]; };
@@ -28,7 +28,7 @@ Group groups[] = {
         SWITCH("nocopy", "Impedir copiar el ID", "Desactivar el botón y el atajo Ctrl+C de Inicio.")}},
     {L"Pantalla", {
         {L"quality", L"Calidad", L"Tasa de video al compartir esta pantalla.", {L"Equilibrada · 4 Mbps", L"Alta · 8 Mbps", L"Ahorro · 1,8 Mbps"}, 0},
-        {L"captureFps", L"Cuadros por segundo", L"Máximo al compartir. Las imágenes repetidas se omiten.", {L"30 FPS", L"20 FPS", L"15 FPS"}, 0}}},
+        {L"captureFps", L"Cuadros por segundo", L"Máximo al compartir. Las imágenes repetidas se omiten.", {L"30 FPS", L"20 FPS", L"15 FPS", L"60 FPS"}, 0}}},
     {L"Cuenta", {{L"account", L"Cuenta del panel", L"Vinculá este equipo con tu usuario.", {L"Iniciar sesión"}, 0}}},
     {L"Acerca de", {}}
 };
@@ -40,7 +40,8 @@ std::wstring preferences, settingsMessage;
 bool isInstalled = false;
 
 SessionOptions sessionOptions() {
-    constexpr uint32_t fps[] = {30, 20, 15}, kbps[] = {4000, 8000, 1800};
+    // El orden guarda compatibilidad con los Ajustes ya guardados (0 = 30 FPS); 60 FPS desde la entrada 044.
+    constexpr uint32_t fps[] = {30, 20, 15, 60}, kbps[] = {4000, 8000, 1800};
     return {groups[Security].fields[0].value != 0, fps[groups[Display].fields[1].value],
             kbps[groups[Display].fields[0].value]};
 }
@@ -52,7 +53,7 @@ void loadPreferences() {
         const int fallback = &field == &groups[Security].fields[0] ?
             !GetPrivateProfileIntW(L"Kairos", L"block", 0, preferences.c_str()) : 0;
         const UINT n = GetPrivateProfileIntW(L"Kairos", field.key, fallback, preferences.c_str());
-        field.value = n < 3 && field.values[n] ? static_cast<int>(n) : fallback;
+        field.value = n < 4 && field.values[n] ? static_cast<int>(n) : fallback;
     }
     groups[General].fields[0].value = installation::startup();
     isInstalled = installation::installed() && !installation::outdated();  // más vieja: se ofrece actualizar
@@ -87,7 +88,7 @@ void changePreference(int i) {
         else if (!change_account(nullptr, nullptr)) settingsMessage = L"No se pudo cerrar la sesión.";
         return;
     }
-    int next = (field.value + 1) % 3;
+    int next = (field.value + 1) % 4;
     if (!field.values[next]) next = 0;
     if (!WritePrivateProfileStringW(L"Kairos", field.key, std::to_wstring(next).c_str(), preferences.c_str())) {
         settingsMessage = L"No se pudo guardar el ajuste.";

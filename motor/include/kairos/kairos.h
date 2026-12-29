@@ -428,7 +428,8 @@ KR_API kr_status kr_panel_build_account_request(const char* host, const uint8_t 
 #define KR_PANEL_MAX_DEVICES 500u
 #define KR_PANEL_MAX_DEVICE_RESPONSE (2u * 1024u * 1024u)
 typedef enum kr_device_op {
-    KR_DEVICE_LIST = 1, KR_DEVICE_VIEW = 2, KR_DEVICE_SAVE = 3
+    KR_DEVICE_LIST = 1, KR_DEVICE_VIEW = 2, KR_DEVICE_SAVE = 3,
+    KR_DEVICE_LINK = 4, KR_DEVICE_UNLINK = 5   /* entrada 044: vincular a la cuenta o desvincular */
 } kr_device_op;
 
 typedef struct kr_panel_device {
@@ -437,15 +438,19 @@ typedef struct kr_panel_device {
     int online, has_password;
     int64_t online_seconds, last_seen_seconds; /* -1 si el panel informa null */
     int battery, charging;                    /* -1 si el panel informa null */
+    int linked;                               /* entrada 044: 1 si es de esta cuenta, -1 si no se informó */
+    char account[151];                        /* entrada 044: usuario de su cuenta, "" si ninguna */
 } kr_panel_device;
 
 typedef struct kr_device_reply {
     int http_status;
     size_t count;
     char password[129], error[151];
+    int linked;          /* LINK y UNLINK: estado final informado por el panel */
 } kr_device_reply;
 
-/* LIST usa código 0. Solo SAVE recibe contraseña (vacía para borrar).
+/* LIST usa código 0 y pide la versión 2 (todos los equipos para el personal del panel, con
+ * «vinculado» y «cuenta»). Solo SAVE recibe contraseña (vacía para borrar).
  * El llamador borra la petición, la respuesta HTTP y la contraseña después de usarlas. */
 KR_API kr_status kr_panel_build_device_request(kr_device_op op, const char* host,
     const uint8_t token[KR_DEVICE_TOKEN_SIZE], uint32_t code, const char* password,

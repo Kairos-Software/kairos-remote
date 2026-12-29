@@ -114,6 +114,6 @@ class Preferencias(contexto: Context) {
             Calidad("Equilibrada", 1280, 3000),
             Calidad("Alta", 1920, 6000),
         )
-        val FPS = listOf(10, 15, 20, 30)
+        val FPS = listOf(10, 15, 20, 30, 60)  // 60 desde la entrada 044
     }
 }

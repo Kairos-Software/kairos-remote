@@ -134,6 +134,7 @@ void testDevicePage() {
         d.last_seen_seconds = 172800;
         d.battery = i % 3 == 0 ? 87 : i % 3 == 2 ? 41 : -1;
         d.charging = d.battery < 0 ? -1 : i % 3 == 0;
+        d.linked = i % 2 == 0;  // entrada 044: «Vinculado» o el botón «Vincular»
         devices.list.push_back(d);
     }
     CHECK(matchesDevice(devices.list[1], L"depósito") && matchesDevice(devices.list[0], L"960 833"));
@@ -150,8 +151,10 @@ void testDevicePage() {
             CHECK(row.copy.X >= row.box.X && row.copy.GetRight() <= row.password.X &&
                   row.password.GetRight() <= row.connect.X && row.connect.GetRight() <= row.box.GetRight());
             CHECK(row.connect.GetBottom() <= row.box.GetBottom());
-            CHECK(deviceHit(row.copy.X + 1, row.copy.Y + 1) == 20 + static_cast<int>(row.index) * 4);
-            CHECK(deviceHit(row.box.X + 3, row.box.Y + 3) == 23 + static_cast<int>(row.index) * 4);
+            CHECK(deviceHit(row.copy.X + 1, row.copy.Y + 1) == 20 + static_cast<int>(row.index) * kSlots);
+            CHECK(deviceHit(row.box.X + 3, row.box.Y + 3) == 23 + static_cast<int>(row.index) * kSlots);
+            if (row.link.Width > 0) CHECK(deviceHit(row.link.X + 2, row.link.Y + 2) == 24 + static_cast<int>(row.index) * kSlots &&
+                                          row.link.GetRight() <= row.box.GetRight());
             bottom = row.box.GetBottom();
         }
         CHECK(devices.next.Y >= bottom && devices.next.GetBottom() <= h);
@@ -211,6 +214,19 @@ int main(int argc, char** argv) {
                                                          reinterpret_cast<LONG_PTR>(homeEditProc)));
     SendMessageW(destinationPassword, EM_SETPASSWORDCHAR, L'•', 0);
     g_config.url_texto = L"https://localhost";
+    if (GetEnvironmentVariableW(L"KR_MEDIR_INICIO", nullptr, 0)) {  // medición manual del costo de cada tecla (entrada 043)
+        for (const SIZE size : {SIZE{1920,1040}, SIZE{3840,2100}}) {
+            LARGE_INTEGER f, a0, a1;
+            QueryPerformanceFrequency(&f);
+            QueryPerformanceCounter(&a0);
+            for (int i = 0; i < 10; ++i) render(size.cx, size.cy, L"medir", [&](HDC dc) {
+                if (GetEnvironmentVariableW(L"KR_MEDIR_RECORTE", nullptr, 0)) IntersectClipRect(dc, 1200, 420, 1760, 520);
+                dibujar(dc, size.cx, size.cy);
+            });
+            QueryPerformanceCounter(&a1);
+            std::printf("inicio %ldx%ld: %.1f ms por dibujo\n", size.cx, size.cy, (a1.QuadPart - a0.QuadPart) * 100.0 / f.QuadPart);
+        }
+    }
     for (const SIZE size : {SIZE{1366,715}, SIZE{820,620}, SIZE{380,700}, SIZE{360,380}}) {
         const int w = size.cx, h = size.cy;
         settingsOpen = false;

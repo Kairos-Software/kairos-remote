@@ -4,7 +4,14 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 043 · Claude · 2026-12-29
+**Actualizado:** entrada 044 · Claude · 2026-12-29
+
+**Novedad 044 (Windows 0.5.2, Android 0.4.3):**
+- **Imagen:** ya no se pixela. Se volvió al escalado suave y la ventana de flujo depende de la latencia (220 ms, hasta 8 cuadros).
+- **60 FPS** en Windows y Android.
+- **Escribir el ID** ya no se traba: solo se redibuja la tarjeta.
+- **Portapapeles:** lo copiado antes de conectarse se envía al empezar la sesión.
+- **«Mis equipos»:** con el permiso del panel muestra todos los equipos, con «Vinculado» o «Vincular».
 
 **Novedad 043:** Descargas informa «Windows 7 SP1 o posterior» en las tarjetas de 32 y de 64 bits, por pedido del propietario. Los `.exe` siguen compilándose con los presets vista-*, así que también funcionan en Vista SP2 (requisito vigente, sin cambios).
 
@@ -1633,3 +1640,94 @@ Pruebas ejecutadas y resultado real:
 Límites, riesgos o pendientes: ninguno nuevo.
 
 Próximo paso: el de la entrada 042, que el propietario pruebe la 0.5.1 y «Mis equipos».
+
+## 044 · Claude · Imagen pixelada, 60 FPS, escribir y pegar el ID, «Mis equipos» con todos los equipos
+Pedido del usuario:
+- «Que también se pueda subir a 60 FPS.»
+- «Al iniciar sesión en una cuenta sigue sin aparecer los clientes o dispositivos vinculados o para vincular a esa cuenta; debe permitir que cuando se inicia sesión vincular ese ID de la aplicación a esa cuenta directamente.»
+- Durante el trabajo: «empeoró todo, se ve todo pixelado» (con una captura), y «al escribir el ID se tilda y escribe lento, y si copio el ID y lo quiero pegar no lo pega».
+
+Decisiones del propietario:
+- 60 FPS como opción, además de 15, 20 y 30.
+- Las cuentas del panel ven sus equipos y pueden vincular otros desde la app.
+
+Diagnóstico:
+- **Pixelado:** lo causaron dos cambios de la entrada 041.
+  - El visor usaba el escalado rápido (COLORONCOLOR) mientras llegaban cuadros. Con una animación en la pantalla remota, como las ondas de la propia Kairos Remote, nunca volvía al suave y el texto quedaba serruchado.
+  - La ventana fija de 2 cuadros sin acuse, con unos 100 ms de ida y vuelta por la VPS, limitaba a unos 20 FPS. Eso hacía que el ajuste de calidad bajara la tasa al mínimo de 500 kb/s.
+- **Escribir el ID:** cada tecla redibujaba toda la ventana con GDI+. Medido con `kairos_ui_tests` (variable `KR_MEDIR_INICIO`): 80 ms a 1920×1040 y 240 ms a 3840×2100. Recortado a la tarjeta del ID, unos 10 a 16 ms.
+- **Pegar:** el portapapeles solo viajaba si se copiaba **durante** la sesión. En la captura, el propietario escribía el ID dentro de la sesión, en la PC remota.
+- **«Mis equipos»:**
+  - el lector de la app aceptó la respuesta real de Django (se agregó como prueba);
+  - la lista mostraba solo los equipos con la misma cuenta, y en producción la cuenta `gustavo` tenía solo FARMACIA04-PC y CLAUDIOA-PC;
+  - iniciar sesión ya vinculaba el equipo propio.
+- **Codex** se quedó sin cuota al empezar su parte (la API v2). Claude la hizo.
+
+Cambios y archivos:
+- **Visor** (`sesion_ui.inc`): siempre HALFTONE al achicar, con la caché de la imagen escalada de la entrada 041.
+- **Flujo** (`sesion.cpp`):
+  - se envía mientras el cuadro más viejo sin acuse tenga menos de 220 ms y haya menos de 8 en vuelo;
+  - registro de los momentos de envío por secuencia;
+  - prueba de flujo en `test_control.cpp` (entre 2 y 8 sin acuse; dio 7).
+- **60 FPS:** `preferences.inc` (cuarta opción, que conserva los Ajustes guardados), validación en `sesion.cpp` y `app_movil/Preferencias.kt`.
+- **Inicio** (`principal.cpp`):
+  - `pintar` conserva el búfer y redibuja solo la zona inválida;
+  - `invalidarEntrada` al escribir el ID.
+- **Portapapeles** (`clipboard.inc`): el técnico envía lo que ya tenía copiado al empezar la sesión, con prueba en `test_control.cpp`.
+- **API v2:**
+  - `api/views.py` y `urls.py`: `{"version":2}` con todos los equipos para quien tiene `view_equipo`, más `vinculado` y `cuenta`;
+  - `POST /api/v1/equipos/vincular`;
+  - la clave de cualquier equipo para el personal;
+  - `dispositivos/secretos.py`: `audit_link`;
+  - pruebas en `api/tests/test_equipos_v2.py`.
+- **Motor** (`panel.cpp`, `kairos.h`):
+  - lista v2, `KR_DEVICE_LINK` y `KR_DEVICE_UNLINK`;
+  - los campos desconocidos se saltean;
+  - pruebas en `test_panel.cpp`, incluida la respuesta real de Django.
+- **App:** `trabajador.*` y `equipos.inc` agregan «Vinculado» y el botón «Vincular» (captura revisada a 1366); `test_ui.cpp` también.
+- **Versiones:** Windows 0.5.2; Android 0.4.3 (versionCode 7).
+- **Docs:** `motor/PROTOCOLO.md`, `api/README.md`, `docs/PANEL.md` y este archivo.
+
+Pruebas ejecutadas y resultado real:
+- `manage.py test`: «Ran 181 tests … OK (skipped=10)».
+- win7-x64: 10 de 10. Medición de Inicio: 80 ms completo y unos 10 ms recortado.
+- `scripts\probar-todo.ps1`:
+
+```
+Ran 181 tests in 26.274s
+30 pruebas, 0 fallas
+Ran 10 tests in 14.993s
+OK (skipped=10)
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Android: compilar APK (app_movil\compilar.ps1)
+OK     Android: protocolo y cliente del relay (app_movil\pruebas\probar.ps1)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+
+Límites, riesgos o pendientes:
+- **Sin probar en equipos reales:** la nitidez, los 60 FPS, la escritura del ID y el portapapeles entre dos PC. En esta PC la captura de pantalla para controlar la interfaz no respondió (imagen vacía), así que la app no se pudo manejar a mano.
+- **60 FPS:** a 1080p consume bastante CPU en el equipo asistido; si no alcanza, el flujo baja los cuadros solo.
+- **Android** sigue sin «Mis equipos» y sin el flujo nuevo.
+
+Próximo paso: que el propietario pruebe la 0.5.2 en dos PC (nitidez, 60 FPS, escribir y pegar el ID) y «Mis equipos» con su cuenta.

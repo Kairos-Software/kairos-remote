@@ -45,7 +45,7 @@ Vista leer_vista();
 bool change_account(const char* user, const char* password);
 
 // Una sola entrega por pedido. La contraseña no forma parte de las copias de Vista.
-enum class DeviceAction { List, Connect, Reveal, Save };
+enum class DeviceAction { List, Connect, Reveal, Save, Link };  // Link: entrada 044
 struct DeviceResult {
     DeviceAction action = DeviceAction::List;
     uint32_t code = 0;

@@ -33,7 +33,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from dispositivos import servicios
 from dispositivos.models import Equipo, ServerConfig, online_cutoff
-from dispositivos.secretos import audit_password, cipher
+from dispositivos.secretos import audit_link, audit_password, cipher
 
 MAX_CUERPO = 16 * 1024
 TOKEN = re.compile(r'^Bearer ([0-9a-f]{64})$')
@@ -279,7 +279,7 @@ def _link(request, link):
 @csrf_exempt
 @require_POST
 @sensitive_variables()
-def equipos(request, password=False):
+def equipos(request, password=False, link=False):
     token = _token(request)
     if token is None:
         return _error(401, 'token_invalido')
@@ -301,35 +301,59 @@ def equipos(request, password=False):
             data = json.loads(body.decode('utf-8'))
         except (ValueError, RecursionError):
             return _error(400, 'json_invalido')
-        if not isinstance(data, dict) or (not password and data):
+        if not isinstance(data, dict):
             return _error(400, 'json_invalido')
         if password:
             return _device_password(source, data)
-        return _respuesta(200, equipos=_account_devices(source))
+        if link:
+            return _device_link(source, data)
+        # Entrada 044: {"version": 2} agrega «vinculado» y «cuenta» y, para el personal del panel, todos los
+        # equipos. {} queda igual: la app 0.5.1 exige exactamente los 13 campos de la entrada 042.
+        if data == {}:
+            return _respuesta(200, equipos=_account_devices(source))
+        if set(data) != {'version'} or type(data['version']) is not int or data['version'] != 2:
+            return _error(400, 'json_invalido')
+        return _respuesta(200, version=2, equipos=_account_devices(source, version=2))
     except DatabaseError:
         return _error(503, 'servicio_no_disponible')
 
 
-def _account_devices(source):
+def _staff(source):
+    """Personal del panel: ve y administra todos los equipos desde la app (entrada 044)."""
+    return source.cuenta.has_perm('dispositivos.view_equipo')
+
+
+def _account_devices(source, version=1):
     now = timezone.now()
-    devices = Equipo.objects.activos().filter(cuenta_id=source.cuenta_id).annotate(
-        online=Q(ultima_senal__isnull=False, ultima_senal__gte=online_cutoff(now)))
-    order = ('-online', 'nombre_equipo', 'codigo')
+    devices = Equipo.objects.activos()
+    if version == 1 or not _staff(source):
+        devices = devices.filter(cuenta_id=source.cuenta_id)
+    devices = devices.annotate(online=Q(ultima_senal__isnull=False, ultima_senal__gte=online_cutoff(now)),
+                               mine=Q(cuenta_id__isnull=False, cuenta_id=source.cuenta_id))  # sin NULL al ordenar
+    order = ('-online', 'nombre_equipo', 'codigo') if version == 1 else ('-mine', '-online', 'nombre_equipo', 'codigo')
     # Reservar una plaza al solicitante incluso si hay más de 500 equipos.
     selected = devices.annotate(requester=Q(pk=source.pk)).order_by('-requester', *order).values('pk')[:500]
-    rows = devices.filter(pk__in=selected).order_by(*order).select_related('cliente').annotate(
+    rows = devices.filter(pk__in=selected).order_by(*order).select_related('cliente', 'cuenta').annotate(
         has_password=~Q(remoto_cifrado=b'')).only(
             'codigo', 'nombre_equipo', 'alias', 'sistema', 'version_sistema', 'cliente__apellido',
-            'cliente__nombre', 'en_linea_desde', 'ultima_senal', 'bateria', 'cargando', 'version_kairos')
+            'cliente__nombre', 'en_linea_desde', 'ultima_senal', 'bateria', 'cargando', 'version_kairos',
+            'cuenta_id', 'cuenta__username')
 
     def seconds(start):
         return max(0, int((now - start).total_seconds())) if start else None
 
-    return [dict(codigo=row.codigo, nombre=row.nombre_equipo, alias=row.alias, sistema=row.sistema,
-                 version_sistema=row.version_sistema, cliente=row.cliente.nombre_completo if row.cliente else '',
-                 en_linea=row.online, en_linea_segundos=seconds(row.en_linea_desde) if row.online else None,
-                 ultima_senal_segundos=seconds(row.ultima_senal), bateria=row.bateria, cargando=row.cargando,
-                 tiene_clave=row.has_password, version_kairos=row.version_kairos) for row in rows]
+    result = []
+    for row in rows:
+        item = dict(codigo=row.codigo, nombre=row.nombre_equipo, alias=row.alias, sistema=row.sistema,
+                    version_sistema=row.version_sistema, cliente=row.cliente.nombre_completo if row.cliente else '',
+                    en_linea=row.online, en_linea_segundos=seconds(row.en_linea_desde) if row.online else None,
+                    ultima_senal_segundos=seconds(row.ultima_senal), bateria=row.bateria, cargando=row.cargando,
+                    tiene_clave=row.has_password, version_kairos=row.version_kairos)
+        if version == 2:
+            item['vinculado'] = row.cuenta_id == source.cuenta_id
+            item['cuenta'] = row.cuenta.get_username() if row.cuenta_id else ''
+        result.append(item)
+    return result
 
 
 @sensitive_variables()
@@ -347,9 +371,13 @@ def _device_password(source, data):
     if set(data) != fields:
         return _error(400, 'json_invalido')
 
-    # Bloquear ambos vínculos en orden estable también ante consultas cruzadas.
-    rows = Equipo.objects.activos().filter(cuenta_id=source.cuenta_id).filter(
-        Q(pk=source.pk) | Q(codigo=code)).order_by('pk').select_for_update().only('codigo', 'remoto_cifrado')
+    # Bloquear ambos vínculos en orden estable también ante consultas cruzadas. El personal del panel
+    # (view_equipo) llega a cualquier equipo activo, como en la ficha (entrada 044).
+    rows = Equipo.objects.activos()
+    if not _staff(source):
+        rows = rows.filter(cuenta_id=source.cuenta_id)
+    rows = rows.filter(Q(pk=source.pk) | Q(codigo=code)).order_by('pk').select_for_update().only(
+        'codigo', 'remoto_cifrado', 'cuenta_id')
     devices = {row.codigo: row for row in rows}
     if not any(row.pk == source.pk for row in devices.values()):
         return _error(403, 'sin_cuenta')
@@ -370,6 +398,32 @@ def _device_password(source, data):
         return _respuesta(200)
     except (InvalidToken, ValueError):
         return _error(503, 'no_disponible')
+
+
+@sensitive_variables()
+@transaction.atomic
+def _device_link(source, data):
+    """Vincular un equipo a la cuenta de quien pregunta, o desvincularlo (entrada 044)."""
+    code, link = data.get('codigo'), data.get('vincular')
+    if (set(data) != {'codigo', 'vincular'} or type(code) is not int or not 100000000 <= code <= 999999999
+            or type(link) is not bool):
+        return _error(400, 'json_invalido')
+    target = Equipo.objects.activos().filter(codigo=code).select_for_update().only('codigo', 'cuenta_id').first()
+    if target is None:
+        return _error(404, 'equipo_desconocido')
+    mine = target.cuenta_id == source.cuenta_id
+    if not mine and not _staff(source):
+        return _error(404, 'equipo_desconocido')  # no revelar equipos ajenos
+    if not source.cuenta.has_perm('dispositivos.change_equipo'):
+        return _error(403, 'sin_permiso')
+    if link and not mine:
+        target.cuenta_id = source.cuenta_id
+        target.save(update_fields=['cuenta'])
+    elif not link and mine:
+        target.cuenta_id = None
+        target.save(update_fields=['cuenta'])
+    audit_link(source.cuenta, target, link)
+    return _respuesta(200, codigo=code, vinculado=link)
 
 
 @require_GET

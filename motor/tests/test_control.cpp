@@ -252,7 +252,8 @@ void test_flow_sharing(kr_msg_session_request request) {
         } else CHECK(false);
     }
     std::printf("flujo: %u VIDEO sin acuse en 700 ms, %u CURSOR\n", videos, cursores);
-    CHECK(videos == 2 && cursores == 1);  // el puntero quieto se envía una sola vez
+    // Entrada 044: en vuelo, entre 2 y 8 cuadros según la latencia (220 ms); nunca sin límite.
+    CHECK(videos >= 2 && videos <= 8 && cursores == 1);  // el puntero quieto se envía una sola vez
     kr_msg_video_ack acuse{};
     std::memcpy(acuse.session_id, request.session_id, 16);
     acuse.sequence = ultimo;
@@ -269,10 +270,36 @@ void test_flow_sharing(kr_msg_session_request request) {
     }
 }
 
+void put_fake_text(const wchar_t* text, size_t bytes) {
+    fake::fakeEmptyClipboard();
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    CHECK(memory);
+    std::memcpy(GlobalLock(memory), text, bytes);
+    GlobalUnlock(memory);
+    fake::fakeSetClipboardData(CF_UNICODETEXT, memory);
+}
+
 void exchange_text(HWND window, const uint8_t* id, bool allowed) {
     const auto state = leer_sesion();
+    // Entrada 044: lo que el técnico copió ANTES de conectarse también viaja al empezar.
+    constexpr wchar_t before[] = L"960 833 734";
+    const bool initial = allowed && state.rol == Rol::Viendo;
+    if (initial) put_fake_text(before, sizeof before);
     fake::watchClipboard(window, state);
     CHECK(fake::clip.active == allowed);
+    if (initial) {
+        fake::syncClipboard(window);
+        kr_msg_clipboard first{};
+        uint8_t buf[512];
+        receive(buf, KR_FRAME_HEADER_SIZE);
+        kr_frame_header h{};
+        CHECK(kr_frame_decode_header(buf, KR_FRAME_HEADER_SIZE, &h) == KR_OK && h.type == KR_FRAME_CLIPBOARD &&
+              h.payload_length <= sizeof buf);
+        receive(buf, h.payload_length);
+        CHECK(kr_msg_decode_clipboard(buf, h.payload_length, &first) == KR_OK && first.size == 11 &&
+              !std::memcmp(first.text, "960 833 734", 11));
+        fake::syncClipboard(window);  // sin cambios: no se repite
+    }
     constexpr wchar_t local[] = L"Acción 😀";
     constexpr char bytes[] = "Acción 😀";
     fake::fakeEmptyClipboard();

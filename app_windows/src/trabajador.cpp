@@ -207,7 +207,8 @@ struct DeviceExchange {
     void run(const Identidad& id, DeviceResult& result, unsigned generation) {
         const auto& url = g->config.url;
         const auto op = result.action == DeviceAction::List ? KR_DEVICE_LIST :
-            result.action == DeviceAction::Save ? KR_DEVICE_SAVE : KR_DEVICE_VIEW;
+            result.action == DeviceAction::Save ? KR_DEVICE_SAVE :
+            result.action == DeviceAction::Link ? KR_DEVICE_LINK : KR_DEVICE_VIEW;
         if (!url.https) return;
         int error = 0;
         socket = conectar_socket(url, &g->cancelador, &error);

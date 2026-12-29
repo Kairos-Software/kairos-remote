@@ -4,8 +4,9 @@ REAL deviceDpi = 0;
 
 struct DeviceRow {
     size_t index;
-    RectF box, copy, connect, password;
+    RectF box, copy, connect, password, link;  // link: «Vincular a mi cuenta» (entrada 044)
 };
+constexpr int kSlots = 5;  // por fila: copiar, contraseña, conectar, fila (doble clic) y vincular
 
 struct DevicePage {
     std::wstring account, error, notice, query;
@@ -131,6 +132,11 @@ void deviceUpdate(HWND window) {
         devices.rows.clear();
         devices.list.clear();
         if (!error) devices.list = std::move(result->devices);
+    } else if (result->action == DeviceAction::Link) {
+        if (!error) deviceNotice(window, L"Equipo vinculado a tu cuenta.");
+        else deviceNotice(window, reply.http_status == 403 && !std::strcmp(reply.error, "sin_permiso") ?
+                                      L"Tu cuenta no tiene permiso para vincular equipos." : error);
+        refreshDevices();
     } else if (result->action == DeviceAction::Connect) {
         devices.connecting = false;
         if (reply.http_status == 404 || !std::strcmp(reply.error, "sin_cuenta")) deviceNotice(window, error);
@@ -162,7 +168,8 @@ int deviceHit(REAL x, REAL y) {
     if (devices.next.Contains(x, y)) return 12;
     if (devices.search.Contains(x, y)) return 13;
     for (const auto& row : devices.rows) {
-        const int id = 20 + static_cast<int>(row.index) * 4;
+        const int id = 20 + static_cast<int>(row.index) * kSlots;
+        if (row.link.Contains(x, y)) return id + 4;
         if (row.copy.Contains(x, y)) return id;
         if (row.password.Contains(x, y)) return id + 1;
         if (row.connect.Contains(x, y)) return id + 2;
@@ -179,13 +186,22 @@ void clickDevice(HWND window, REAL x, REAL y, bool twice) {
     } else if (hit == 11 || hit == 12) scrollDevices(window, hit == 11 ? -1 : 1);
     else if (hit == 13 && twice) devices.query.clear();
     else if (hit >= 20) {
-        const auto& d = devices.list[static_cast<size_t>((hit - 20) / 4)];
-        const int action = (hit - 20) % 4;
+        const auto& d = devices.list[static_cast<size_t>((hit - 20) / kSlots)];
+        const int action = (hit - 20) % kSlots;
         const uint32_t code = d.code;
         // Si el refresco reordenó las filas entre ambos clics no abrir otro ID.
         if (twice && (action != 3 || devices.clickedCode != code)) return;
         devices.clickedCode = action == 3 ? code : 0;
-        if (action == 0) deviceNotice(window, copyCode(window, code) ? L"ID copiado" : L"No se pudo copiar el ID.");
+        if (action == 4) {
+            if (d.linked == 0) {
+                if (devices.loading) {
+                    cancelDevices();
+                    devices.loading = false;
+                }
+                if (requestDevices(DeviceAction::Link, code)) deviceNotice(window, L"Vinculando a tu cuenta…");
+                else deviceNotice(window, L"No se pudo consultar el panel.");
+            }
+        } else if (action == 0) deviceNotice(window, copyCode(window, code) ? L"ID copiado" : L"No se pudo copiar el ID.");
         else if (action == 1) {
             if (devices.loading) {
                 cancelDevices();
@@ -274,12 +290,12 @@ void paintDevices(Graphics& g, RectF area, REAL scale, const Vista& view) {
         const auto& d = devices.list[index];
         const REAL y = area.Y + bar + (i - devices.first) * stride;
         const REAL height = stride - 10 * u;
-        const int id = 20 + static_cast<int>(index) * 4;
+        const int id = 20 + static_cast<int>(index) * kSlots;
         DeviceRow row{};
         row.index = index;
         row.box = RectF(x, y, w, height);
         const uint32_t color = d.online ? kVerde : 0x92a4bb;
-        tarjetaVidrio(g, row.box, 14 * u, color, hover >= id && hover <= id + 3);
+        tarjetaVidrio(g, row.box, 14 * u, color, hover >= id && hover < id + kSlots);
         const bool wide = w >= 1040 * u;
         const REAL left = x + 16 * u, right = x + w - 16 * u;
         const REAL inner = right - left;
@@ -304,6 +320,20 @@ void paintDevices(Graphics& g, RectF area, REAL scale, const Vista& view) {
               deviceText(*d.alias ? d.alias : *d.name ? d.name : "Equipo"), 17, kTexto, true);
         label(RectF(left + 19 * u, top + 29 * u, col - 22 * u, 24 * u),
               formatear_codigo(d.code), 16, accent(), true);
+        // Entrada 044: «Vinculado» si es de tu cuenta; si no, botón para vincularlo.
+        if (d.linked >= 0 && col > 230 * u) {
+            const RectF chip(left + 19 * u + 116 * u, top + 30 * u, std::min(104 * u, col - 140 * u), 22 * u);
+            if (d.linked == 1) {
+                GraphicsPath path;
+                redondeado(path, chip.X, chip.Y, chip.Width, chip.Height, 11 * u);
+                SolidBrush fill(rgb(kVerde, 28));
+                g.FillPath(&fill, &path);
+                label(chip, L"Vinculado", 12, kVerde, true, StringAlignmentCenter);
+            } else {
+                row.link = chip;
+                botonMarca(g, chip, L"Vincular", IcoFlecha, false, hover == id + 4, 12 * u);
+            }
+        }
         const REAL clientX = narrow ? left : left + col;
         const REAL clientY = narrow ? top + 54 * u : top;
         const REAL clientW = narrow ? inner * .5f : info * .30f;

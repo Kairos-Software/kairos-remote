@@ -156,3 +156,10 @@ El actualizador queda pendiente. Requiere política aceptada al instalar, estado
 
 ## 026 · Android
 Versiones acepta borradores APK con manifiesto y classes.dex, sin verificar autenticidad ni publicar. Descargas ofrece el APK generado por app_movil/compilar.ps1 y comprueba su hash. En producción solo sirve el APK colocado manualmente para el piloto restringido de despliegue/README.md.
+
+## App «Mis equipos», versión 2 (entrada 044)
+
+- **Personal del panel** (permiso «Puede ver equipo»): la app 0.5.2 lista todos los equipos activos. Cada uno se marca «Vinculado» o con un botón «Vincular», que lo asocia a la cuenta.
+- **Resto de las cuentas:** solo ven los equipos que tienen vinculados.
+- **Vincular o desvincular** requiere «Puede modificar equipo» y queda en el registro de auditoría.
+- **Iniciar sesión** en la app (Ajustes → Cuenta o «Mis equipos») vincula ese equipo a la cuenta automáticamente.

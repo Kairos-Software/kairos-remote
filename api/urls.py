@@ -5,6 +5,7 @@ from . import views as api
 urlpatterns = [
     path('equipos', api.equipos, name='api_equipos'),
     path('equipos/clave', api.equipos, {'password': True}, name='api_equipos_clave'),
+    path('equipos/vincular', api.equipos, {'link': True}, name='api_equipos_vincular'),
     path('vincular', api.vincular, name='api_vincular'),
     path('desvincular', api.desvincular, name='api_desvincular'),
     path('enroll', api.enroll, name='api_enroll'),

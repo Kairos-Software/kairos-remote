@@ -36,9 +36,12 @@ namespace {
 constexpr DWORD kEsperaWelcomeMs = 15000;
 constexpr int kMaxVideosEnCola = 1;
 constexpr DWORD kClaveCadaMs = 3000;  // fotograma clave periódico: el relay puede descartar video
-// Entrada 041, con flujo: como mucho kVentanaVideo fotogramas enviados sin acuse. Así la imagen
-// nunca se atrasa más que la red: si no da abasto, bajan los cuadros por segundo, no se acumulan.
-constexpr uint64_t kVentanaVideo = 2;
+// Con flujo (entradas 041 y 044): se envía mientras el cuadro más viejo sin acuse tenga menos de
+// kLatenciaMaxMs y haya menos de kVentanaMax en vuelo. La ventana fija de 2 cuadros (041) frenaba
+// a 20 FPS con 100 ms de ida y vuelta por la VPS y la calidad bajaba sola: ahora la cantidad de
+// cuadros en vuelo se adapta a la red, pero el atraso sigue acotado.
+constexpr uint64_t kVentanaMin = 2, kVentanaMax = 8;
+constexpr DWORD kLatenciaMaxMs = 220;
 constexpr DWORD kSinAcuseMs = 1500;     // sin acuse durante este tiempo se envía igual uno más
 constexpr DWORD kClaveFlujoMs = 20000;  // con flujo el relay casi nunca descarta
 constexpr uint32_t kKbpsMinimo = 500;
@@ -267,6 +270,8 @@ unsigned __stdcall hilo_captura(void*) {
     uint32_t w = 0, h = 0;
     uint64_t secuencia = 0;
     DWORD ultima_clave = 0, ultimo_envio = GetTickCount();
+    constexpr size_t kEnvios = 64;  // momento de envío de los últimos VIDEO, por secuencia
+    DWORD envios[kEnvios] = {};
     bool forzar = true;
     uint32_t fps = 0, kbps = 0, kbpsActual = 0;
     unsigned frenados = 0, libres = 0;
@@ -295,7 +300,9 @@ unsigned __stdcall hilo_captura(void*) {
             if (flujo && room && secuencia > 0) {
                 // secuencia es la del próximo VIDEO; los enviados sin acuse son los posteriores al confirmado.
                 const uint64_t sinAcuse = g->hayAcuse ? secuencia - 1 - g->acuse : secuencia;
-                if (sinAcuse >= kVentanaVideo) {
+                const uint64_t masViejo = g->hayAcuse ? g->acuse + 1 : 0;
+                const DWORD edad = sinAcuse ? t0 - envios[masViejo % kEnvios] : 0;
+                if (sinAcuse >= kVentanaMax || (sinAcuse >= kVentanaMin && edad >= kLatenciaMaxMs)) {
                     const DWORD desde = g->hayAcuse ? g->acuseTick : ultimo_envio;
                     room = t0 - desde >= kSinAcuseMs;
                     frenado = !room;
@@ -376,6 +383,7 @@ unsigned __stdcall hilo_captura(void*) {
                     if (pk.keyframe) ultima_clave = t0;
                     kr_msg_video m{};
                     std::memcpy(m.session_id, sesion, sizeof sesion);
+                    envios[secuencia % kEnvios] = t0;
                     m.sequence = secuencia++;
                     m.width = w;
                     m.height = h;
@@ -827,7 +835,8 @@ unsigned __stdcall hilo_relay(void*) {
 // ---- API --------------------------------------------------------------------------------
 
 bool iniciar_sesiones(const ConfigSesiones& config, HWND ventana, UINT mensaje_aviso) {
-    if (g != nullptr || (config.options.fps != 15 && config.options.fps != 20 && config.options.fps != 30) ||
+    if (g != nullptr || (config.options.fps != 15 && config.options.fps != 20 && config.options.fps != 30 &&
+                         config.options.fps != 60) ||
         config.options.kbps < 500 || config.options.kbps > 16000) return false;
     g = new Compartido();
     InitializeCriticalSection(&g->cs);
@@ -995,7 +1004,7 @@ void finish_clipboard(uint32_t generation, bool success) {
 }
 
 bool update_session_options(SessionOptions options) {
-    if (!g || (options.fps != 15 && options.fps != 20 && options.fps != 30) ||
+    if (!g || (options.fps != 15 && options.fps != 20 && options.fps != 30 && options.fps != 60) ||
         options.kbps < 500 || options.kbps > 16000) return false;
     Bloqueo lock(&g->cs);
     g->config.options = options;

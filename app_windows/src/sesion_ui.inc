@@ -279,7 +279,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
     const bool nuevo = !visible.pixels.empty() && (!hayMostrado || visible.sequence != ultimoMostrado);
     if (nuevo) {
         ultimoCuadroTick = GetTickCount();
-        if (g_visor) SetTimer(g_visor, kTimerNitidez, kQuietoMs + 50, nullptr);
+
     }
     [&](const std::vector<uint8_t>& bgra, uint32_t fw, uint32_t fh) {
         if (fw == 0 || fh == 0 || bgra.size() < static_cast<size_t>(fw) * fh * 4) return;
@@ -295,11 +295,11 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
         bi.bmiHeader.biPlanes = 1;
         bi.bmiHeader.biBitCount = 32;
         bi.bmiHeader.biCompression = BI_RGB;
-        // HALFTONE achica con buena calidad pero es lento: mientras la imagen cambia se usa el
-        // escalado rápido y, apenas se queda quieta, se redibuja suavizada (kTimerNitidez).
+        // Entrada 044: siempre HALFTONE al achicar. El escalado rápido (COLORONCOLOR) dejaba el texto
+        // serruchado y, con una animación en la pantalla remota, nunca se volvía a suavizar. El costo
+        // queda acotado: se escala una vez por cuadro nuevo (caché «escalada»).
         const bool achica = W < fw || H - barra < fh;
-        const bool enMovimiento = GetTickCount() - ultimoCuadroTick < kQuietoMs;
-        const bool suave = achica && !enMovimiento;
+        const bool suave = achica;
         if (!escalada.valida || escalada.w != dw || escalada.h != dh || escalada.sequence != visible.sequence ||
             escalada.suave != suave) {
             if (escalada.w != dw || escalada.h != dh || !escalada.dc) {

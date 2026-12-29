@@ -181,7 +181,7 @@ void test_devices() {
     };
     CHECK(buildDevice(KR_DEVICE_LIST, 0) == KR_OK);
     std::string req(buffer, n);
-    CHECK(req.find("POST /api/v1/equipos HTTP/1.0\r\n") == 0 && body_of(req) == "{}");
+    CHECK(req.find("POST /api/v1/equipos HTTP/1.0\r\n") == 0 && body_of(req) == R"({"version":2})");  // entrada 044
     CHECK(req.find("Authorization: Bearer 00010203040506070809") != std::string::npos);
     CHECK(buildDevice(KR_DEVICE_VIEW, 123456789) == KR_OK);
     CHECK(std::string(buffer, n).find("POST /api/v1/equipos/clave HTTP/1.0") == 0);
@@ -216,6 +216,10 @@ void test_devices() {
         R"("ultima_senal_segundos":null,"bateria":87,"cargando":true,"tiene_clave":false,"version_kairos":"0.5.0"})";
     auto wrap = [](const std::string& rows) { return "{\"equipos\":[" + rows + "]}"; };
     CHECK(run(KR_DEVICE_LIST, wrap("")) == KR_OK && !reply.count);
+    // Entrada 043: respuesta real de Django (JsonResponse, con espacios y escapes Unicode), no armada a mano.
+    const std::string django = R"json({"equipos": [{"codigo": 395240438, "nombre": "CLAUDIOA-PC", "alias": "", "sistema": "windows", "version_sistema": "Windows 10 (10.0.19044)", "cliente": "", "en_linea": true, "en_linea_segundos": 344, "ultima_senal_segundos": 13, "bateria": null, "cargando": null, "tiene_clave": false, "version_kairos": "0.5.1"}, {"codigo": 653399766, "nombre": "PRUEBA-\u00d1AND\u00da", "alias": "", "sistema": "windows", "version_sistema": "Windows 10 (10.0.19044)", "cliente": "", "en_linea": true, "en_linea_segundos": 0, "ultima_senal_segundos": 0, "bateria": null, "cargando": null, "tiene_clave": false, "version_kairos": "0.5.1"}, {"codigo": 763065417, "nombre": "CLAUDIOA-PC", "alias": "", "sistema": "windows", "version_sistema": "Windows 10 (10.0.19044)", "cliente": "", "en_linea": false, "en_linea_segundos": null, "ultima_senal_segundos": 2165, "bateria": 63, "cargando": true, "tiene_clave": false, "version_kairos": "0.1.0"}, {"codigo": 818192930, "nombre": "CLAUDIOA-PC", "alias": "", "sistema": "windows", "version_sistema": "Windows 10 (10.0.19044)", "cliente": "", "en_linea": false, "en_linea_segundos": null, "ultima_senal_segundos": 78109, "bateria": null, "cargando": null, "tiene_clave": false, "version_kairos": "0.1.0"}]})json";
+    CHECK(run(KR_DEVICE_LIST, django) == KR_OK && reply.count == 4);
+    CHECK(!std::strcmp(list[1].name, "PRUEBA-ÑANDÚ") && list[1].battery == -1 && list[1].charging == -1);
     CHECK(run(KR_DEVICE_LIST, wrap(row)) == KR_OK && reply.count == 1 && reply.http_status == 200);
     const auto& d = list.front();
     CHECK(d.code == 960833734 && !std::strcmp(d.alias, "Lucía") && d.battery == 87 && d.charging == 1);
@@ -242,8 +246,32 @@ void test_devices() {
     for (const auto& bad : {replace("true", "null"), replace("false", "0"), replace("null", "-1"),
             replace("\"PC\"", "null"), replace("\"cargando\":true", "\"cargando\":1"),
             replace("\"alias\"", "\"nombre\""), replace("\"bateria\":87,", ""), replace("}", ",}"),
-            replace("}", ",\"otro\":1}"), row + ",", row + "x", std::string("{}")})
+            replace("\"cargando\":true", "\"cargando\":true,\"vinculado\":1"), row + ",", row + "x", std::string("{}")})
         CHECK(run(KR_DEVICE_LIST, wrap(bad)) == KR_ERR_FORMAT && !reply.count);
+    // Entrada 044: versión 2, campos «vinculado» y «cuenta», y un campo desconocido que se saltea.
+    CHECK(run(KR_DEVICE_LIST, wrap(replace("}", ",\"otro\":{\"a\":[1,2]},\"vinculado\":true,\"cuenta\":\"ana\"}"))) ==
+              KR_OK && reply.count == 1 && list[0].linked == 1 && !std::strcmp(list[0].account, "ana"));
+    CHECK(run(KR_DEVICE_LIST, wrap(row)) == KR_OK && list[0].linked == -1 && !*list[0].account);
+    CHECK(run(KR_DEVICE_LIST, "{\"version\": 2, \"equipos\": [" + row + "]}") == KR_OK && reply.count == 1);
+    for (const std::string bad : {"{\"version\":1,\"equipos\":[]}", "{\"version\":2}", "{\"equipos\":[],\"equipos\":[]}",
+                                  "{\"version\":\"2\",\"equipos\":[]}", "{\"equipos\":[],\"x\":1}"})
+        CHECK(run(KR_DEVICE_LIST, bad) == KR_ERR_FORMAT);
+    CHECK(buildDevice(KR_DEVICE_LINK, 123456789) == KR_OK);
+    std::string link(buffer, n);
+    CHECK(link.find("POST /api/v1/equipos/vincular HTTP/1.0\r\n") == 0 &&
+          body_of(link) == R"({"codigo":123456789,"vincular":true})");
+    CHECK(buildDevice(KR_DEVICE_UNLINK, 123456789) == KR_OK);
+    link.assign(buffer, n);
+    CHECK(body_of(link) == R"({"codigo":123456789,"vincular":false})");
+    CHECK(buildDevice(KR_DEVICE_LINK, 0) == KR_ERR_ARGUMENT && buildDevice(KR_DEVICE_LINK, 123456789, "x") == KR_ERR_ARGUMENT);
+    CHECK(run(KR_DEVICE_LINK, R"({"codigo": 123456789, "vinculado": true})") == KR_OK && reply.linked == 1);
+    CHECK(run(KR_DEVICE_UNLINK, R"({"codigo":123456789,"vinculado":false})") == KR_OK && reply.linked == 0);
+    for (const std::string bad : {R"({"codigo":123456789,"vinculado":false})", R"({"codigo":123456789})",
+                                  R"({"vinculado":true})", R"({"codigo":12,"vinculado":true})",
+                                  R"({"codigo":123456789,"vinculado":true,"x":1})"})
+        CHECK(run(KR_DEVICE_LINK, bad) == KR_ERR_FORMAT);
+    CHECK(run(KR_DEVICE_LINK, R"({"error":"sin_permiso"})", "HTTP/1.0 403 Forbidden") == KR_OK &&
+          reply.http_status == 403 && !std::strcmp(reply.error, "sin_permiso"));
     std::string batch;
     for (unsigned i = 0; i < KR_PANEL_MAX_DEVICES; ++i)
         batch += (i ? "," : "") + replace("960833734", std::to_string(100000000 + i));

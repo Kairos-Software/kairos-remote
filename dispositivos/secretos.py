@@ -15,6 +15,12 @@ def audit_password(user, device, kind, action='Consulta'):
                   action, user.get_username(), user.pk, device.codigo, kind)
 
 
+def audit_link(user, device, link):
+    """Entrada 044: quién vinculó o desvinculó un equipo de su cuenta desde la app."""
+    audit.warning('%s de equipo · usuario=%r pk=%s equipo=%s', 'Vinculación' if link else 'Desvinculación',
+                  user.get_username(), user.pk, device.codigo)
+
+
 def cipher():
     key = settings.KAIROS_CLAVE_SECRETOS
     if not key:

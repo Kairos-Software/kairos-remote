@@ -15,7 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import android.app.ActivityManager
 
-const val VERSION_APP="0.4.2"
+const val VERSION_APP="0.4.3"
 
 class Main: Activity() {
     private val prefs by lazy { getSharedPreferences("local",0) }

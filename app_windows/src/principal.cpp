@@ -301,19 +301,56 @@ void dibujar(HDC hdc, int ancho, int alto, const Vista* preview = nullptr) {
 }
 
 // Doble búfer: se dibuja en memoria y se copia de una vez (sin parpadeo).
-void pintar(HWND hwnd, HDC destino) {
+// Entrada 044: el búfer de la ventana se conserva entre dibujos y solo se redibuja la zona
+// inválida. Dibujar Inicio completo cuesta ~80 ms a 1920x1080 (~240 ms en 4K) y se hacía con cada
+// tecla del ID: escribir se trababa, también al hacerlo a distancia durante una sesión.
+struct Respaldo {
+    HDC dc = nullptr;
+    HBITMAP bmp = nullptr;
+    HGDIOBJ previo = nullptr;
+    int w = 0, h = 0;
+} respaldo;
+
+void pintar(HWND hwnd, HDC destino, const RECT* zona = nullptr) {
     RECT rc;
     GetClientRect(hwnd, &rc);
     const int w = rc.right - rc.left, h = rc.bottom - rc.top;
     if (w <= 0 || h <= 0) return;
-    HDC memoria = CreateCompatibleDC(destino);
-    HBITMAP bmp = CreateCompatibleBitmap(destino, w, h);
-    HGDIOBJ anterior = SelectObject(memoria, bmp);
-    dibujar(memoria, w, h);
-    BitBlt(destino, 0, 0, w, h, memoria, 0, 0, SRCCOPY);
-    SelectObject(memoria, anterior);
-    DeleteObject(bmp);
-    DeleteDC(memoria);
+    RECT parte = rc;
+    if (respaldo.dc == nullptr || respaldo.w != w || respaldo.h != h) {
+        if (respaldo.dc) { SelectObject(respaldo.dc, respaldo.previo); DeleteDC(respaldo.dc); }
+        if (respaldo.bmp) DeleteObject(respaldo.bmp);
+        respaldo = {};
+        respaldo.dc = CreateCompatibleDC(destino);
+        respaldo.bmp = respaldo.dc ? CreateCompatibleBitmap(destino, w, h) : nullptr;
+        if (!respaldo.bmp) {
+            if (respaldo.dc) DeleteDC(respaldo.dc);
+            respaldo = {};
+            return;
+        }
+        respaldo.previo = SelectObject(respaldo.dc, respaldo.bmp);
+        respaldo.w = w;
+        respaldo.h = h;
+    } else if (zona && !IsRectEmpty(zona)) {
+        IntersectRect(&parte, zona, &rc);  // tamaño igual: el resto del búfer sigue vigente
+    }
+    if (IsRectEmpty(&parte)) return;
+    const int guardado = SaveDC(respaldo.dc);
+    IntersectClipRect(respaldo.dc, parte.left, parte.top, parte.right, parte.bottom);
+    dibujar(respaldo.dc, w, h);
+    RestoreDC(respaldo.dc, guardado);
+    BitBlt(destino, parte.left, parte.top, parte.right - parte.left, parte.bottom - parte.top, respaldo.dc,
+           parte.left, parte.top, SRCCOPY);
+}
+
+// Al escribir el ID solo cambia la tarjeta «Dar asistencia»: casillas, botón y aviso de abajo.
+void invalidarEntrada(HWND hwnd) {
+    if (entryBox.Width <= 0 || requestBox.Width <= 0) { InvalidateRect(hwnd, nullptr, FALSE); return; }
+    const REAL left = std::min({entryBox.X, passwordBox.X, requestBox.X}) - 24.f;
+    const REAL right = std::max({entryBox.GetRight(), passwordBox.GetRight(), requestBox.GetRight()}) + 24.f;
+    const REAL top = entryBox.Y - 24.f, bottom = requestBox.GetBottom() + requestBox.Height * 1.4f;
+    RECT r{static_cast<LONG>(left), static_cast<LONG>(top), static_cast<LONG>(right) + 1, static_cast<LONG>(bottom) + 1};
+    InvalidateRect(hwnd, &r, FALSE);
 }
 
 bool copyCode(HWND hwnd, uint32_t code) {
@@ -436,7 +473,7 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
-            pintar(hwnd, hdc);
+            pintar(hwnd, hdc, &ps.rcPaint);
             EndPaint(hwnd, &ps);
             return 0;
         }
@@ -592,8 +629,8 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     feedback.clear(); editing=true;
                 }
                 if(wp==VK_BACK && !target.empty()){target.pop_back();feedback.clear();}
-                if(wp==VK_RETURN)validateTarget();
-                InvalidateRect(hwnd,nullptr,FALSE);
+                if(wp==VK_RETURN){validateTarget();InvalidateRect(hwnd,nullptr,FALSE);}
+                else invalidarEntrada(hwnd);
             }
             return 0;
         case WM_KEYDOWN:

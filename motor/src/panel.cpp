@@ -378,17 +378,24 @@ struct Json {
 bool read_device(Json& j, kr_panel_device& d) {
     if (!j.take("{")) return false;
     d = {};
-    d.online_seconds = d.last_seen_seconds = d.battery = d.charging = -1;
+    d.online_seconds = d.last_seen_seconds = d.battery = d.charging = d.linked = -1;
+    // Los 13 primeros son obligatorios; «vinculado» y «cuenta» llegan con la versión 2 (entrada 044).
+    // Un campo desconocido se saltea, para que una versión nueva del panel no deje sin lista a esta app.
     static const char* const names[] = {"codigo", "nombre", "alias", "sistema", "version_sistema", "cliente",
-        "en_linea", "en_linea_segundos", "ultima_senal_segundos", "bateria", "cargando", "tiene_clave", "version_kairos"};
-    constexpr unsigned fields = sizeof names / sizeof *names;
+        "en_linea", "en_linea_segundos", "ultima_senal_segundos", "bateria", "cargando", "tiene_clave", "version_kairos",
+        "vinculado", "cuenta"};
+    constexpr unsigned fields = sizeof names / sizeof *names, required = 13;
     unsigned seen = 0;
     std::string key;
     do {
         if (!j.field(key)) return false;
         unsigned i = 0;
         while (i < fields && key != names[i]) ++i;
-        if (i == fields || (seen & (1u << i))) return false;
+        if (i == fields) {
+            if (!j.skip(0)) return false;
+            continue;
+        }
+        if (seen & (1u << i)) return false;
         seen |= 1u << i;
         bool ok = false;
         switch (i) {
@@ -405,10 +412,12 @@ bool read_device(Json& j, kr_panel_device& d) {
             case 10: ok = j.lit("null") || j.boolean(d.charging); break;
             case 11: ok = j.boolean(d.has_password); break;
             case 12: ok = j.text(d.kairos_version); break;
+            case 13: ok = j.boolean(d.linked); break;
+            case 14: ok = j.text(d.account); break;
         }
         if (!ok) return false;
     } while (j.take(","));
-    return seen == (1u << fields) - 1 && j.take("}");
+    return (seen & ((1u << required) - 1)) == (1u << required) - 1 && j.take("}");
 }
 
 bool read_devices(Json& j, kr_device_op op, int status, kr_panel_device* devices,
@@ -420,16 +429,47 @@ bool read_devices(Json& j, kr_device_op op, int status, kr_panel_device* devices
             !*reply.error) return false;
     } else if (op == KR_DEVICE_VIEW) {
         if (!j.field(key) || key != "clave" || !j.text(reply.password)) return false;
+    } else if (op == KR_DEVICE_LINK || op == KR_DEVICE_UNLINK) {
+        bool seenCode = false, seenLinked = false;
+        do {
+            if (!j.field(key)) return false;
+            if (key == "codigo" && !seenCode) {
+                uint32_t code = 0;
+                if (!j.integer(code, kMaxCode) || code < kMinCode) return false;
+                seenCode = true;
+            } else if (key == "vinculado" && !seenLinked) {
+                if (!j.boolean(reply.linked)) return false;
+                seenLinked = true;
+            } else {
+                return false;
+            }
+        } while (j.take(","));
+        if (!seenCode || !seenLinked || reply.linked != (op == KR_DEVICE_LINK)) return false;
     } else if (op == KR_DEVICE_LIST) {
-        if (!j.field(key) || key != "equipos" || !j.take("[")) return false;
-        if (!j.take("]")) {
-            do {
-                if (reply.count >= capacity || reply.count >= KR_PANEL_MAX_DEVICES ||
-                    !read_device(j, devices[reply.count])) return false;
-                ++reply.count;
-            } while (j.take(","));
-            if (!j.take("]")) return false;
-        }
+        // {"version": 2, "equipos": [...]} o, con un panel anterior, {"equipos": [...]}.
+        bool seenList = false, seenVersion = false;
+        do {
+            if (!j.field(key)) return false;
+            if (key == "version" && !seenVersion) {
+                unsigned version = 0;
+                if (!j.integer(version, 1000) || version < 2) return false;
+                seenVersion = true;
+            } else if (key == "equipos" && !seenList) {
+                seenList = true;
+                if (!j.take("[")) return false;
+                if (!j.take("]")) {
+                    do {
+                        if (reply.count >= capacity || reply.count >= KR_PANEL_MAX_DEVICES ||
+                            !read_device(j, devices[reply.count])) return false;
+                        ++reply.count;
+                    } while (j.take(","));
+                    if (!j.take("]")) return false;
+                }
+            } else {
+                return false;
+            }
+        } while (j.take(","));
+        if (!seenList) return false;
     }
     if (!j.take("}")) return false;
     j.ws();
@@ -658,7 +698,7 @@ extern "C" kr_status kr_panel_build_device_request(kr_device_op op, const char* 
     uint32_t code, const char* password, char* out, size_t out_size, size_t* written) try {
     if (written) *written = 0;
     if (!written || !out || !host || !valid_host(host) || !token ||
-        (op != KR_DEVICE_LIST && op != KR_DEVICE_VIEW && op != KR_DEVICE_SAVE) ||
+        (op < KR_DEVICE_LIST || op > KR_DEVICE_UNLINK) ||
         (op == KR_DEVICE_LIST ? code != 0 : code < kMinCode || code > kMaxCode) ||
         (op == KR_DEVICE_SAVE) != (password != nullptr)) return KR_ERR_ARGUMENT;
     uint8_t any = 0;
@@ -668,7 +708,12 @@ extern "C" kr_status kr_panel_build_device_request(kr_device_op op, const char* 
     body.reserve(512);
     Wipe wipe{body};
     body += '{';
-    if (op != KR_DEVICE_LIST) {
+    if (op == KR_DEVICE_LIST) {
+        body += R"("version":2)";
+    } else if (op == KR_DEVICE_LINK || op == KR_DEVICE_UNLINK) {
+        add_number(body, "codigo", code);
+        body += op == KR_DEVICE_LINK ? R"(,"vincular":true)" : R"(,"vincular":false)";
+    } else {
         add_number(body, "codigo", code);
         if (op == KR_DEVICE_VIEW) body += R"(,"accion":"ver")";
         else {
@@ -678,8 +723,9 @@ extern "C" kr_status kr_panel_build_device_request(kr_device_op op, const char* 
         }
     }
     body += '}';
-    return request(op == KR_DEVICE_LIST ? "/api/v1/equipos" : "/api/v1/equipos/clave",
-                   host, token, nullptr, body, out, out_size, written);
+    const char* path = op == KR_DEVICE_LIST ? "/api/v1/equipos" :
+        op == KR_DEVICE_LINK || op == KR_DEVICE_UNLINK ? "/api/v1/equipos/vincular" : "/api/v1/equipos/clave";
+    return request(path, host, token, nullptr, body, out, out_size, written);
 } catch (...) { return KR_ERR_SYSTEM; }
 
 namespace {
@@ -765,7 +811,7 @@ extern "C" kr_status kr_panel_parse_device_response(kr_device_op op, const uint8
     if (!reply) return KR_ERR_ARGUMENT;
     *reply = {};
     if ((!data && size) || (op == KR_DEVICE_LIST && !devices) ||
-        (op != KR_DEVICE_LIST && op != KR_DEVICE_VIEW && op != KR_DEVICE_SAVE)) return KR_ERR_ARGUMENT;
+        op < KR_DEVICE_LIST || op > KR_DEVICE_UNLINK) return KR_ERR_ARGUMENT;
     int status;
     const char* body;
     size_t len;
