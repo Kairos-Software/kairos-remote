@@ -1909,4 +1909,6 @@ Límites, riesgos o pendientes:
 - **Android** como equipo asistido todavía no escala ni usa el flujo nuevo.
 - **UDP/P2P:** etapa propia, después de lo que pidió el propietario.
 
+Despliegue: la 0.5.3 se publicó en la entrada 045 (respaldo `20261229-154947`; `.exe` `3fdc2fe6…` y `e8f6f751…`). La 0.5.4 solo cambia la app: el repositorio de la VPS se actualizó a 414fabd, sin reiniciar servicios, y Descargas sirve los `.exe` 0.5.4 (`5862bb06…` y `837c4895…`), con los hashes descargados iguales a los locales.
+
 Próximo paso: probar 0.5.4 entre dos PC, con una de ellas en una red lenta (por ejemplo, datos del celular).
