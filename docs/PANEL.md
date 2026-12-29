@@ -46,7 +46,7 @@ Cada contraseña se cifra por separado con Fernet. La ficha solo indica si hay u
 
 ### Paquetes de Descargas
 
-En `paquetes/` se buscan `KairosRemote-windows-x86.exe` y `KairosRemote-windows-x64.exe`. Para cada arquitectura sin EXE se usa el ZIP del mismo nombre en producción o `KairosRemote-prueba-<arquitectura>.zip` en desarrollo. Android conserva `KairosRemote-prueba-android.apk`. Los archivos auxiliares **reemplazan** la extensión, por ejemplo `KairosRemote-windows-x64.sha256` y `KairosRemote-windows-x64.version`. Si coexisten EXE y ZIP con la misma raíz, los auxiliares deben corresponder al EXE. Solo se entrega el paquete si coincide el SHA-256. Si el EXE está dañado no se ofrece el ZIP. La versión se muestra cuando el archivo es válido. El hash no sustituye una firma digital. La página es pública y la descarga respeta Configuración y `view_equipo`.
+En `paquetes/` se buscan `KairosRemote-windows-x86.exe` y `KairosRemote-windows-x64.exe`. Para cada arquitectura sin EXE se usa el ZIP del mismo nombre en producción o `KairosRemote-prueba-<arquitectura>.zip` en desarrollo. Android: `KairosRemote-android.apk` (`/descargas/android/`) y el complemento `KairosRemote-control-android.apk` (`/descargas/android-control/`), desde la entrada 040. Los archivos auxiliares **reemplazan** la extensión, por ejemplo `KairosRemote-windows-x64.sha256` y `KairosRemote-windows-x64.version`. Si coexisten EXE y ZIP con la misma raíz, los auxiliares deben corresponder al EXE. Solo se entrega el paquete si coincide el SHA-256. Si el EXE está dañado no se ofrece el ZIP. La versión se muestra cuando el archivo es válido. El hash no sustituye una firma digital. La página es pública y la descarga respeta Configuración y `view_equipo`.
 
 
 ## Ejecutar en desarrollo

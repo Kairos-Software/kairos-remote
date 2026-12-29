@@ -134,12 +134,22 @@ class AndroidTests(TestCase):
     def test_download(self):
         self.client.force_login(User.objects.create_superuser('movil'))
         with TemporaryDirectory() as d, override_settings(CASA_LOCAL=Path(d), PRODUCCION=False):
-            path = Path(d)/'paquetes'/'KairosRemote-prueba-android.apk'
+            path = Path(d)/'paquetes'/'KairosRemote-android.apk'
             path.parent.mkdir()
             path.write_bytes(b'apk')
             path.with_suffix('.sha256').write_text(sha256(b'apk').hexdigest())
             self.assertEqual(self.client.get('/descargas/android/').content,b'apk')
             path.write_bytes(b'bad')
             self.assertEqual(self.client.get('/descargas/android/').status_code,404)
+            # Entrada 040: el complemento de control se ofrece aparte, con su propio hash.
+            control = Path(d)/'paquetes'/'KairosRemote-control-android.apk'
+            self.assertEqual(self.client.get('/descargas/android-control/').status_code, 404)
+            control.write_bytes(b'ctl')
+            control.with_suffix('.sha256').write_text(sha256(b'ctl').hexdigest())
+            respuesta = self.client.get('/descargas/android-control/')
+            self.assertEqual((respuesta.content, respuesta['Content-Disposition']),
+                             (b'ctl', 'attachment; filename="KairosRemote-control-android.apk"'))
+            self.assertContains(self.client.get('/descargas/'), 'Control de Android')
+            self.assertEqual(self.client.get('/descargas/android-otro/').status_code, 404)
             for url in ['/admin/auth/user/', '/admin/auth/group/']:
                 self.assertEqual(self.client.get(url).status_code, 404)  # sin administrador de Django

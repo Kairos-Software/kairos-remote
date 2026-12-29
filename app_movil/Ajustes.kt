@@ -34,6 +34,7 @@ class Ajustes : Activity() {
     private val secondary = Color.rgb(183, 205, 225)
     private val amber = Color.rgb(255, 181, 71)
     private lateinit var accessibility: TextView
+    private lateinit var accessibilityButton: Button
     private lateinit var notifications: TextView
     private lateinit var battery: TextView
     private lateinit var notificationButton: Button
@@ -282,18 +283,13 @@ class Ajustes : Activity() {
     }
 
     private fun LinearLayout.permissions() = with(card("Permisos del teléfono")) {
-        accessibility = status("Control por accesibilidad")
-        line("Sin este permiso, el técnico puede ver la pantalla, pero no tocarla. " +
-            "Buscá «Kairos Remote» en Accesibilidad y activalo.")
-        action("Abrir ajustes") { openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        // Android 13+ bloquea la accesibilidad de las apps instaladas fuera de Play hasta que se
-        // permiten los «ajustes restringidos» desde la información de la app (menú ⋮).
-        if (Build.VERSION.SDK_INT >= 33) {
-            line("Si Android dice «Configuración restringida», abrí Información de la app, tocá el menú ⋮ " +
-                "y elegí «Permitir configuración restringida». Después volvé a activar Kairos Remote en Accesibilidad.")
-            action("Información de la app", primary = false) {
-                openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            }
+        accessibility = status("Complemento de control")
+        // Entrada 040: la accesibilidad vive en otro APK para que Play Protect no bloquee esta app.
+        line("Sin el complemento «Kairos Remote Control», el técnico puede ver la pantalla, pero no tocarla. " +
+            "Se baja aparte desde Descargas. Play Protect puede advertir al instalarlo porque usa accesibilidad.")
+        accessibilityButton = action("") {
+            if (Complemento.instalado(this@Ajustes)) openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            else openSettings(Intent(Intent.ACTION_VIEW, Uri.parse(Complemento.DESCARGA)))
         }
 
         notifications = status("Notificaciones")
@@ -326,7 +322,9 @@ class Ajustes : Activity() {
     private fun unrestricted() = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
 
     private fun refreshPermissions() {
-        accessibility.indicate(Accesibilidad.activo(this))
+        val instalado = Complemento.instalado(this)
+        accessibility.indicate(Complemento.activo(this), if (instalado) "Falta activarlo" else "No instalado")
+        accessibilityButton.text = if (instalado) "Activar en Accesibilidad" else "Descargar complemento"
         val allowed = canNotify()
         notifications.indicate(allowed)
         notificationButton.text = if (allowed || notificationDenied) "Abrir ajustes" else "Pedir permiso"

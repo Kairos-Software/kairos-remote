@@ -15,7 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import android.app.ActivityManager
 
-const val VERSION_APP="0.4.0"
+const val VERSION_APP="0.4.1"
 
 class Main: Activity() {
     private val prefs by lazy { getSharedPreferences("local",0) }
@@ -178,7 +178,7 @@ class Main: Activity() {
             Sesiones.pendiente!=null -> "●  Solicitud de asistencia: tocá acá para responder."
             !Sesiones.disponible -> "Recibir asistencia requiere Android 10 o posterior."
             !p.aceptarSolicitudes -> "Las solicitudes están desactivadas (Ajustes)."
-            p.permitirControl&&!Accesibilidad.activo(this) -> "Pueden ver este teléfono. Para que también lo controlen, activá el control por accesibilidad en Ajustes."
+            p.permitirControl&&!Complemento.activo(this) -> "Pueden ver este teléfono. Para que también lo controlen, instalá y activá el complemento de control (Ajustes)."
             p.segundoPlano -> "Listo para recibir asistencia, también con la app cerrada."
             else -> "Listo para recibir asistencia mientras la app está abierta."
         }

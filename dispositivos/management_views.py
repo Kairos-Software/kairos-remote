@@ -20,6 +20,10 @@ from .vistas import selected_ids
 
 ConfigForm = modelform_factory(ServerConfig, fields=['interval_seconds', 'support', 'downloads_enabled'])
 PLATFORMS = {'x86': 'Windows · 32 bits', 'x64': 'Windows · 64 bits'}
+# Android (entrada 040): la app y, aparte, el complemento con el servicio de accesibilidad, que
+# Play Protect bloquea en apps instaladas fuera de Play. Así la app principal se instala sin bloqueo.
+ANDROID = {'android': 'Android 7 o posterior', 'android-control': 'Control de Android · complemento'}
+ANDROID_FILES = {'android': 'KairosRemote-android.apk', 'android-control': 'KairosRemote-control-android.apk'}
 
 
 @login_required
@@ -100,8 +104,8 @@ def package_folder():
 
 def package_name(arch):
     """Si hay un portable, se verifica ese EXE. Nunca recurrir al ZIP si falla su hash."""
-    if arch == 'android':
-        return 'KairosRemote-prueba-android.apk'
+    if arch in ANDROID_FILES:
+        return ANDROID_FILES[arch]
     portable = f'KairosRemote-windows-{arch}.exe'
     if (package_folder() / portable).is_file():
         return portable
@@ -109,7 +113,7 @@ def package_name(arch):
 
 
 def package(arch):
-    if arch not in (*PLATFORMS, 'android'):
+    if arch not in (*PLATFORMS, *ANDROID):
         raise Http404
     name = package_name(arch)
     folder = package_folder()
@@ -136,7 +140,7 @@ def package_version(name):
 
 def catalog():
     rows = []
-    for arch, title in {**PLATFORMS, 'android': 'Android 7 o posterior'}.items():
+    for arch, title in {**PLATFORMS, **ANDROID}.items():
         try:
             name, data, digest = package(arch)
             rows.append(dict(arch=arch, title=title, size=len(data), digest=digest, version=package_version(name),

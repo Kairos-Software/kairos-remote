@@ -1,6 +1,6 @@
 // Traducción de los eventos del técnico (INPUT) a acciones de Android (entrada 038).
 //
-// Android no recibe mouse ni teclado de otra app: el servicio de accesibilidad (Accesibilidad.kt)
+// Android no recibe mouse ni teclado de otra app: el servicio de accesibilidad (control/Accesibilidad.kt, en el complemento)
 // simula toques y desplazamientos, usa los botones del sistema (Atrás, Inicio, Recientes) y edita
 // el campo de texto con foco. Este archivo decide qué hacer con cada evento y no usa nada de
 // Android, así se prueba en la PC (app_movil/pruebas). Reglas en motor/PROTOCOLO.md (entrada 038).
@@ -140,6 +140,78 @@ class Traductor(private val reloj: () -> Long = System::currentTimeMillis) {
         private const val VK_RSHIFT = 0xA1
         private const val VK_LCONTROL = 0xA2
         private const val VK_RCONTROL = 0xA3
+    }
+}
+
+/**
+ * Acciones en texto, para pasarlas al complemento de control (entrada 040): la app principal ya no
+ * tiene el servicio de accesibilidad, que vive en otro APK (app_movil/control). El complemento
+ * vuelve a validar todo lo que recibe.
+ */
+object CodigoAccion {
+    private const val MAX_TEXTO = 64
+
+    fun codificar(a: Accion): String = when (a) {
+        is Accion.Toque -> "toque ${a.x} ${a.y}"
+        is Accion.ToqueLargo -> "largo ${a.x} ${a.y}"
+        is Accion.Deslizar -> "deslizar ${a.duracionMs} " + a.puntos.joinToString(" ") { (x, y) -> "$x $y" }
+        is Accion.Rueda -> "rueda ${a.x} ${a.y} ${a.muescas}"
+        Accion.Atras -> "atras"
+        Accion.Inicio -> "inicio"
+        Accion.Recientes -> "recientes"
+        is Accion.Texto -> "texto " + a.texto
+        Accion.Borrar -> "borrar"
+        Accion.Suprimir -> "suprimir"
+        Accion.Enter -> "enter"
+        is Accion.Cursor -> "cursor ${a.pasos}"
+        Accion.CursorInicio -> "cursor-inicio"
+        Accion.CursorFin -> "cursor-fin"
+        Accion.SeleccionarTodo -> "todo"
+        Accion.Copiar -> "copiar"
+        Accion.Cortar -> "cortar"
+        Accion.Pegar -> "pegar"
+    }
+
+    /** null si el texto no es una acción válida. */
+    fun decodificar(t: String): Accion? {
+        if (t.length > 4096) return null
+        if (t.startsWith("texto ")) {
+            val texto = t.substring(6)
+            return if (texto.isEmpty() || texto.length > MAX_TEXTO) null else Accion.Texto(texto)
+        }
+        val p = t.split(' ')
+        fun f(i: Int): Float? = p.getOrNull(i)?.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..1f }
+        return when (p[0]) {
+            "toque" -> if (p.size == 3) f(1)?.let { x -> f(2)?.let { y -> Accion.Toque(x, y) } } else null
+            "largo" -> if (p.size == 3) f(1)?.let { x -> f(2)?.let { y -> Accion.ToqueLargo(x, y) } } else null
+            "rueda" -> {
+                val m = p.getOrNull(3)?.toFloatOrNull()?.takeIf { it.isFinite() && it in -10f..10f && it != 0f }
+                if (p.size == 4 && m != null) f(1)?.let { x -> f(2)?.let { y -> Accion.Rueda(x, y, m) } } else null
+            }
+            "deslizar" -> {
+                val d = p.getOrNull(1)?.toLongOrNull()?.takeIf { it in Traductor.MIN_DESLIZAR_MS..Traductor.MAX_DESLIZAR_MS }
+                val n = p.size - 2
+                if (d == null || n < 4 || n % 2 != 0 || n / 2 > Traductor.MAX_PUNTOS) return null
+                val puntos = (0 until n / 2).map { i -> (f(2 + 2 * i) ?: return null) to (f(3 + 2 * i) ?: return null) }
+                Accion.Deslizar(puntos, d)
+            }
+            "cursor" -> p.getOrNull(1)?.toIntOrNull()?.takeIf { p.size == 2 && it in -1000..1000 }?.let { Accion.Cursor(it) }
+            else -> if (p.size != 1) null else when (p[0]) {
+                "atras" -> Accion.Atras
+                "inicio" -> Accion.Inicio
+                "recientes" -> Accion.Recientes
+                "borrar" -> Accion.Borrar
+                "suprimir" -> Accion.Suprimir
+                "enter" -> Accion.Enter
+                "cursor-inicio" -> Accion.CursorInicio
+                "cursor-fin" -> Accion.CursorFin
+                "todo" -> Accion.SeleccionarTodo
+                "copiar" -> Accion.Copiar
+                "cortar" -> Accion.Cortar
+                "pegar" -> Accion.Pegar
+                else -> null
+            }
+        }
     }
 }
 

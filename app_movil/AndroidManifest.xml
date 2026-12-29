@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ar.com.grupokairos.remote" android:versionCode="4" android:versionName="0.4.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ar.com.grupokairos.remote" android:versionCode="5" android:versionName="0.4.1">
  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <!-- Entrada 038: compartir la pantalla (servicio en primer plano), avisos de solicitudes y espera en segundo plano. -->
@@ -9,6 +9,13 @@
  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+ <!-- Entrada 040: el control del teléfono está en el complemento ar.com.grupokairos.remote.control (otro APK,
+      misma clave de firma). La app lo ve (queries) y se conecta a su servicio con este permiso de firma. -->
+ <permission android:name="ar.com.grupokairos.remote.permission.CONTROL" android:protectionLevel="signature" android:label="Controlar el teléfono durante una sesión de Kairos Remote"/>
+ <uses-permission android:name="ar.com.grupokairos.remote.permission.CONTROL"/>
+ <queries>
+  <package android:name="ar.com.grupokairos.remote.control"/>
+ </queries>
  <application android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false" android:label="Kairos Remote">
   <activity android:name=".Main" android:exported="true">
    <intent-filter>
@@ -21,12 +28,6 @@
   <activity android:name=".Compartir" android:exported="false" android:launchMode="singleTop" android:excludeFromRecents="true" android:taskAffinity="ar.com.grupokairos.remote.solicitud" android:theme="@android:style/Theme.Material.NoActionBar"/>
   <service android:name=".ServicioRemoto" android:exported="false" android:foregroundServiceType="mediaProjection|specialUse">
    <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Mantener la conexión con el servicio de sesiones de Kairos Remote para recibir solicitudes de asistencia remota que la persona acepta en el teléfono."/>
-  </service>
-  <service android:name=".Accesibilidad" android:exported="true" android:label="Kairos Remote" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-   <intent-filter>
-    <action android:name="android.accessibilityservice.AccessibilityService"/>
-   </intent-filter>
-   <meta-data android:name="android.accessibilityservice" android:resource="@xml/accesibilidad"/>
   </service>
   <receiver android:name=".Arranque" android:exported="true">
    <intent-filter>

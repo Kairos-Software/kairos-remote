@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ar.com.grupokairos.remote.control" android:versionCode="1" android:versionName="0.4.1">
+ <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36"/>
+ <!-- Entrada 040: solo la app Kairos Remote (firmada con la misma clave) puede mandarle acciones. -->
+ <permission android:name="ar.com.grupokairos.remote.permission.CONTROL" android:protectionLevel="signature" android:label="Controlar el teléfono durante una sesión de Kairos Remote"/>
+ <application android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:label="Kairos Remote Control">
+  <activity android:name=".Inicio" android:exported="true">
+   <intent-filter>
+    <action android:name="android.intent.action.MAIN"/>
+    <category android:name="android.intent.category.LAUNCHER"/>
+   </intent-filter>
+  </activity>
+  <service android:name=".ServicioControl" android:exported="true" android:permission="ar.com.grupokairos.remote.permission.CONTROL"/>
+  <service android:name=".Accesibilidad" android:exported="true" android:label="Kairos Remote Control" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+   <intent-filter>
+    <action android:name="android.accessibilityservice.AccessibilityService"/>
+   </intent-filter>
+   <meta-data android:name="android.accessibilityservice" android:resource="@xml/accesibilidad"/>
+  </service>
+ </application>
+</manifest>

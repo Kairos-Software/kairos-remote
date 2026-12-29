@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accesibilidad_resumen">Permite que un técnico toque la pantalla y escriba durante una sesión que aceptaste.</string>
+    <string name="accesibilidad_descripcion">Kairos Remote Control usa este permiso solo durante una sesión de asistencia que aceptaste (o en la que el técnico entró con la contraseña de acceso que configuraste): simula los toques, deslizamientos, los botones Atrás, Inicio y Recientes y la escritura en el campo con foco. Fuera de una sesión no hace nada. La sesión se ve en la notificación y se termina con Finalizar.</string>
+</resources>

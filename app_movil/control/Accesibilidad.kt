@@ -1,9 +1,15 @@
-// Control del teléfono por el técnico (entrada 038). Android no deja que una app común toque la
-// pantalla de otras: hace falta un servicio de accesibilidad que la persona activa a mano en
-// Ajustes → Accesibilidad → Kairos Remote. Con él se simulan toques y desplazamientos
+// Complemento «Kairos Remote Control» (entradas 038 y 040). Android no deja que una app común toque
+// la pantalla de otras: hace falta un servicio de accesibilidad que la persona activa a mano en
+// Ajustes → Accesibilidad → Kairos Remote Control. Con él se simulan toques y desplazamientos
 // (dispatchGesture, Android 7+), se usan Atrás, Inicio y Recientes, y se edita el campo con foco.
-// Solo actúa durante una sesión aceptada con permiso de control: fuera de eso no hace nada.
-package ar.com.grupokairos.remote
+// Vive en un APK aparte porque Play Protect bloquea la instalación de apps con accesibilidad que no
+// vienen de Play: así la app principal se instala sin bloqueo. Solo recibe acciones de la app
+// Kairos Remote (ServicioControl, con permiso de firma), que las manda durante una sesión aceptada
+// con permiso de control.
+package ar.com.grupokairos.remote.control
+
+import ar.com.grupokairos.remote.Accion
+import ar.com.grupokairos.remote.Edicion
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
@@ -33,8 +39,8 @@ class Accesibilidad : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
-    /** Desde cualquier hilo: la acción se ejecuta en el principal. */
-    fun ejecutar(a: Accion) { principal.post { runCatching { aplicar(a) } } }
+    /** Desde cualquier hilo: la acción se ejecuta en el principal. [alCopiar] recibe lo seleccionado. */
+    fun ejecutar(a: Accion, alCopiar: (String) -> Unit) { principal.post { runCatching { aplicar(a, alCopiar) } } }
 
     private fun pantalla(): Pair<Float, Float> {
         val m = DisplayMetrics()
@@ -43,7 +49,7 @@ class Accesibilidad : AccessibilityService() {
         return m.widthPixels.toFloat() to m.heightPixels.toFloat()
     }
 
-    private fun aplicar(a: Accion) {
+    private fun aplicar(a: Accion, alCopiar: (String) -> Unit) {
         val (w, h) = pantalla()
         fun px(x: Float) = (x * w).coerceIn(0f, w - 1)
         fun py(y: Float) = (y * h).coerceIn(0f, h - 1)
@@ -86,7 +92,7 @@ class Accesibilidad : AccessibilityService() {
                 // Lo seleccionado va directo al portapapeles del técnico: Android no deja leer el
                 // portapapeles del teléfono desde segundo plano.
                 val sel = Edicion.seleccionado(textoDe(n), n.textSelectionStart, n.textSelectionEnd)
-                if (sel.isNotEmpty()) Sesiones.enviarPortapapeles(sel)
+                if (sel.isNotEmpty()) alCopiar(sel)
                 n.performAction(if (a == Accion.Copiar) AccessibilityNodeInfo.ACTION_COPY else AccessibilityNodeInfo.ACTION_CUT)
             }
             Accion.Pegar -> campo()?.performAction(AccessibilityNodeInfo.ACTION_PASTE)

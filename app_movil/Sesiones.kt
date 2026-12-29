@@ -189,6 +189,7 @@ object Sesiones : ClienteRelay.Oyente {
         }
         transmision = t
         t.pedirClave()
+        if (permisos and Protocolo.PERM_CONTROL != 0) Complemento.conectar(contexto)
         avisarCambio()
         return null
     }
@@ -198,6 +199,7 @@ object Sesiones : ClienteRelay.Oyente {
         val t = transmision ?: return
         transmision = null
         t.detener()
+        app?.let { Complemento.desconectar(it) }
         traductor.reiniciar()
     }
 
@@ -254,7 +256,7 @@ object Sesiones : ClienteRelay.Oyente {
 
     override fun entrada(e: Protocolo.Entrada) {
         val accion = traductor.procesar(e) ?: return
-        Accesibilidad.instancia?.ejecutar(accion)
+        Complemento.enviar(accion)
     }
 
     // ---- Eventos del cliente (hilo de red) ----------------------------------------------------

@@ -4,7 +4,13 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 039 · Claude (con ChatGPT/Codex) · 2026-12-29
+**Actualizado:** entrada 040 · Claude · 2026-12-29
+
+**Novedad 040: Android en dos APK, firmados con la clave de producción «Grupo Kairos».**
+- **La app** (`KairosRemote-android.apk`) ya no tiene accesibilidad, para que Play Protect no la bloquee.
+- **El complemento** `KairosRemote-control-android.apk` trae la accesibilidad (que la PC toque el teléfono).
+- **Clave de firma:** está en `%LOCALAPPDATA%\KairosRemote\firma`, con la contraseña cifrada con DPAPI: **respaldarla**.
+- **Windows sin firmar:** el `.exe` sigue sin firma hasta que el propietario compre un certificado de firma de código.
 
 **Etapa: versión 0.4.0 (entrada 039).**
 - **Sesiones** en todos los sentidos (Windows ↔ Windows, Windows ↔ Android 10+, Android ↔ Android), con control, portapapeles y contraseña de acceso.
@@ -1314,3 +1320,50 @@ Límites, riesgos o pendientes:
 - Si se pierde `KAIROS_CLAVE_SECRETOS`, las contraseñas guardadas no se recuperan.
 
 Próximo paso: pruebas del propietario con la 0.4.0 y correcciones. Después, el servicio de Windows.
+
+## 040 · Claude · Play Protect: Android en dos APK y firma de producción
+Pedido del usuario: Play Protect bloqueó la instalación del APK 0.4.0 («Aplicación bloqueada para proteger tu dispositivo»). «Solucioná y agregá la firma digital, y que funcione.»
+
+Decisiones del propietario:
+- Separar el control del teléfono (servicio de accesibilidad) en un complemento aparte: «Sí, separalo».
+- Firmar con una clave de producción nueva.
+- Se le explicó que la firma por sí sola no quita el bloqueo. Para quitarlo del todo hay que verificar a Grupo Kairos como desarrollador ante Google o publicar en Play: es un trámite del propietario.
+- En Windows hace falta comprar un certificado de firma de código: también queda del lado del propietario.
+
+Causa: Play Protect bloquea las apps que vienen de fuera de Play y piden accesibilidad cuando el desarrollador no está verificado. La firma de prueba no era la causa.
+
+Cambios y archivos:
+- **Complemento** `app_movil/control/`:
+  - `AndroidManifest.xml` (paquete `ar.com.grupokairos.remote.control`, permiso de firma `ar.com.grupokairos.remote.permission.CONTROL`);
+  - `Accesibilidad.kt` (movido desde la app; el texto copiado vuelve por mensaje);
+  - `Control.kt` (`ServicioControl` con Messenger y la pantalla `Inicio`, con los pasos para activarlo);
+  - `res/`.
+- **App:**
+  - `Complemento.kt` nuevo: estado, conexión durante la sesión con control y envío de acciones;
+  - `Gestos.kt` suma `CodigoAccion`, que valida todo;
+  - `Sesiones.kt`, `Ajustes.kt` («Complemento de control»: descargar o activar), `Compartir.kt` y `Main.kt`;
+  - manifiesto sin accesibilidad, con `queries` y el permiso; versión 0.4.1 (versionCode 5).
+- **Firma:**
+  - `compilar.ps1` compila los dos APK y los firma con la clave de producción;
+  - la crea la primera vez (RSA 3072, PKCS12, `CN=Grupo Kairos, O=Grupo Kairos, C=AR`, contraseña aleatoria cifrada con DPAPI);
+  - `mostrar-clave-firma.ps1` muestra la contraseña para respaldarla.
+- **Panel:**
+  - Descargas ofrece `android` (`KairosRemote-android.apk`) y `android-control` (`KairosRemote-control-android.apk`) con su texto y «APK firmado por Grupo Kairos»;
+  - la grilla se adapta a 4 paquetes;
+  - prueba en `test_management.py`.
+- **Docs:** `app_movil/README.md`, `despliegue/README.md`, `docs/PANEL.md` y este archivo.
+
+Pruebas ejecutadas y resultado real:
+- `compilar.ps1`: los 2 APK firmados con «Signer #1 certificate DN: CN=Grupo Kairos, O=Grupo Kairos, C=AR».
+- `aapt2 dump`: la app tiene 0 referencias a accesibilidad y el complemento 3.
+- `app_movil\pruebas\probar.ps1`: «30 pruebas, 0 fallas» y «Ran 10 tests … OK».
+- `manage.py test`: «Ran 145 tests … OK (skipped=10)», más la prueba de descargas de Android con el complemento: OK.
+- El motor no cambió (entrada 039: 4 presets OK).
+
+Límites, riesgos o pendientes:
+- Sin probar en un teléfono que Play Protect deje instalar la app sin accesibilidad. No queda ningún otro permiso de los que vigila (SMS, notificaciones, accesibilidad), pero la decisión es de Google.
+- El complemento puede seguir bloqueado hasta la verificación de desarrollador; mientras tanto, apagar Play Protect un momento o usar `adb install`.
+- Hay que desinstalar las versiones con la clave de prueba.
+- Respaldar la clave de firma.
+
+Próximo paso: el propietario instala la 0.4.1 y el complemento y prueba. Después, la verificación de desarrollador ante Google y el certificado de Windows, que tramita el propietario.

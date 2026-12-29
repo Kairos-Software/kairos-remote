@@ -69,9 +69,10 @@ class Compartir : Activity() {
         } else {
             texto(if (controla) "quiere ver y controlar este teléfono." else "quiere ver la pantalla de este teléfono.", 16f, "B7CDE1")
         }
-        if (controla && !Accesibilidad.activo(this)) {
-            texto("El control por accesibilidad está apagado: podrán ver la pantalla, pero no tocarla.", 14f, "FFB547")
-            boton("Activar control en Accesibilidad", "1A3350", "FFFFFF") {
+        if (controla && !Complemento.activo(this)) {
+            texto(if (Complemento.instalado(this)) "El complemento de control no está activado en Accesibilidad: podrán ver la pantalla, pero no tocarla."
+                else "Falta el complemento «Kairos Remote Control»: podrán ver la pantalla, pero no tocarla.", 14f, "FFB547")
+            if (Complemento.instalado(this)) boton("Activar en Accesibilidad", "1A3350", "FFFFFF") {
                 runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             }
         }

@@ -272,6 +272,23 @@ fun main() {
         igual(720 to 1600, Escala.medida(720, 1600, 1920))                   // no agranda
         igual(16 to 16, Escala.medida(10, 10, 960))
     }
+    // ---- Entrada 040: acciones hacia el complemento de control ---------------------------------
+    prueba("Acciones en texto: ida y vuelta con el complemento") {
+        val todas = listOf(Accion.Toque(0.5f, 0.25f), Accion.ToqueLargo(0f, 1f),
+            Accion.Deslizar(listOf(0.1f to 0.9f, 0.2f to 0.5f, 0.3f to 0.1f), 300), Accion.Rueda(0.5f, 0.5f, -1.5f),
+            Accion.Atras, Accion.Inicio, Accion.Recientes, Accion.Texto("ñandú 😀 a b"), Accion.Borrar, Accion.Suprimir,
+            Accion.Enter, Accion.Cursor(-3), Accion.CursorInicio, Accion.CursorFin, Accion.SeleccionarTodo,
+            Accion.Copiar, Accion.Cortar, Accion.Pegar)
+        for (a in todas) igual(a, CodigoAccion.decodificar(CodigoAccion.codificar(a)))
+    }
+    prueba("Acciones en texto inválidas se descartan") {
+        for (t in listOf("", "toque", "toque 0.5", "toque 1.5 0.5", "toque NaN 0.5", "toque 0.5 0.5 9", "largo -0.1 0",
+                "rueda 0.5 0.5 0", "rueda 0.5 0.5 11", "deslizar 300 0.1 0.1", "deslizar 300 0.1 0.1 0.2",
+                "deslizar 10 0.1 0.1 0.2 0.2", "deslizar 99999 0.1 0.1 0.2 0.2", "cursor", "cursor 5000",
+                "texto ", "texto " + "x".repeat(65), "atras 1", "formatear", "x".repeat(5000),
+                "deslizar 300 " + List(402) { "0.5" }.joinToString(" ")))
+            igual(null, CodigoAccion.decodificar(t))
+    }
     println("$pruebas pruebas, $fallas fallas")
     exitProcess(if (fallas == 0) 0 else 1)
 }

@@ -56,7 +56,7 @@ curl -s -H "Host: kairosremote.grupokairosarg.com" -H "X-Forwarded-Proto: https"
 
 ## Publicar la app en Descargas (entrada 035)
 
-Descargas lee `/proyectos-ks/kairos-remote/paquetes/`. En producción solo sirve `KairosRemote-windows-x86.exe` y `KairosRemote-windows-x64.exe` (un solo ejecutable portable, desde la entrada 039; si no están, los `.zip` de antes) y `KairosRemote-prueba-android.apk`, cada uno con su `.sha256`. Si el hash no coincide, el paquete no se ofrece. El `.version` es opcional y se muestra como «Versión 0.1.0». Los ZIP de laboratorio (`-prueba-x86`, `-prueba-x64`) apuntan a la PC de desarrollo y producción nunca los sirve.
+Descargas lee `/proyectos-ks/kairos-remote/paquetes/`. En producción solo sirve `KairosRemote-windows-x86.exe` y `KairosRemote-windows-x64.exe` (un solo ejecutable portable, desde la entrada 039; si no están, los `.zip` de antes) y, desde la entrada 040, `KairosRemote-android.apk` y `KairosRemote-control-android.apk` (el complemento de control), cada uno con su `.sha256`. Si el hash no coincide, el paquete no se ofrece. El `.version` es opcional y se muestra como «Versión 0.1.0». Los ZIP de laboratorio (`-prueba-x86`, `-prueba-x64`) apuntan a la PC de desarrollo y producción nunca los sirve.
 
 En la PC, con probar-todo en TODO OK:
 
@@ -64,15 +64,15 @@ En la PC, con probar-todo en TODO OK:
 & $py scripts\empaquetar_produccion.py        # deja los .exe en %LOCALAPPDATA%\KairosRemote\publicar
 scp -i $HOME\.ssh\kairos_remote_vps "$env:LOCALAPPDATA\KairosRemote\publicar\KairosRemote-windows-*" root@85.209.92.238:/root/subida-paquetes/
 # APK (app_movil\compilar.ps1 lo deja con su .sha256; el .version se escribe a mano, por ejemplo 0.2.0)
-scp -i $HOME\.ssh\kairos_remote_vps "$env:LOCALAPPDATA\KairosRemote\panel\paquetes\KairosRemote-prueba-android.*" root@85.209.92.238:/root/subida-paquetes/
+scp -i $HOME\.ssh\kairos_remote_vps "$env:LOCALAPPDATA\KairosRemote\panel\paquetes\KairosRemote-*android.*" root@85.209.92.238:/root/subida-paquetes/
 ```
 
 En la VPS:
 
 ```bash
 cd /root/subida-paquetes
-for z in KairosRemote-windows-*.exe KairosRemote-prueba-android.apk; do echo "$(tr -d '\r\n' < "${z%.*}.sha256")  $z" | sha256sum -c -; done
-install -m 640 -o root -g kairosremote KairosRemote-windows-* KairosRemote-prueba-android.* /proyectos-ks/kairos-remote/paquetes/
+for z in KairosRemote-windows-*.exe KairosRemote-android.apk KairosRemote-control-android.apk; do echo "$(tr -d '\r\n' < "${z%.*}.sha256")  $z" | sha256sum -c -; done
+install -m 640 -o root -g kairosremote KairosRemote-windows-* KairosRemote-*android.* /proyectos-ks/kairos-remote/paquetes/
 ```
 
 No hace falta reiniciar: el panel lee los archivos en cada visita. Las descargas públicas (sin ingresar) se activan en el panel, en Configuración → «Permitir descargas públicas». **Están activadas desde la entrada 036**: cualquiera baja la app desde `https://kairosremote.grupokairosarg.com/descargas/`.

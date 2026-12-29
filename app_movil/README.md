@@ -1,6 +1,6 @@
 # app_movil/ · App Android (Kotlin)
 
-Versión 0.4.0 (entradas 038 y 039), para Android 7 (API 24) o posterior. Registra el dispositivo en el panel, muestra su ID y, **desde Android 10, ve y controla otros equipos y comparte su propia pantalla** a través del relay.
+Versión 0.4.1 (entradas 038 a 040), para Android 7 (API 24) o posterior. Registra el dispositivo en el panel, muestra su ID y, **desde Android 10, ve y controla otros equipos y comparte su propia pantalla** a través del relay.
 
 ## Qué hace
 
@@ -30,6 +30,26 @@ Versión 0.4.0 (entradas 038 y 039), para Android 7 (API 24) o posterior. Regist
   - Rendimiento: calidad y cuadros por segundo de la pantalla compartida.
   - Privacidad y Acerca de.
 
+## Dos APK y firma de producción (entrada 040)
+
+Play Protect bloqueó la instalación («Aplicación bloqueada para proteger tu dispositivo… robo de identidad o fraude financiero»). Lo hace con las apps que vienen de fuera de Play y piden **accesibilidad**, si su desarrollador no está verificado ante Google. Por eso hay dos APK:
+
+| APK | Paquete | Qué hace |
+|---|---|---|
+| `KairosRemote-android.apk` | `ar.com.grupokairos.remote` | Toda la app **sin** accesibilidad: alta, ver y controlar otros equipos, compartir la pantalla del teléfono, cuenta y Ajustes |
+| `KairosRemote-control-android.apk` | `ar.com.grupokairos.remote.control` | Complemento opcional con el servicio de accesibilidad, para que el técnico toque y escriba en el teléfono. Su pantalla explica cómo activarlo |
+
+- **Comunicación:**
+  - La app se conecta al `ServicioControl` del complemento solo durante una sesión con permiso de control, y le manda cada acción en texto (`CodigoAccion`, en `Gestos.kt`).
+  - El servicio exige el permiso `ar.com.grupokairos.remote.permission.CONTROL`, de nivel **firma**: solo lo puede usar una app firmada con la misma clave.
+  - El complemento vuelve a validar cada acción y devuelve el texto copiado con Ctrl+C o Ctrl+X.
+- **Firma:**
+  - Los dos APK se firman con la clave de producción «CN=Grupo Kairos», que `compilar.ps1` creó la primera vez en `%LOCALAPPDATA%\KairosRemote\firma\kairos-android.p12` (RSA 3072, alias `kairos`).
+  - Su contraseña es aleatoria y está cifrada con DPAPI en `clave.dpapi`.
+  - **Hay que respaldar esa carpeta y la contraseña** (`mostrar-clave-firma.ps1` la muestra una vez): sin ellas no se pueden publicar actualizaciones que se instalen encima.
+  - Las versiones anteriores estaban firmadas con la clave de prueba: hay que **desinstalarlas una vez** antes de instalar la 0.4.1.
+- **Play Protect** puede seguir advirtiendo con el complemento hasta que Grupo Kairos se verifique como desarrollador ante Google (o lo publique en Play). Mientras tanto, para instalarlo hay que apagar «Analizar apps con Play Protect» un momento, o instalarlo por cable con `adb install`.
+
 ## Límites conocidos
 
 - **TLS 1.3:** el relay solo acepta TLS 1.3, que Android trae desde la versión 10. En Android 7 a 9 la app se registra, pero no puede abrir sesiones. Para eso hay que sumar Conscrypt (biblioteca de Google), que es el paso pendiente.
@@ -37,7 +57,7 @@ Versión 0.4.0 (entradas 038 y 039), para Android 7 (API 24) o posterior. Regist
   - MediaProjection se confirma en cada sesión; por eso, en un teléfono el acceso con contraseña no es totalmente sin confirmación.
   - Con el teléfono bloqueado no se puede confirmar: la solicitud vence.
   - Las ventanas marcadas como seguras (bancos, contraseñas) se ven en negro.
-- **Accesibilidad en Android 13+:** en apps instaladas fuera de Play, primero hay que permitir la «configuración restringida» desde la información de la app (lo explica Ajustes).
+- **Accesibilidad en Android 13+:** en el complemento, instalado fuera de Play, primero hay que permitir la «configuración restringida» desde la información de la app (lo explica su pantalla).
 - **Portapapeles del teléfono asistido hacia el técnico:** Android no deja leer el portapapeles desde segundo plano. Lo que se copia con Ctrl+C o Ctrl+X desde el técnico se le manda directo; lo copiado a mano en el teléfono no.
 - **Sin probar en un teléfono:** las pruebas de esta carpeta corren el protocolo, el cliente del relay, la traducción de gestos y el acceso en la JVM de la PC. La interfaz, MediaProjection, MediaCodec y la accesibilidad se prueban en un teléfono.
 
@@ -52,10 +72,11 @@ Versión 0.4.0 (entradas 038 y 039), para Android 7 (API 24) o posterior. Regist
 | `Compartir.kt` | Solicitud de asistencia y ventana de captura de Android |
 | `ServicioRemoto.kt` | Servicio en primer plano (espera en segundo plano y captura), notificaciones y arranque con el teléfono |
 | `Pantalla.kt` | MediaProjection y codificador VP8 (MediaCodec) |
-| `Accesibilidad.kt` | Servicio de accesibilidad: toques, botones del sistema y edición de texto |
+| `Complemento.kt` | Conexión con el complemento de control (entrada 040) |
+| `control/` | APK del complemento: `Accesibilidad.kt` (toques, botones del sistema y edición de texto), `Control.kt` (`ServicioControl` y la pantalla `Inicio`), su manifiesto y `res/` |
+| `mostrar-clave-firma.ps1` | Muestra la contraseña de la clave de firma, para respaldarla |
 | `Panel.kt` | Llamadas al panel para vincular o desvincular la cuenta (entrada 039) |
 | `Gestos.kt` | Traducción de INPUT a acciones de Android, edición de texto y escala de la pantalla. Sin Android |
-| `res/` | Configuración del servicio de accesibilidad y sus textos |
 | `Sesiones.kt` | Cliente único del relay para toda la app (TLS 1.3 con el nombre del servidor verificado), portapapeles y avisos |
 | `Relay.kt` | Conexión con el relay: HELLO, WELCOME, PING, pedido, aceptación, video, control, portapapeles y reconexión. Sin dependencias de Android |
 | `Protocolo.kt` | Tramas y mensajes del protocolo Kairos, más la prueba de la contraseña (PBKDF2). Sin dependencias de Android |
@@ -64,4 +85,4 @@ Versión 0.4.0 (entradas 038 y 039), para Android 7 (API 24) o posterior. Regist
 | `compilar.ps1` | Compila y firma el APK con el SDK de `D:\Android\Sdk`. Toma el logo de `diseno_kairos_remote/marca/` |
 | `pruebas/` | `PruebasProtocolo.kt` (bytes idénticos a relay/protocolo.py, más entradas inválidas), `ClientePrueba.kt` (cliente manejado por relay/tests/test_cliente_android.py) y `probar.ps1`, que los compila y corre. Lo llama `scripts\probar-todo.ps1` |
 
-El APK se genera fuera del repositorio, en `%LOCALAPPDATA%\KairosRemote\panel\paquetes`, y apunta siempre a producción (`kairosremote.grupokairosarg.com`).
+Los APK se generan fuera del repositorio, en `%LOCALAPPDATA%\KairosRemote\panel\paquetes`, y apuntan siempre a producción (`kairosremote.grupokairosarg.com`).

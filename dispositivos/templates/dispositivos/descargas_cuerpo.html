@@ -50,12 +50,12 @@
       {% for pkg in packages %}
       <article class="tarjeta item paquete">
         <div class="cab">
-          <span class="icono-caja {% if pkg.arch == 'android' %}verde{% endif %}"><svg class="ico"><use href="#{% if pkg.arch == 'android' %}i-movil{% else %}i-equipo{% endif %}"/></svg></span>
-          <div><b>{{ pkg.title }}</b><small class="suave">{% if pkg.arch == 'android' %}Sesiones desde Android 10{% else %}Windows Vista SP2 a 11{% endif %}</small></div>
+          <span class="icono-caja {% if 'android' in pkg.arch %}verde{% endif %}"><svg class="ico"><use href="#{% if 'android' in pkg.arch %}i-movil{% else %}i-equipo{% endif %}"/></svg></span>
+          <div><b>{{ pkg.title }}</b><small class="suave">{% if pkg.arch == 'android' %}Sesiones desde Android 10{% elif pkg.arch == 'android-control' %}Opcional: para que la PC toque y escriba en el teléfono{% else %}Windows Vista SP2 a 11{% endif %}</small></div>
         </div>
         {% if pkg.digest %}
           <div class="chips">{% if pkg.version %}<span class="chip acento">Versión {{ pkg.version }}</span>{% endif %}<span class="chip">{{ pkg.size|filesizeformat }}</span></div>
-          <small class="suave">{% if pkg.arch == 'android' %}APK con firma de prueba{% else %}{% if not pkg.produccion %}Prueba local · {% endif %}Sin firma digital{% endif %}</small>
+          <small class="suave">{% if 'android' in pkg.arch %}APK firmado por Grupo Kairos{% else %}{% if not pkg.produccion %}Prueba local · {% endif %}Sin firma digital{% endif %}</small>
           <details><summary>Verificar SHA-256</summary><code>{{ pkg.digest }}</code></details>
           <div class="pie">
             {% if enabled %}<a class="boton ancho" href="{% url 'download' pkg.arch %}" aria-label="Descargar {{ pkg.title }} en {{ pkg.format }}"><svg class="ico s"><use href="#i-descarga"/></svg>Descargar {{ pkg.format }}</a>
