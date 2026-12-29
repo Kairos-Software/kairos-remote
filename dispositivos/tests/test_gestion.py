@@ -4,7 +4,8 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 from django.contrib.auth.models import Group, User
-from django.db import IntegrityError, transaction
+from django.contrib.messages import get_messages
+from django.db import DatabaseError, connection, transaction
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -51,13 +52,37 @@ class ManagementTests(TestCase):
         self.assertEqual(Equipo.objects.count(), 2)
         self.batch('eliminar', confirmo='si')
         self.assertEqual(Equipo.objects.count(), 0)
-        with self.assertRaises(IntegrityError), transaction.atomic():
-            Equipo.objects.create(token_hash=b'c'*32, codigo=self.pc.codigo)
+        new = Equipo.objects.create(token_hash=b'c'*32, codigo=self.pc.codigo)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            new.delete()
 
-    def test_history_is_protected(self):
-        Sesion.objects.create(id=uuid.uuid4(), tecnico=self.pc, codigo_destino=self.mobile.codigo,
-                              permisos_pedidos=1, estado='finalizada', solicitada=timezone.now())
-        self.batch('eliminar', confirmo='si')
+    def test_delete_sessions_and_release_ids(self):
+        other = Equipo.objects.create(token_hash=b'c'*32, codigo=123000300)
+        for source, target in [(self.pc, other), (other, self.mobile), (self.pc, self.mobile), (other, None)]:
+            Sesion.objects.create(id=uuid.uuid4(), tecnico=source, receptor=target,
+                                  codigo_destino=target.codigo if target else 888888888,
+                                  permisos_pedidos=1, estado='finalizada', solicitada=timezone.now())
+        self.assertContains(self.client.get('/equipos/'), 'También se borra su historial de sesiones y el ID queda libre.')
+        self.batch('eliminar')
+        self.assertEqual(Sesion.objects.count(), 4)
+        self.assertEqual(Equipo.objects.count(), 3)
+        result = self.batch('eliminar', confirmo='si')
+        self.assertIn('Equipos eliminados · 2. Sesiones eliminadas · 3.',
+                      [str(m) for m in get_messages(result.wsgi_request)])
+        self.assertEqual(Equipo.objects.get(), other)
+        self.assertEqual(Sesion.objects.get().codigo_destino, 888888888)
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT count(*) FROM dispositivos_codigos_retirados WHERE codigo IN (%s, %s)',
+                           [self.pc.codigo, self.mobile.codigo])
+            self.assertEqual(cursor.fetchone()[0], 0)
+        Equipo.objects.create(token_hash=b'd'*32, codigo=self.mobile.codigo)
+
+    def test_delete_rolls_back_history_on_error(self):
+        Sesion.objects.create(id=uuid.uuid4(), tecnico=self.pc, receptor=self.mobile,
+                              codigo_destino=self.mobile.codigo, permisos_pedidos=1,
+                              estado='finalizada', solicitada=timezone.now())
+        with patch('dispositivos.models.EquipoQuerySet.delete', side_effect=DatabaseError), self.assertRaises(DatabaseError):
+            self.batch('eliminar', confirmo='si')
         self.assertEqual(Equipo.objects.count(), 2)
         self.assertEqual(Sesion.objects.count(), 1)
 

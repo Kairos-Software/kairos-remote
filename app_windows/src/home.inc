@@ -330,6 +330,9 @@ std::wstring sinEsquema(const std::wstring& url) {
 
 // ---- Pantalla ----------------------------------------------------------------------
 
+void paintDevices(Graphics& g, RectF area, REAL scale, const Vista& view);
+int deviceHit(REAL x, REAL y);
+
 void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& p) {
     const uint32_t a = accent();
     const bool simple = groups[1].fields[2].value != 0;
@@ -366,8 +369,8 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
         etiqueta(RectF(26.f * u, ym, lado - 40.f * u, 18.f * u), espaciado(L"MENÚ"), 10.5f * u, 0x8199b8, true);
         ym += 26.f * u;
     }
-    const wchar_t* nombres[] = {L"Inicio", L"Recientes", L"Favoritos", L"Ajustes"};
-    const Ico iconos[] = {IcoInicio, IcoRecientes, IcoFavoritos, IcoAjustes};
+    const wchar_t* nombres[] = {L"Inicio", L"Recientes", L"Mis equipos", L"Ajustes"};
+    const Ico iconos[] = {IcoInicio, IcoRecientes, IcoEquipo, IcoAjustes};
     const REAL alto = std::max(40.f, 46.f * u), mx = rail ? 8.f : 14.f * u;
     for (int i = 0; i < 4; ++i) {
         menu[i] = RectF(mx, ym + i * (alto + 6.f * u), lado - mx * 2, alto);
@@ -420,7 +423,7 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
     // Contenido.
     const REAL pad = std::max(16.f, 34.f * u);
     const REAL x0 = lado + pad;
-    const REAL ancho = std::min(w - x0 - pad, 1520.f * u);
+    const REAL ancho = page == 2 ? w - x0 - pad : std::min(w - x0 - pad, 1520.f * u);
     const REAL y0 = std::max(14.f, 26.f * u);
     const bool angosto = ancho < 700;
 
@@ -429,8 +432,8 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
     const REAL hEnc = angosto ? tTitulo * 2.6f : tTitulo * 3.3f;
     if (!simple && !angosto)
         paintSignal(g, RectF(x0 + ancho * .42f, 0, w - x0 - ancho * .42f, y0 + hEnc + 10.f * u), a);
-    const wchar_t* titulos[] = {L"Asistencia remota", L"Recientes", L"Favoritos", L"Ajustes"};
-    const wchar_t* cejas[] = {L"CENTRO DE CONEXIÓN", L"HISTORIAL", L"ACCESO RÁPIDO", L"CONFIGURACIÓN"};
+    const wchar_t* titulos[] = {L"Asistencia remota", L"Recientes", L"Mis equipos", L"Ajustes"};
+    const wchar_t* cejas[] = {L"CENTRO DE CONEXIÓN", L"HISTORIAL", L"MI CUENTA", L"CONFIGURACIÓN"};
     {
         SolidBrush linea(rgb(a));
         const REAL cy = y0 + 9.f * u;
@@ -440,7 +443,8 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
         if (!angosto)
             etiqueta(RectF(x0, y0 + 20.f * u + tTitulo * 1.45f, ancho * .55f, 22.f * u),
                      page == 0 ? L"Recibí ayuda compartiendo tu ID o asistí a otro equipo ingresando el suyo."
-                               : L"Tus sesiones aparecerán acá cuando la asistencia remota esté habilitada.",
+                               : page == 2 ? L"Hacé doble clic en un equipo para conectarte."
+                                           : L"Tus sesiones aparecerán acá cuando la asistencia remota esté habilitada.",
                      14.5f * u, 0x93abc8);
         // Chip de estado arriba a la derecha.
         const REAL tc = 13.f * std::min(u, 1.6f);
@@ -469,18 +473,21 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
     const REAL top = y0 + hEnc + 6.f * u;
     const REAL gap = std::max(12.f, 20.f * u);
 
-    if (page != 0) {
+    if (page == 2) {
+        paintDevices(g, RectF(x0, top, ancho, h - top - 14 * u), u, v);
+        return;
+    }
+    if (page == 1) {
         const REAL ch = std::min(h - top - pad, 300.f * u);
         RectF r(x0, top, ancho, ch);
         tarjetaVidrio(g, r, 20.f * u, a);
         const REAL ic = std::min(64.f * u, ch * .3f);
-        cajaIcono(g, RectF(x0 + (ancho - ic) / 2, top + ch * .2f, ic, ic), page == 1 ? IcoRecientes : IcoFavoritos, a);
+        cajaIcono(g, RectF(x0 + (ancho - ic) / 2, top + ch * .2f, ic, ic), IcoRecientes, a);
         etiqueta(RectF(x0, top + ch * .2f + ic + 12.f * u, ancho, 30.f * u),
-                 page == 1 ? L"Todavía no hay sesiones" : L"Todavía no hay favoritos", 19.f * u, kTexto, true,
+                 L"Todavía no hay sesiones", 19.f * u, kTexto, true,
                  StringAlignmentCenter);
         etiqueta(RectF(x0 + 20, top + ch * .2f + ic + 44.f * u, ancho - 40, 24.f * u),
-                 page == 1 ? L"Los equipos que asistas aparecerán acá con fecha y duración."
-                           : L"Marcá equipos como favoritos para conectarte en un clic.",
+                 L"Los equipos que asistas aparecerán acá con fecha y duración.",
                  14.f * u, 0x93abc8, false, StringAlignmentCenter);
         return;
     }
@@ -645,6 +652,7 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
 int hitTest(REAL x, REAL y) {
     for (int i = 0; i < 4; ++i)
         if (menu[i].Contains(x, y)) return i + 1;
+    if (page == 2) return deviceHit(x, y);
     if (page == 0) {
         if (boton.Contains(x, y)) return 5;
         if (homeEye.Contains(x, y)) return 9;

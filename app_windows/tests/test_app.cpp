@@ -288,6 +288,19 @@ void test_identidad() {
     std::printf("identidad con DPAPI: guardar, leer, cifrado y archivo dañado\n");
 }
 
+void test_battery() {
+    CHECK(batteryStatus(128, 90, 1).percent == -1);
+    CHECK(batteryStatus(255, 23, 0).percent == -1);
+    CHECK(batteryStatus(0, 255, 1).percent == -1);
+    CHECK(batteryStatus(1, 101, 0).percent == -1);
+    CHECK(batteryStatus(8, 0, 1).percent == 0 && batteryStatus(8, 0, 1).charging);
+    CHECK(batteryStatus(1, 100, 0).percent == 100 && !batteryStatus(1, 100, 0).charging);
+    CHECK(!batteryStatus(8, 87, 255).charging);
+    const auto power = readBattery();
+    CHECK(power.percent >= -1 && power.percent <= 100);
+    std::printf("batería: %d, cargador: %d\n", power.percent, static_cast<int>(power.charging));
+}
+
 void test_inventario() {
     const Inventario inv = leer_inventario();
     CHECK(!inv.nombre_equipo.empty());
@@ -417,6 +430,10 @@ void test_intercambio() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && !std::strcmp(argv[1], "--bateria")) {
+        test_battery();
+        return failures == 0 ? 0 : 1;
+    }
     if (argc == 2 && !std::strcmp(argv[1], "--visor")) {
         test_android_keyboard();
         test_viewer_rotation();
@@ -430,6 +447,7 @@ int main(int argc, char** argv) {
     test_inventario_detallado();
     test_tramas();
     test_identidad();
+    test_battery();
     test_inventario();
     test_intercambio();
     WSACleanup();

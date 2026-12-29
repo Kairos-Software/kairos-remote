@@ -55,7 +55,7 @@ void loadPreferences() {
         field.value = n < 3 && field.values[n] ? static_cast<int>(n) : fallback;
     }
     groups[General].fields[0].value = installation::startup();
-    isInstalled = installation::installed();
+    isInstalled = installation::installed() && !installation::outdated();  // más vieja: se ofrece actualizar
     g_sesiones.options = sessionOptions();
 }
 

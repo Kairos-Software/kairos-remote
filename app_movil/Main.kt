@@ -15,7 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import android.app.ActivityManager
 
-const val VERSION_APP="0.4.1"
+const val VERSION_APP="0.4.2"
 
 class Main: Activity() {
     private val prefs by lazy { getSharedPreferences("local",0) }
@@ -218,6 +218,20 @@ class Main: Activity() {
             json.put("discos",discos)
         }
     }
+    // Batería para el panel y «Mis equipos» (entrada 042): porcentaje y si está con el cargador.
+    // El aviso del sistema es «pegajoso»: se lee sin registrar un receptor permanente.
+    private fun bateria(json:JSONObject){
+        runCatching {
+            val estado=registerReceiver(null,android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+                ?: return
+            val presente=estado.getBooleanExtra(android.os.BatteryManager.EXTRA_PRESENT,true)
+            val nivel=estado.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL,-1)
+            val escala=estado.getIntExtra(android.os.BatteryManager.EXTRA_SCALE,-1)
+            if(!presente||nivel<0||escala<=0){ json.put("bateria",JSONObject.NULL).put("cargando",JSONObject.NULL); return }
+            json.put("bateria",(nivel*100/escala).coerceIn(0,100))
+            json.put("cargando",estado.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED,0)!=0)
+        }
+    }
     private fun refresh(){
         if(busy||!active)return
         busy=true
@@ -235,6 +249,7 @@ class Main: Activity() {
                     val body=JSONObject().put("nombre_equipo",Build.MODEL).put("sistema","android")
                         .put("version_sistema",Build.VERSION.RELEASE).put("version_kairos",VERSION_APP)
                     hardware(body)
+                    bateria(body)
                     connection.outputStream.use{it.write(body.toString().toByteArray())}
                     require(connection.responseCode in 200..201)
                     val json=JSONObject(connection.inputStream.bufferedReader().use{it.readText()})

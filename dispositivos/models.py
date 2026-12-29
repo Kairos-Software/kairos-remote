@@ -1,8 +1,8 @@
 """Modelos de clientes y equipos.
 
 Un Equipo es una instalación de Kairos Remote. Se crea solo, cuando la app se da de alta
-(POST /api/v1/enroll). Su ID público (`codigo`, 9 cifras) es único, no cambia y no se reutiliza:
-las bajas son lógicas y las eliminaciones explícitas dejan reservado el código.
+(POST /api/v1/enroll). Su ID público (`codigo`, 9 cifras) es único e inmutable.
+La baja conserva el ID. Solo la eliminación definitiva lo libera.
 """
 import re
 import secrets
@@ -59,13 +59,16 @@ class Cliente(models.Model):
         raise IntegrityError('No se pudo asignar un número de cliente.')
 
 
+def online_cutoff(now):
+    return now - timezone.timedelta(seconds=settings.KAIROS['ONLINE_SEGUNDOS'])
+
+
 class EquipoQuerySet(models.QuerySet):
     def activos(self):
         return self.filter(baja__isnull=True)
 
     def en_linea(self):
-        limite = timezone.now() - timezone.timedelta(seconds=settings.KAIROS['ONLINE_SEGUNDOS'])
-        return self.filter(ultima_senal__gte=limite)
+        return self.filter(ultima_senal__gte=online_cutoff(timezone.now()))
 
 
 class Equipo(models.Model):
@@ -101,9 +104,12 @@ class Equipo(models.Model):
     relay_conectado = models.DateTimeField('conectado al relay desde', null=True, blank=True)
     relay_ip = models.GenericIPAddressField('IP en el relay', null=True, blank=True)
     ultima_senal = models.DateTimeField('última señal', null=True, blank=True)
+    en_linea_desde = models.DateTimeField('en línea desde', null=True, blank=True)
+    bateria = models.PositiveSmallIntegerField('batería', null=True, blank=True, validators=[MaxValueValidator(100)])
+    cargando = models.BooleanField(null=True, blank=True)
     ultima_ip = models.GenericIPAddressField('última IP', null=True, blank=True)
 
-    # Datos manuales: solo se cambian desde el panel; la señal de la app nunca los pisa.
+    # Datos manuales de la ficha. La señal de la app nunca los pisa.
     alias = models.CharField('alias', max_length=120, blank=True)
     cliente = models.ForeignKey(Cliente, verbose_name='cliente', null=True, blank=True,
                                 on_delete=models.SET_NULL, related_name='equipos')
@@ -153,10 +159,18 @@ class Equipo(models.Model):
                 'porcentaje': round(usado * 100 / total) if total else 0}
 
     @property
+    def sistema_legible(self):
+        """«Android 16» en vez de «16»: Android informa solo el número de versión (entrada 042)."""
+        version = (self.version_sistema or '').strip()
+        if self.sistema == 'android' and version and not version.lower().startswith('android'):
+            return f'Android {version}'
+        return version or self.get_sistema_display()
+
+    @property
     def en_linea(self):
         if self.baja or not self.ultima_senal:
             return False
-        return timezone.now() - self.ultima_senal <= timezone.timedelta(seconds=settings.KAIROS['ONLINE_SEGUNDOS'])
+        return self.ultima_senal >= online_cutoff(timezone.now())
 
 
 class LimiteSolicitudes(models.Model):

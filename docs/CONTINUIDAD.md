@@ -4,7 +4,21 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 041 · Claude (con ChatGPT/Codex) · 2026-12-29
+**Actualizado:** entrada 042 · Claude (con ChatGPT/Codex) · 2026-12-29
+
+**Novedad 042: eliminar equipos, actualizar la app instalada, «Mis equipos» y batería (Windows 0.5.1, Android 0.4.2).**
+- **Panel:**
+  - eliminar un equipo borra también su historial de sesiones y deja el ID libre (antes fallaba en silencio);
+  - aviso visible al copiar un ID;
+  - batería, cargador y «en línea hace…» en el listado y la ficha;
+  - Android se muestra como «Android 16».
+- **API** `POST /api/v1/equipos` y `/api/v1/equipos/clave`: los equipos de la cuenta vinculada y su contraseña de acceso remoto, con permisos y registro.
+- **Windows 0.5.1:**
+  - un `.exe` más nuevo **actualiza la copia instalada**, también si está abierta; antes abría la vieja y se cerraba;
+  - la abierta se reinicia en la nueva cuando no hay sesión;
+  - página **«Mis equipos»** con inicio de sesión, estado, ID, copiar, conectar con doble clic, contraseña con ojo, batería y tiempo en línea;
+  - pegar el ID con Ctrl+V o clic derecho.
+- **Android 0.4.2:** informa la batería. Todavía no tiene «Mis equipos».
 
 **Novedad 041: fluidez (punto 1 de la lista del propietario), Windows 0.5.0 y relay.**
 - **Puntero aparte:** entre apps 0.5.0 el puntero ya no viaja dentro de la imagen. El técnico ve el suyo con la forma del remoto, sin atraso.
@@ -52,6 +66,7 @@
 - el motor y la app de Windows en los 4 presets: 9 de 9 pruebas y compatibles con Vista y 7.
 
 **No existe todavía:**
+- «Mis equipos» en Android;
 - flujo nuevo (acuse y puntero aparte) en Android;
 - transporte UDP y conexión directa P2P: etapa aparte, después de los puntos de la lista del propietario;
 - servicio de Windows (pantalla de inicio de sesión, UAC y arranque antes de iniciar sesión);
@@ -1482,3 +1497,107 @@ Despliegue (pedido del propietario):
 - Descargas sirve `KairosRemote-windows-x86.exe` y `-x64.exe` 0.5.0. Los hashes descargados coinciden con los locales (`ba4f9b50…` y `cd21a115…`).
 
 Próximo paso: probar con dos PC; luego el flujo en Android y el punto 2 de la lista (portapapeles de texto y archivos).
+
+## 042 · Claude (con ChatGPT/Codex) · Eliminar equipos, actualizar la instalada, «Mis equipos» y batería
+Pedido del usuario:
+- «Cuando marco del listado de equipos algún equipo para eliminar del historial y dejar liberado ese ID no lo elimina.»
+- «Cuando pongo que instala la aplicación no lo instala y por ende… no lo inicia con Windows.»
+- «Tampoco está para iniciar sesión y así poder ver todos los equipos asociados a esa cuenta»: estado, ID, copiar o conectar con doble clic, guardar y mostrar la contraseña, cuánto tiempo lleva en línea y batería o cargador.
+
+Decisiones del propietario:
+- Eliminar un equipo borra su historial y **libera el ID**. Reemplaza la reserva permanente de IDs eliminados de la entrada 039, que no había decidido el propietario.
+- La baja sigue conservando el ID y el historial.
+
+Diagnóstico:
+- **Eliminar:**
+  - en producción todos los equipos tienen sesiones;
+  - `relay.Sesion` protege al equipo (`PROTECT`), así que el borrado fallaba con `ProtectedError` y el lote entero se cancelaba;
+  - además, la migración 0008 reservaba para siempre los IDs eliminados.
+- **Equipos repetidos en producción:**
+  - CLAUDIOA-PC aparece 3 veces: dos altas 0.1.0 en el mismo milisegundo, de pruebas viejas;
+  - moto g75 aparece 2 veces: al reinstalar con la firma nueva, Android cambió el identificador.
+- **Instalar:**
+  - si ya había una copia instalada, el `.exe` descargado abría la instalada (vieja) y se cerraba, así que nunca se actualizaba;
+  - en esta PC la copia instalada y la clave Run estaban bien y la app arranca en segundo plano (probado);
+  - riesgos encontrados y corregidos: un `.nuevo` sobrante bloqueaba toda instalación posterior; no se podía reemplazar una copia en uso; un fallo del acceso directo cancelaba la instalación; la marca de internet pasaba a la copia instalada.
+- **Iniciar sesión:** ya existía en Ajustes (entrada 039), pero no había lista de equipos de la cuenta.
+
+Cambios y archivos:
+- **Panel y API** (Codex, revisado por Claude):
+  - `dispositivos/vistas.py`: borra sesiones y equipos en una transacción;
+  - migración `0009_presencia_y_liberacion_ids` (**irreversible**): el disparador ya no reserva IDs, se vacían las reservas, y se agregan `bateria`, `cargando` y `en_linea_desde`;
+  - `servicios.py`: `en_linea_desde`;
+  - `api/views.py` y `urls.py`: batería en el alta y la señal, `POST /api/v1/equipos` y `POST /api/v1/equipos/clave`;
+  - plantillas `equipos.html`, `ficha.html`, `seleccion.html` y el nuevo `presencia.html`;
+  - `panel.js` y `kairos.css`: aviso al copiar;
+  - pruebas en `api/tests/test_equipos.py`, `test_presencia.py` y `dispositivos/tests`;
+  - docs en `docs/PANEL.md`, `api/README.md` y `dispositivos/README.md`;
+  - Claude agregó `Equipo.sistema_legible` («Android 16») con su prueba.
+- **Instalación** (Claude):
+  - `installation.cpp/.h`: versión del archivo (`version.dll`), `outdated()`, reemplazo de la copia en uso apartándola como `.viejoN`, limpieza, sin marca de internet, acceso directo opcional y una ubicación de prueba;
+  - `principal.cpp`: pregunta si actualizar; avisa a la abierta, que se reinicia sola cuando no hay sesión (`reiniciarSiLibre`); con una 0.4.x abierta, pregunta si cerrarla;
+  - `preferences.inc` ofrece instalar cuando la instalada es más vieja;
+  - prueba nueva `kairos_install_tests` en `app_windows/tests/test_install.cpp`, en una carpeta y una clave del registro de prueba.
+- **«Mis equipos» en Windows** (Codex, revisado por Claude):
+  - `equipos.inc` nuevo;
+  - `principal.cpp`, `home.inc` y `dialogs.inc`: página, diálogo de contraseña y pegar el ID;
+  - `trabajador.cpp/.h`: pedidos en segundo plano, cada 15 s;
+  - `motor/src/panel.cpp` y `kairos.h`: pedidos y lectura validada del JSON;
+  - `inventario.cpp`: batería con `GetSystemPowerStatus`;
+  - pruebas en `test_panel.cpp`, `test_ui.cpp` (capturas a 1366, 800, 150 % y 4K) y `test_app.cpp`.
+- **Android:** `Main.kt` envía la batería y el cargador; versión 0.4.2 (versionCode 6).
+- **Versiones:** Windows 0.5.1.
+
+Pruebas ejecutadas y resultado real:
+- **Base:** la corrida de la entrada 041 sobre el mismo commit (00e8410) dio TODO OK.
+- **Copias de trabajo:**
+  - panel: «Ran 173 tests … OK (skipped=10)»;
+  - win7-x64 y vista-x86: 10 de 10. Codex vio fallar `app` e `instalacion` dentro de su sandbox, donde no anda DPAPI; fuera del sandbox pasan.
+- **`kairos_install_tests`:**
+  - instaló, reemplazó la copia mientras estaba en ejecución y limpió la apartada;
+  - instaló desde un `.exe` con marca de internet y la copia quedó sin la marca;
+  - inicio con Windows en la clave de prueba;
+  - la instalación real de esta PC (0.4.0) no cambió.
+- `scripts\probar-todo.ps1` con todo integrado:
+
+```
+Ran 174 tests in 24.839s
+30 pruebas, 0 fallas
+Ran 10 tests in 15.069s
+OK (skipped=10)
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Android: compilar APK (app_movil\compilar.ps1)
+OK     Android: protocolo y cliente del relay (app_movil\pruebas\probar.ps1)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+
+Límites, riesgos o pendientes:
+- **Sin probar en equipos reales:** la actualización desde la 0.4.0 instalada, «Mis equipos» contra el panel de producción y la batería en una notebook o un teléfono.
+- **La migración 0009 no tiene vuelta atrás.** Antes de aplicarla se hace el respaldo de la base.
+- **Ver o guardar contraseñas desde la app** exige que la cuenta tenga `ver_contrasenas` o `change_equipo`, y queda registrado.
+- **Android** todavía no tiene «Mis equipos».
+
+Próximo paso:
+- que el propietario descargue la 0.5.1, confirme que actualiza la instalada, inicie sesión y pruebe «Mis equipos»;
+- después, «Mis equipos» en Android y los puntos que faltan de la lista de la entrada 041.

@@ -54,6 +54,8 @@ curl -s -H "Host: kairosremote.grupokairosarg.com" -H "X-Forwarded-Proto: https"
 
 `check --deploy` informa W005 y W021 (HSTS en subdominios y precarga): son intencionales, para no afectar a los otros sitios del dominio. Reiniciar el relay corta las sesiones en curso: las apps se reconectan solas.
 
+**Entrada 042:** la migración `dispositivos.0009` no tiene vuelta atrás: libera los IDs reservados y agrega batería y presencia. Hacer el respaldo del paso 1 antes.
+
 **Entrada 041 (Windows 0.5.0):** el relay negocia `FEATURE_FLOW` y reenvía VIDEO_ACK y CURSOR. Conviene actualizarlo antes de publicar los `.exe` 0.5.0. Un relay anterior no reenvía el campo `features`: las apps nuevas funcionan igual, pero con el modo anterior.
 
 ## Publicar la app en Descargas (entrada 035)

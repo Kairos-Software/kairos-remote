@@ -25,7 +25,14 @@ class UpgradeTests(TestCase):
             # El alta de los datos de ejemplo y los ALTER comparten la transacción de TestCase.
             cursor.execute('SET CONSTRAINTS ALL IMMEDIATE')
             MigrationExecutor(connection).migrate([('dispositivos', '0008_numeros_permisos_y_reserva')])
+            cursor.execute('INSERT INTO dispositivos_codigos_retirados VALUES (321123457)')
+            MigrationExecutor(connection).migrate([('dispositivos', '0009_presencia_y_liberacion_ids')])
+            cursor.execute('SELECT count(*) FROM dispositivos_codigos_retirados')
+            self.assertEqual(cursor.fetchone()[0], 0)
             client = Equipo.objects.get().cliente
+            # Incluso una reserva residual ya no debe impedir el alta.
+            cursor.execute('INSERT INTO dispositivos_codigos_retirados VALUES (321123457)')
+            Equipo.objects.create(token_hash=b'Y'*32, codigo=321123457)
             self.assertEqual((client.apellido, client.nombre, client.notas), ('Paz', 'Eva', 'conservar'))
             self.assertTrue(Cliente.objects.filter(apellido='Farmacia Centro', nombre='', pais='Argentina').exists())
             self.assertEqual(Cliente.objects.filter(numero__range=(100000, 999999)).values('numero').distinct().count(), 2)

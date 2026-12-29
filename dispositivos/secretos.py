@@ -1,10 +1,18 @@
 """Cifrado de las dos contraseñas manuales de cada ficha."""
 import base64
 import hmac
+import logging
 
 from cryptography.fernet import Fernet
 from django.conf import settings
 from django.core.checks import Error, Warning, register
+
+audit = logging.getLogger('dispositivos.auditoria')
+
+
+def audit_password(user, device, kind, action='Consulta'):
+    audit.warning('%s de contraseña · usuario=%r pk=%s equipo=%s tipo=%s',
+                  action, user.get_username(), user.pk, device.codigo, kind)
 
 
 def cipher():

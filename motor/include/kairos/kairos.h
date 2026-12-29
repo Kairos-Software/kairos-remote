@@ -351,6 +351,9 @@ typedef struct kr_inventory {
     const char* os_version;      /* por ejemplo "Windows 10.0.19044" */
     const char* arch;            /* "x86", "x64", "arm", "arm64" o "x86_64" */
     const char* kairos_version;  /* versión de la app */
+    int has_battery;             /* 0: ambos valores se envían como null en la señal */
+    int battery;                 /* porcentaje 0..100 */
+    int charging;                /* 0 o 1 */
 } kr_inventory;
 
 #define KR_PANEL_MAX_REQUEST 16384u   /* el panel acepta cuerpos de hasta 16 KiB */
@@ -421,6 +424,36 @@ KR_API kr_status kr_panel_build_hardware_request(kr_panel_op op, const char* hos
 KR_API kr_status kr_panel_build_account_request(const char* host, const uint8_t device_token[KR_DEVICE_TOKEN_SIZE],
                                                 const char* username, const char* password,
                                                 char* out, size_t out_size, size_t* written);
+
+#define KR_PANEL_MAX_DEVICES 500u
+#define KR_PANEL_MAX_DEVICE_RESPONSE (2u * 1024u * 1024u)
+typedef enum kr_device_op {
+    KR_DEVICE_LIST = 1, KR_DEVICE_VIEW = 2, KR_DEVICE_SAVE = 3
+} kr_device_op;
+
+typedef struct kr_panel_device {
+    uint32_t code;
+    char name[151], alias[151], client[151], system[151], system_version[151], kairos_version[151];
+    int online, has_password;
+    int64_t online_seconds, last_seen_seconds; /* -1 si el panel informa null */
+    int battery, charging;                    /* -1 si el panel informa null */
+} kr_panel_device;
+
+typedef struct kr_device_reply {
+    int http_status;
+    size_t count;
+    char password[129], error[151];
+} kr_device_reply;
+
+/* LIST usa código 0. Solo SAVE recibe contraseña (vacía para borrar).
+ * El llamador borra la petición, la respuesta HTTP y la contraseña después de usarlas. */
+KR_API kr_status kr_panel_build_device_request(kr_device_op op, const char* host,
+    const uint8_t token[KR_DEVICE_TOKEN_SIZE], uint32_t code, const char* password,
+    char* out, size_t out_size, size_t* written);
+/* Para LIST, pasar espacio para KR_PANEL_MAX_DEVICES equipos, válido solo con KR_OK y HTTP 200.
+ * En las otras operaciones devices puede ser NULL. */
+KR_API kr_status kr_panel_parse_device_response(kr_device_op op, const uint8_t* data, size_t size,
+    int peer_closed, kr_panel_device* devices, size_t capacity, kr_device_reply* reply);
 
 typedef struct kr_panel_reply {
     char account[601];   /* hasta 150 caracteres UTF-8 */

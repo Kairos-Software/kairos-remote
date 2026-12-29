@@ -3,6 +3,8 @@ from django.urls import path
 from . import views as api
 
 urlpatterns = [
+    path('equipos', api.equipos, name='api_equipos'),
+    path('equipos/clave', api.equipos, {'password': True}, name='api_equipos_clave'),
     path('vincular', api.vincular, name='api_vincular'),
     path('desvincular', api.desvincular, name='api_desvincular'),
     path('enroll', api.enroll, name='api_enroll'),

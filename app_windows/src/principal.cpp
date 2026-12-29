@@ -55,6 +55,26 @@ ConfigSesiones g_sesiones;
 RectF boton;
 bool prueba = false;
 bool background = false, uninstallRequested = false, standardLaunch = true;
+// Entrada 042: la copia instalada se actualizó mientras estaba abierta.
+UINT g_msgActualizado = 0;
+constexpr UINT_PTR kTimerReinicio = 42;
+bool relanzar = false, relanzarVisible = true;
+
+// "0.5.0.0" -> "0.5.0"
+std::wstring versionCorta(const std::wstring& v) {
+    return v.size() > 2 && v.compare(v.size() - 2, 2, L".0") == 0 ? v.substr(0, v.size() - 2) : v;
+}
+
+// Se reinicia en la versión nueva solo cuando no hay una sesión en curso: así se puede
+// actualizar a distancia sin perder el control.
+bool reiniciarSiLibre(HWND hwnd) {
+    if (leer_sesion().rol != Rol::Ninguno) return false;
+    KillTimer(hwnd, kTimerReinicio);
+    relanzar = true;
+    relanzarVisible = IsWindowVisible(hwnd) != FALSE;
+    DestroyWindow(hwnd);
+    return true;
+}
 bool profileIntegration = false;
 constexpr UINT kTray = WM_APP + 4;
 
@@ -207,9 +227,9 @@ void texto(Graphics& g, const std::wstring& t, const wchar_t* familia, INT estil
 #include "settings_ui.inc"
 #include "dialogs.inc"
 
-void dibujar(HDC hdc, int ancho, int alto) {
+void dibujar(HDC hdc, int ancho, int alto, const Vista* preview = nullptr) {
     if (ancho <= 0 || alto <= 0) return;
-    const Vista v = leer_vista();
+    const Vista v = preview ? *preview : leer_vista();
     const Presentacion p = presentar(v);
     const REAL W = static_cast<REAL>(ancho), H = static_cast<REAL>(alto);
     // Escala respecto del diseño de referencia de 1366 x 768; acotada para pantallas extremas.
@@ -296,12 +316,11 @@ void pintar(HWND hwnd, HDC destino) {
     DeleteDC(memoria);
 }
 
-void copiar_codigo(HWND hwnd) {
-    const Vista v = leer_vista();
-    if (groups[3].fields[1].value || v.codigo == 0 || !OpenClipboard(hwnd)) return;
-    EmptyClipboard();
+bool copyCode(HWND hwnd, uint32_t code) {
+    if (groups[3].fields[1].value || !code || !OpenClipboard(hwnd)) return false;
+    bool copied = false;
     wchar_t t[16];
-    swprintf(t, 16, L"%u", v.codigo);
+    swprintf(t, 16, L"%u", code);
     const size_t bytes = (wcslen(t) + 1) * sizeof(wchar_t);
     HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
     if (mem != nullptr) {
@@ -309,27 +328,80 @@ void copiar_codigo(HWND hwnd) {
         if (dst != nullptr) {
             memcpy(dst, t, bytes);
             GlobalUnlock(mem);
-            if (SetClipboardData(CF_UNICODETEXT, mem) == nullptr) GlobalFree(mem);
-            else {
-                copiado = true;
-                SetTimer(hwnd, 1, 1600, nullptr);
-                InvalidateRect(hwnd, nullptr, FALSE);
-            }
+            if (!EmptyClipboard() || !SetClipboardData(CF_UNICODETEXT, mem)) GlobalFree(mem);
+            else copied = true;
         } else {
             GlobalFree(mem);
         }
     }
     CloseClipboard();
+    return copied;
+}
+
+void copiar_codigo(HWND hwnd) {
+    if (copyCode(hwnd, leer_vista().codigo)) {
+        copiado = true;
+        SetTimer(hwnd, 1, 1600, nullptr);
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+}
+
+#include "equipos.inc"
+
+bool swallowDeviceRelease = false;
+constexpr wchar_t kInvalidPaste[] = L"El texto no es un ID válido de 9 cifras.";
+
+bool parsePastedCode(const wchar_t* text, size_t capacity, std::wstring& result) {
+    std::wstring digits;
+    if (!text) return false;
+    for (size_t i = 0; i < capacity; ++i) {
+        const wchar_t c = text[i];
+        if (!c) {
+            if (checkDestination(digits, 0) != Destination::candidate) return false;
+            result = digits;
+            return true;
+        }
+        if (c == L' ' || c == L'-' || c == L'.' || c == L'\t' || c == L'\r' || c == L'\n' || c == 0xa0) continue;
+        if (c < L'0' || c > L'9' || digits.size() == 9) return false;
+        digits += c;
+    }
+    return false;
+}
+
+void pasteCode(HWND window) {
+    bool ok = false;
+    if (OpenClipboard(window)) {
+        HANDLE data = GetClipboardData(CF_UNICODETEXT);
+        const auto* text = data ? static_cast<const wchar_t*>(GlobalLock(data)) : nullptr;
+        if (text) {
+            ok = parsePastedCode(text, std::min<size_t>(4096, GlobalSize(data) / sizeof(wchar_t)), target);
+            GlobalUnlock(data);
+        }
+        CloseClipboard();
+    }
+    editing = true;
+    if (ok) feedback.clear();
+    else {
+        feedback = kInvalidPaste;
+        SetTimer(window, kPasteError, 2600, nullptr);
+    }
+    InvalidateRect(window, nullptr, FALSE);
 }
 
 void togglePreferences(HWND hwnd) {
     settingsOpen = !settingsOpen;
+    syncDevices(hwnd);
     SendMessageW(destinationPassword, EM_SETPASSWORDCHAR, L'•', 0);
     settingsMessage.clear();
     InvalidateRect(hwnd, nullptr, FALSE);
 }
 
 LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (g_msgActualizado && msg == g_msgActualizado) {
+        if (reiniciarSiLibre(hwnd)) return 1;
+        SetTimer(hwnd, kTimerReinicio, 3000, nullptr);
+        return 2;  // se reinicia al terminar la sesión
+    }
     switch (msg) {
         case WM_CTLCOLOREDIT: return editColor(wp);
         case WM_CLOSE:
@@ -343,14 +415,22 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             syncClipboard(hwnd);
             return 0;
         case WM_APP_ESTADO:
+            deviceUpdate(hwnd);
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         case WM_APP_SESION:
             alCambiarSesion(hwnd, wp);
             return 0;
         case WM_SIZE:
+            syncDevices(hwnd);
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
+        case WM_SHOWWINDOW:
+            if (page == 2) {
+                if (!wp) leaveDevices(hwnd);
+                else PostMessageW(hwnd, WM_APP_ESTADO, 0, 0);
+            }
+            return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_ERASEBKGND:
             return 1;  // todo el fondo lo pinta WM_PAINT
         case WM_PAINT: {
@@ -370,6 +450,7 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_DPICHANGED: {
+            deviceDpi = LOWORD(wp) / 96.f;
             // Windows 10+: al pasar a un monitor con otra escala se usa el rectángulo sugerido.
             const RECT* r = reinterpret_cast<const RECT*>(lp);
             SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
@@ -399,12 +480,60 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_TIMER:
+            if (wp == kRefreshDevices) {
+                syncDevices(hwnd);
+                refreshDevices();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            if (wp == kDeviceNotice || wp == kPasteError) {
+                KillTimer(hwnd, wp);
+                if (wp == kDeviceNotice) devices.notice.clear();
+                else if (feedback == kInvalidPaste) feedback.clear();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
             if (wp == 2 || wp == 3) { syncClipboard(hwnd); return 0; }
+            if (wp == kTimerReinicio) { reiniciarSiLibre(hwnd); return 0; }
             KillTimer(hwnd, 1);
             copiado = false;
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
+        case WM_CONTEXTMENU: {
+            POINT point{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
+            POINT client = point;
+            ScreenToClient(hwnd, &client);
+            if (!page && !settingsOpen && entryBox.Contains(static_cast<REAL>(client.x), static_cast<REAL>(client.y))) {
+                SetFocus(hwnd);
+                HMENU popup = CreatePopupMenu();
+                if (popup) {
+                    AppendMenuW(popup, MF_STRING, 1, L"Pegar\tCtrl+V");
+                    const int choice = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                                      point.x, point.y, 0, hwnd, nullptr);
+                    DestroyMenu(popup);
+                    if (choice == 1) pasteCode(hwnd);
+                }
+                return 0;
+            }
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        }
+        case WM_MOUSEWHEEL:
+            if (!settingsOpen && page == 2) scrollDevices(hwnd, GET_WHEEL_DELTA_WPARAM(wp) > 0 ? -1 : 1);
+            return 0;
+        case WM_LBUTTONDOWN:
+            swallowDeviceRelease = false;
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        case WM_LBUTTONDBLCLK:
+            if (!settingsOpen && page == 2) {
+                swallowDeviceRelease = true;
+                clickDevice(hwnd, static_cast<REAL>(LOWORD(lp)), static_cast<REAL>(HIWORD(lp)), true);
+            }
+            return 0;
         case WM_LBUTTONUP:
+            if (swallowDeviceRelease) {
+                swallowDeviceRelease = false;
+                return 0;
+            }
             SetFocus(hwnd);
             if (settingsOpen) {
                 const REAL x = static_cast<REAL>(LOWORD(lp)), y = static_cast<REAL>(HIWORD(lp));
@@ -428,7 +557,12 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 for(int i=0;i<4;i++)if(menu[i].Contains(x,y)){
                     if(i==3)togglePreferences(hwnd);
                     else page=i;
+                    syncDevices(hwnd);
                     InvalidateRect(hwnd,nullptr,FALSE);
+                    return 0;
+                }
+                if (page == 2) {
+                    clickDevice(hwnd, x, y, false);
                     return 0;
                 }
                 if(!page){
@@ -443,6 +577,15 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_CHAR:
+            if (!settingsOpen && page == 2 && !devices.list.empty()) {
+                if (wp == VK_BACK && !devices.query.empty()) devices.query.pop_back();
+                else if (wp >= 32 && wp < 0x10000 && devices.query.size() < 64)
+                    devices.query += static_cast<wchar_t>(wp);
+                devices.first = 0;
+                devices.rows.clear();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
             if(!settingsOpen && !page){
                 if(wp>='0' && wp<='9' && target.size()<9){
                     target+=static_cast<wchar_t>(wp);
@@ -473,6 +616,18 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if(wp==VK_RETURN || wp==VK_SPACE)changePreference(focused);
                 InvalidateRect(hwnd,nullptr,FALSE);
             }
+            else if (!page && ((wp == 'V' && (GetKeyState(VK_CONTROL) & 0x8000)) ||
+                               (wp == VK_INSERT && (GetKeyState(VK_SHIFT) & 0x8000)))) pasteCode(hwnd);
+            else if (page == 2 && (wp == VK_NEXT || wp == VK_PRIOR)) scrollDevices(hwnd, wp == VK_NEXT ? 1 : -1);
+            else if (page == 2 && wp == VK_ESCAPE && !devices.query.empty()) {
+                devices.query.clear();
+                scrollDevices(hwnd, -500);
+            }
+            else if (page == 2 && wp == VK_ESCAPE) {
+                leaveDevices(hwnd);
+                page = 0;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
             else if(wp==VK_TAB && !page) SetFocus(destinationPassword);
             else if(wp==VK_ESCAPE){ SendMessageW(destinationPassword, EM_SETPASSWORDCHAR, L'•', 0); SetWindowTextW(destinationPassword, L""); page=0; target.clear(); feedback.clear(); editing=false; InvalidateRect(hwnd,nullptr,FALSE); }
             else if (wp == 'C' && (GetKeyState(VK_CONTROL) & 0x8000) != 0) copiar_codigo(hwnd);
@@ -484,6 +639,7 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_DESTROY:
+            leaveDevices(hwnd);
             if (background) tray(hwnd, NIM_DELETE);
             watchClipboard(hwnd, EstadoSesion{});
             terminar_sesion();
@@ -597,8 +753,50 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
         error_y_salir(L"No se pudo completar la desinstalación.");
         return 2;
     }
+    g_msgActualizado = RegisterWindowMessageW(installation::kUpdatedMessage);
+    if (profileIntegration && installation::current()) installation::cleanup();
+    // Entrada 042: un .exe más nuevo que la copia instalada la actualiza (antes abría la vieja).
+    if (profileIntegration && !background && installation::outdated()) {
+        const std::wstring vieja = versionCorta(installation::installed_version());
+        const std::wstring nueva = versionCorta(installation::running_version());
+        const std::wstring pregunta = L"Este equipo tiene instalada la versión " + vieja +
+            L" de Kairos Remote.\n\n¿Actualizarla a la " + nueva + L"?\n\n"
+            L"Si hay una sesión en curso, sigue sin cortarse y Kairos Remote se reinicia solo al terminar.";
+        if (MessageBoxW(nullptr, pregunta.c_str(), L"Kairos Remote", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+            if (installation::install()) {
+                HWND otra = FindWindowW(kClase, nullptr);
+                DWORD_PTR respuesta = 0;
+                if (otra && SendMessageTimeoutW(otra, g_msgActualizado, 0, 0, SMTO_ABORTIFHUNG, 5000, &respuesta) &&
+                    respuesta == 2) {
+                    MessageBoxW(nullptr, (L"Kairos Remote " + nueva + L" quedó instalado. La sesión en curso "
+                                          L"sigue y la aplicación se reinicia al terminarla.").c_str(),
+                                L"Kairos Remote", MB_OK | MB_ICONINFORMATION);
+                    return 0;
+                }
+                if (otra && respuesta == 1) return 0;  // la abierta se reinicia sola en la versión nueva
+                if (otra) {
+                    // Una versión anterior a la 0.5.0 no conoce el aviso: hay que cerrarla.
+                    if (MessageBoxW(nullptr, (L"Kairos Remote " + nueva + L" quedó instalado, pero la versión " + vieja +
+                                              L" sigue abierta.\n\n¿Cerrarla ahora y abrir la nueva?\n\nSi alguien está "
+                                              L"conectado a este equipo, la sesión se corta: puede volver a conectarse "
+                                              L"en unos segundos con el mismo ID.").c_str(),
+                                    L"Kairos Remote", MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
+                    HANDLE abierta = OpenMutexW(SYNCHRONIZE, FALSE, installation::mutex_name().c_str());
+                    PostMessageW(otra, WM_CLOSE, 0, 0);
+                    if (abierta) {
+                        const DWORD espera = WaitForSingleObject(abierta, 15000);
+                        if (espera == WAIT_OBJECT_0 || espera == WAIT_ABANDONED) ReleaseMutex(abierta);
+                        CloseHandle(abierta);
+                    }
+                }
+                if (installation::launch()) return 0;
+            }
+            error_y_salir(L"No se pudo actualizar la copia instalada. Cerrá Kairos Remote y volvé a intentarlo.");
+            return 2;
+        }
+    }
     if (profileIntegration && !installation::current() && installation::installed() && !background &&
-        installation::launch()) return 0;
+        !installation::outdated() && installation::launch()) return 0;
 
     // Una sola ventana por usuario con la carpeta de datos habitual.
     HANDLE unica = nullptr;
@@ -638,6 +836,7 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
     cargar_icono(instancia);
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof wc;
+    wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = procedimiento;
     wc.hInstance = instancia;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
@@ -690,5 +889,7 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
     GdiplusShutdown(gdiplus);
     WSACleanup();
     if (unica != nullptr) CloseHandle(unica);
+    // Después de soltar el mutex, para que la versión nueva no encuentre esta instancia.
+    if (relanzar) installation::launch_with(relanzarVisible ? nullptr : L"/segundo-plano");
     return static_cast<int>(m.wParam);
 }

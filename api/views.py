@@ -4,6 +4,8 @@
     POST /api/v1/heartbeat  Señal de presencia e inventario técnico (cada 30 s).
     POST /api/v1/vincular   Verifica una cuenta y la vincula con la instalación.
     POST /api/v1/desvincular  Quita el vínculo sin cambiar la identidad.
+    POST /api/v1/equipos    Lista los equipos activos de la cuenta vinculada.
+    POST /api/v1/equipos/clave  Consulta o guarda la contraseña remota de la ficha.
     GET  /salud/            Estado del servicio y de la base (para Nginx o monitoreo).
 
 Autenticación del dispositivo: `Authorization: Bearer <64 hex>`, un token aleatorio de 32 bytes
@@ -11,25 +13,27 @@ que la app genera una sola vez y guarda protegido (DPAPI en Windows, Keystore en
 servidor solo conserva su SHA-256. Conocer un ID público no permite nada: no hay ninguna
 operación que acepte un ID como credencial.
 
-Cuerpo: objeto JSON de hasta 16 KiB. Campos opcionales: nombre_equipo, sistema,
-version_sistema, arquitectura y version_kairos. Los campos desconocidos se ignoran; los valores
-inválidos se rechazan con 400.
+Cuerpo: objeto JSON de hasta 16 KiB. El inventario ignora campos desconocidos.
 """
 import hmac
 import ipaddress
 import json
 import re
 
+from cryptography.fernet import InvalidToken
 from django.conf import settings
 from django.contrib.auth import authenticate
-from django.views.decorators.debug import sensitive_variables
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, connection, transaction
+from django.db.models import Q
 from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_GET, require_POST
 
 from dispositivos import servicios
-from dispositivos.models import Equipo, ServerConfig
+from dispositivos.models import Equipo, ServerConfig, online_cutoff
+from dispositivos.secretos import audit_password, cipher
 
 MAX_CUERPO = 16 * 1024
 TOKEN = re.compile(r'^Bearer ([0-9a-f]{64})$')
@@ -128,11 +132,21 @@ def _inventario(request):
         return {}, None
     try:
         datos = json.loads(request.body.decode('utf-8'))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (ValueError, RecursionError):
         return None, (400, 'json_invalido')
     if not isinstance(datos, dict):
         return None, (400, 'json_invalido')
     inventario = {}
+    if 'bateria' in datos:
+        level = datos['bateria']
+        if level is not None and (type(level) is not int or not 0 <= level <= 100):
+            return None, (400, 'campo_invalido:bateria')
+        inventario['bateria'] = level
+    if 'cargando' in datos:
+        charging = datos['cargando']
+        if charging is not None and not isinstance(charging, bool):
+            return None, (400, 'campo_invalido:cargando')
+        inventario['cargando'] = charging
     for campo, maximo in LIMITES_TEXTO.items():
         if campo in datos:
             valor = datos[campo]
@@ -141,7 +155,7 @@ def _inventario(request):
             inventario[campo] = valor.strip()
     for campo, permitidos in (('sistema', SISTEMAS), ('arquitectura', ARQUITECTURAS)):
         if campo in datos:
-            if datos[campo] not in permitidos:
+            if not isinstance(datos[campo], str) or datos[campo] not in permitidos:
                 return None, (400, f'campo_invalido:{campo}')
             inventario[campo] = datos[campo]
     for campo, validar in (('usuarios', _usuarios), ('discos', _discos)):
@@ -260,6 +274,102 @@ def _link(request, link):
         return _respuesta(200, **result)
     except DatabaseError:
         return _error(503, 'servicio_no_disponible')
+
+
+@csrf_exempt
+@require_POST
+@sensitive_variables()
+def equipos(request, password=False):
+    token = _token(request)
+    if token is None:
+        return _error(401, 'token_invalido')
+    # Completar la lectura acotada antes de comprobar el vínculo, que puede cambiar durante el envío.
+    body = request.read(MAX_CUERPO + 1)
+    try:
+        source = Equipo.objects.select_related('cuenta').only(
+            'cuenta__username', 'cuenta__is_active', 'cuenta__is_superuser', 'baja'
+        ).filter(token_hash=servicios.hash_token(token)).first()
+        if not source:
+            return _error(401, 'token_invalido')
+        if source.baja or not source.cuenta_id or not source.cuenta.is_active:
+            return _error(403, 'sin_cuenta')
+        if not servicios.permitir(f'equipos:{source.pk}', 30, 60):
+            return _error(429, 'demasiadas_solicitudes')
+        if len(body) > MAX_CUERPO:
+            return _error(413, 'cuerpo_demasiado_grande')
+        try:
+            data = json.loads(body.decode('utf-8'))
+        except (ValueError, RecursionError):
+            return _error(400, 'json_invalido')
+        if not isinstance(data, dict) or (not password and data):
+            return _error(400, 'json_invalido')
+        if password:
+            return _device_password(source, data)
+        return _respuesta(200, equipos=_account_devices(source))
+    except DatabaseError:
+        return _error(503, 'servicio_no_disponible')
+
+
+def _account_devices(source):
+    now = timezone.now()
+    devices = Equipo.objects.activos().filter(cuenta_id=source.cuenta_id).annotate(
+        online=Q(ultima_senal__isnull=False, ultima_senal__gte=online_cutoff(now)))
+    order = ('-online', 'nombre_equipo', 'codigo')
+    # Reservar una plaza al solicitante incluso si hay más de 500 equipos.
+    selected = devices.annotate(requester=Q(pk=source.pk)).order_by('-requester', *order).values('pk')[:500]
+    rows = devices.filter(pk__in=selected).order_by(*order).select_related('cliente').annotate(
+        has_password=~Q(remoto_cifrado=b'')).only(
+            'codigo', 'nombre_equipo', 'alias', 'sistema', 'version_sistema', 'cliente__apellido',
+            'cliente__nombre', 'en_linea_desde', 'ultima_senal', 'bateria', 'cargando', 'version_kairos')
+
+    def seconds(start):
+        return max(0, int((now - start).total_seconds())) if start else None
+
+    return [dict(codigo=row.codigo, nombre=row.nombre_equipo, alias=row.alias, sistema=row.sistema,
+                 version_sistema=row.version_sistema, cliente=row.cliente.nombre_completo if row.cliente else '',
+                 en_linea=row.online, en_linea_segundos=seconds(row.en_linea_desde) if row.online else None,
+                 ultima_senal_segundos=seconds(row.ultima_senal), bateria=row.bateria, cargando=row.cargando,
+                 tiene_clave=row.has_password, version_kairos=row.version_kairos) for row in rows]
+
+
+@sensitive_variables()
+@transaction.atomic
+def _device_password(source, data):
+    code, action = data.get('codigo'), data.get('accion')
+    if type(code) is not int or not 100000000 <= code <= 999999999 or action not in ('ver', 'guardar'):
+        return _error(400, 'json_invalido')
+    fields = {'codigo', 'accion'}
+    if action == 'guardar':
+        fields.add('clave')
+        value = data.get('clave')
+        if not isinstance(value, str) or len(value) > 128 or re.search(r'[\x00\ud800-\udfff]', value):
+            return _error(400, 'json_invalido')
+    if set(data) != fields:
+        return _error(400, 'json_invalido')
+
+    # Bloquear ambos vínculos en orden estable también ante consultas cruzadas.
+    rows = Equipo.objects.activos().filter(cuenta_id=source.cuenta_id).filter(
+        Q(pk=source.pk) | Q(codigo=code)).order_by('pk').select_for_update().only('codigo', 'remoto_cifrado')
+    devices = {row.codigo: row for row in rows}
+    if not any(row.pk == source.pk for row in devices.values()):
+        return _error(403, 'sin_cuenta')
+    target = devices.get(code)
+    if target is None:
+        return _error(404, 'equipo_desconocido')
+    permission = 'dispositivos.ver_contrasenas' if action == 'ver' else 'dispositivos.change_equipo'
+    if not source.cuenta.has_perm(permission):
+        return _error(403, 'sin_permiso')
+    try:
+        if action == 'ver':
+            value = cipher().decrypt(bytes(target.remoto_cifrado)).decode() if target.remoto_cifrado else ''
+            audit_password(source.cuenta, target, 'remoto')
+            return _respuesta(200, clave=value)
+        target.remoto_cifrado = cipher().encrypt(value.encode()) if value else b''
+        target.save(update_fields=['remoto_cifrado'])
+        audit_password(source.cuenta, target, 'remoto', 'Guardado' if value else 'Eliminación')
+        return _respuesta(200)
+    except (InvalidToken, ValueError):
+        return _error(503, 'no_disponible')
 
 
 @require_GET

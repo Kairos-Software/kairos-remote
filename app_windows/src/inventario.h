@@ -33,6 +33,12 @@ struct Inventario {
 };
 
 Inventario leer_inventario();
+struct BatteryStatus {
+    int percent = -1;
+    bool charging = false;
+};
+BatteryStatus batteryStatus(unsigned flags, unsigned percent, unsigned ac);
+BatteryStatus readBattery();
 std::string utf8(const std::wstring& w);
 // Texto de un descriptor de almacenamiento: ASCII con relleno de espacios, sin controles.
 std::string limpiar_ascii(const char* datos, size_t maximo);

@@ -7,7 +7,46 @@ struct DialogState {
     HFONT font = nullptr;
     REAL u = 1;
     RectF fields[2];
+    bool remote = false, pending = false;
 };
+
+HWND passwordDialog = nullptr;
+
+void clearRemoteField(HWND window, int id) {
+    HWND edit = GetDlgItem(window, id);
+    SendMessageW(edit, EM_SETPASSWORDCHAR, L'•', 0);
+    SetWindowTextW(edit, L"");
+    SendMessageW(edit, EM_EMPTYUNDOBUFFER, 0, 0);
+    InvalidateRect(GetDlgItem(window, id + 2), nullptr, FALSE);
+}
+
+void finishPasswordRequest(DeviceResult& result, const wchar_t* error) {
+    HWND window = passwordDialog;
+    if (!window) return;
+    auto& state = *reinterpret_cast<DialogState*>(GetWindowLongPtrW(window, DWLP_USER));
+    if (state.code != result.code || !state.pending) return;
+    state.pending = false;
+    state.error = error;
+    EnableWindow(GetDlgItem(window, IDOK), TRUE);
+    EnableWindow(GetDlgItem(window, 103), TRUE);
+    EnableWindow(GetDlgItem(window, 105), TRUE);
+    EnableWindow(GetDlgItem(window, 104), TRUE);
+    if (!error && result.action == DeviceAction::Save) {
+        EndDialog(window, IDOK);
+        return;
+    }
+    if (!error) {
+        wchar_t value[129]{};
+        if (*result.reply.password && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                result.reply.password, -1, value, 129)) {
+            SetDlgItemTextW(window, 102, value);
+            toggleEye(GetDlgItem(window, 102));
+        } else state.error = L"No hay contraseña guardada para este equipo.";
+        SecureZeroMemory(value, sizeof value);
+        InvalidateRect(GetDlgItem(window, 104), nullptr, FALSE);
+    }
+    InvalidateRect(window, nullptr, FALSE);
+}
 
 void updateFields(HWND dialog, DialogState& state) {
     for (int id = 102; id <= 105; ++id) {
@@ -41,7 +80,8 @@ void layoutDialog(HWND dialog, DialogState& state) {
     place(IDOK, 267, designHeight - 68, 205, 42);
     place(IDCANCEL, 28, designHeight - 68, 205, 42);
     place(101, 421, install ? 126.f : 102.f, 48, 24);
-    if (account) ShowWindow(GetDlgItem(dialog, 101), SW_HIDE);
+    if (account || state.remote) ShowWindow(GetDlgItem(dialog, 101), SW_HIDE);
+    if (state.remote) SendDlgItemMessageW(dialog, 102, EM_SETREADONLY, TRUE, 0);
     if (!install) {
         const int size = static_cast<int>(16 * u);
         state.font = editFont(size);
@@ -74,30 +114,58 @@ void paintDialog(HDC dc, REAL w, REAL h, const DialogState& state) {
               RectF(28 * u, y * u, width * u, height * u), StringAlignmentNear);
     };
     line(16, 40, install ? 19.f : 22.f, install ? L"¿Instalar Kairos Remote en este equipo?" :
-         account ? L"Iniciar sesión" : L"Acceso sin confirmación", kTexto, true);
+         state.remote ? L"Contraseña de Mis equipos" : account ? L"Iniciar sesión" : L"Acceso sin confirmación", kTexto, true);
     if (install) {
         line(56, 56, 14, L"Accedé desde el menú Inicio con el mismo ID. La instalación es solo para tu usuario de Windows.", kTenue);
         line(120, 36, 15, L"No volver a preguntar", kTexto, true, 380);
     } else {
-        if (account) line(51, 28, 14, L"Vinculá este equipo a tu cuenta del panel.", kTenue);
+        if (state.remote) {
+            line(51, 32, 16, (L"ID " + formatear_codigo(state.code)).c_str(), accent(), true);
+            line(85, 42, 14, L"El ojo consulta la clave del panel. Guardar no cambia la contraseña configurada en el equipo remoto.", kTenue);
+        } else if (account) line(51, 28, 14, L"Vinculá este equipo a tu cuenta del panel.", kTenue);
         else {
             line(48, 46, 14, L"Quien conozca la contraseña podrá ver y controlar el equipo y compartir el portapapeles.", kTenue);
             line(96, 36, 15, L"Permitir acceso con contraseña", kTexto, true, 380);
         }
         for (int i = 0; i < 2; ++i) {
-            const wchar_t* label = account ? (i ? L"Contraseña del panel" : L"Usuario") :
+            const wchar_t* label = state.remote ? (i ? L"Nueva contraseña" : L"Contraseña guardada") :
+                                    account ? (i ? L"Contraseña del panel" : L"Usuario") :
                                              (i ? L"Confirmar contraseña" : L"Contraseña de acceso");
             line(state.fields[i].Y / u - 28, 26, 13, label, state.enabled || account ? kTexto : kTenue, true);
             fieldSurface(g, state.fields[i], GetFocus() == GetDlgItem(GetActiveWindow(), 102 + i));
         }
     }
-    const wchar_t* hint = account ? L"La contraseña no se guarda en el equipo." : install ? L"" :
+    const wchar_t* hint = state.pending ? L"Consultando al panel…" :
+        state.remote ? L"Guardá el campo vacío para borrar la contraseña del panel." :
+        account ? L"La contraseña no se guarda en el equipo." : install ? L"" :
         !state.enabled ? L"Cada solicitud requerirá tu autorización." :
         state.hadAccess ? L"Dejá ambos campos vacíos para conservar la contraseña." : L"Mínimo 8 caracteres. Máximo 128 bytes en UTF-8.";
     line(h / u - 119, 46, 13.5f, state.error ? state.error : hint, state.error ? 0xff91a5 : kTenue);
 }
 
 bool submitDialog(HWND window, DialogState& state) {
+    if (state.remote) {
+        if (state.pending) return false;
+        Password password;
+        if (!password.read(GetDlgItem(window, 103))) state.error = L"El máximo es de 128 bytes en UTF-8.";
+        else if (std::any_of(password.bytes, password.bytes + password.size,
+                 [](unsigned char c) { return c < 32 || c == 127; }))
+            state.error = L"La contraseña no admite caracteres de control.";
+        else if (!password.size && MessageBoxW(window, L"¿Borrar la contraseña guardada en el panel?",
+                 L"Mis equipos", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return false;
+        else {
+            char value[129]{};
+            std::memcpy(value, password.bytes, password.size);
+            state.pending = requestDevices(DeviceAction::Save, state.code, value);
+            SecureZeroMemory(value, sizeof value);
+            if (!state.pending) state.error = L"No se pudo solicitar el cambio al panel.";
+            else {
+                clearRemoteField(window, 102);
+                clearRemoteField(window, 103);
+            }
+        }
+        return false;  // el trabajador confirma el guardado
+    }
     if (state.mode == DialogMode::Install) {
         if (!installation::install()) state.error = L"No se pudo instalar. Verificá la carpeta de usuario.";
         else isInstalled = true;
@@ -125,17 +193,24 @@ INT_PTR CALLBACK dialogProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         SetWindowLongPtrW(window, DWLP_USER, lp);
         auto& state = *reinterpret_cast<DialogState*>(lp);
         const bool install = state.mode == DialogMode::Install;
-        SetWindowTextW(window, install ? L"Instalar Kairos Remote" :
+        if (state.remote) passwordDialog = window;
+        SetWindowTextW(window, state.remote ? L"Contraseña de Mis equipos" : install ? L"Instalar Kairos Remote" :
                        state.mode == DialogMode::Account ? L"Iniciar sesión" : L"Acceso sin confirmación");
         SetDlgItemTextW(window, IDOK, install ? L"Instalar" : state.mode == DialogMode::Account ? L"Iniciar sesión" : L"Guardar");
         SetDlgItemTextW(window, IDCANCEL, install ? L"Ahora no" : L"Cancelar");
         SetDlgItemTextW(window, 101, install ? L"No volver a preguntar" : L"Permitir acceso con contraseña");
         layoutDialog(window, state);
-        SetFocus(GetDlgItem(window, install ? IDCANCEL : state.mode == DialogMode::Account ? 102 : 101));
+        SetFocus(GetDlgItem(window, state.remote ? 103 : install ? IDCANCEL : state.mode == DialogMode::Account ? 102 : 101));
         return FALSE;
     }
     auto* state = reinterpret_cast<DialogState*>(GetWindowLongPtrW(window, DWLP_USER));
     if (!state) return FALSE;
+    if (msg == WM_DESTROY && state->remote) {
+        clearRemoteField(window, 102);
+        clearRemoteField(window, 103);
+        passwordDialog = nullptr;
+        if (state->pending) cancelDevices();
+    }
     if (msg == WM_ERASEBKGND) return TRUE;
     if (msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORSTATIC) return editColor(wp);
     if (msg == WM_PAINT) {
@@ -176,6 +251,13 @@ INT_PTR CALLBACK dialogProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     if (id == 101) {
         state->enabled = !state->enabled;
         updateFields(window, *state);
+    } else if (id == 104 && state->remote) {
+        if (GetWindowTextLengthW(GetDlgItem(window, 102))) clearRemoteField(window, 102);
+        else if (!state->pending) {
+            state->pending = requestDevices(DeviceAction::Reveal, state->code);
+            if (!state->pending) state->error = L"No se pudo consultar al panel.";
+        }
+        InvalidateRect(window, nullptr, FALSE);
     } else if (id == 104 || id == 105) {
         toggleEye(GetDlgItem(window, id - 2));
         InvalidateRect(GetDlgItem(window, id), nullptr, FALSE);
@@ -185,6 +267,13 @@ INT_PTR CALLBACK dialogProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             state->error = L"No se pudo guardar la preferencia.";
         else EndDialog(window, IDCANCEL);
     } else if (id == IDOK && submitDialog(window, *state)) EndDialog(window, IDOK);
+    if (state->remote && state->pending) {
+        EnableWindow(GetDlgItem(window, 103), FALSE);
+        EnableWindow(GetDlgItem(window, 105), FALSE);
+        EnableWindow(GetDlgItem(window, IDOK), FALSE);
+        EnableWindow(GetDlgItem(window, 104), FALSE);
+        InvalidateRect(window, nullptr, FALSE);
+    }
     if (state->error) InvalidateRect(window, nullptr, FALSE);
     return TRUE;
 }

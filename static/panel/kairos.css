@@ -212,6 +212,10 @@ a.kpi:hover { transform: translateY(-2px); border-color: var(--linea-2); }
         color: var(--suave); background: rgba(120, 190, 255, .07); border: 1px solid var(--linea); white-space: nowrap; }
 .chip.acento { color: var(--cian); border-color: rgba(0, 229, 255, .25); background: rgba(0, 229, 255, .07); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.presencia { display: inline-flex; flex-direction: column; align-items: flex-start; max-width: 100%; vertical-align: middle; }
+.presencia .estado { white-space: normal; overflow-wrap: normal; }
+.presencia .estado::before { flex-shrink: 0; }
+.bateria .ico { color: var(--cian); }
 
 /* ---- Botones y campos ------------------------------------------------------------ */
 .boton {
@@ -234,6 +238,13 @@ a.kpi:hover { transform: translateY(-2px); border-color: var(--linea-2); }
 .boton.ancho { width: 100%; }
 .boton[disabled] { opacity: .5; pointer-events: none; }
 .copiado { color: var(--verde) !important; border-color: rgba(25, 227, 160, .5) !important; }
+.aviso-copia { position: fixed; z-index: 60; bottom: max(24px, env(safe-area-inset-bottom)); left: 50%;
+               transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px);
+               pointer-events: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.aviso-copia:not(:empty) { padding: 12px 20px; color: var(--verde); border: 1px solid rgba(25, 227, 160, .5);
+                           border-radius: 14px; background: rgba(7, 18, 40, .96); backdrop-filter: blur(14px);
+                           box-shadow: 0 8px 32px rgba(0, 0, 0, .4), inset 0 1px rgba(255, 255, 255, .12); }
+.aviso-copia.error { color: #ff8297; border-color: var(--rojo); }
 
 label { display: block; color: var(--suave); font-size: 13px; font-weight: 550; margin-bottom: 7px; }
 input[type=text], input[type=tel], input[type=password], input[type=email], input[type=number], input[type=search], select, textarea {

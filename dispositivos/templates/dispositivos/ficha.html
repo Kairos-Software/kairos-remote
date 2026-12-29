@@ -11,7 +11,7 @@
     <h1>{{ equipo.alias|default:equipo.nombre_equipo|default:"Sin nombre" }}</h1>
     <div class="meta">
       {% if equipo.cuenta %}<span class="chip"><svg class="ico s"><use href="#i-usuario"/></svg>Cuenta · {{ equipo.cuenta.username }}</span>{% endif %}
-      {% if equipo.baja %}<span class="estado baja">Dado de baja</span>{% elif equipo.en_linea %}<span class="estado en-linea">En línea</span>{% else %}<span class="estado">Sin conexión</span>{% endif %}
+      {% include 'dispositivos/presencia.html' with device=equipo disabled_label='Dado de baja' only %}
       {% if equipo.cliente %}<span class="chip"><svg class="ico s"><use href="#i-clientes"/></svg>{{ equipo.cliente }}</span>{% else %}<span class="chip" style="color:var(--ambar)">Sin cliente asignado</span>{% endif %}
       {% if equipo.ultima_senal %}<span class="chip"><svg class="ico s"><use href="#i-reloj"/></svg>Última señal hace {{ equipo.ultima_senal|timesince }}</span>{% endif %}
     </div>
@@ -31,7 +31,7 @@
       <div><h2>Datos técnicos</h2><p>Los informa la aplicación en cada señal. No se editan a mano.</p></div></div>
     <div class="datos-tec">
       <div class="dato"><svg class="ico"><use href="#i-equipo"/></svg><div><span>Nombre del equipo</span><b>{{ equipo.nombre_equipo|default:"—" }}</b></div></div>
-      <div class="dato"><svg class="ico"><use href="#i-ajustes"/></svg><div><span>Sistema</span><b>{{ equipo.version_sistema|default:equipo.get_sistema_display|default:"—" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-ajustes"/></svg><div><span>Sistema</span><b>{{ equipo.sistema_legible|default:"—" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-chip"/></svg><div><span>Arquitectura</span><b>{{ equipo.get_arquitectura_display|default:"—" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-cpu"/></svg><div><span>Procesador</span><b>{{ equipo.procesador|default:"Sin informar" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-memoria"/></svg><div><span>Memoria RAM</span><b>{{ equipo.memoria|default:"Sin informar" }}</b></div></div>
@@ -124,7 +124,7 @@
     <section class="tarjeta{% if not equipo.baja %} zona-riesgo{% endif %}">
       <div class="tarjeta-titulo"><span class="icono-caja {% if equipo.baja %}verde{% else %}rojo{% endif %}"><svg class="ico"><use href="#{% if equipo.baja %}i-rayo{% else %}i-alerta{% endif %}"/></svg></span>
         <div><h2>{% if equipo.baja %}Reactivar equipo{% else %}Dar de baja{% endif %}</h2>
-        <p>{% if equipo.baja %}El equipo vuelve a recibir señales con el mismo ID.{% else %}Deja de aceptar señales de este equipo. Su ID queda reservado y nunca se reutiliza.{% endif %}</p></div></div>
+        <p>{% if equipo.baja %}El equipo vuelve a recibir señales con el mismo ID.{% else %}Deja de aceptar señales de este equipo. Conserva su ID y su historial mientras esté de baja.{% endif %}</p></div></div>
       <form method="post" action="{% url 'cambiar_baja' equipo.pk %}" class="pila">{% csrf_token %}
         <label class="confirmar"><input type="checkbox" name="confirmo" value="si" required> Confirmo esta acción</label>
         <button class="boton {% if equipo.baja %}secundario{% else %}peligro{% endif %}" type="submit">{% if equipo.baja %}Reactivar{% else %}Dar de baja{% endif %}</button>

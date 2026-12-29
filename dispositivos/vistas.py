@@ -1,17 +1,15 @@
 """Vistas del panel web (personal autorizado). Los permisos se verifican en cada vista del
 servidor, no solo ocultando botones."""
-import logging
 import re
 
 from cryptography.fernet import InvalidToken
 
-from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import connection, transaction
-from django.db.models import Count, Q, ProtectedError
+from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
@@ -19,11 +17,11 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .forms import EquipoForm, FiltroEquiposForm
-from .models import Cliente, Equipo
-from .secretos import cipher
+from relay.models import Sesion
 
-audit = logging.getLogger('dispositivos.auditoria')
+from .forms import EquipoForm, FiltroEquiposForm
+from .models import Cliente, Equipo, online_cutoff
+from .secretos import audit_password, cipher
 
 
 @login_required
@@ -49,7 +47,8 @@ def equipment_page(request):
     # El listado no necesita discos, cuentas del sistema ni secretos de la ficha.
     base = Equipo.objects.select_related('cliente', 'cuenta').only(
         'alias', 'nombre_equipo', 'codigo', 'baja', 'sistema', 'version_sistema', 'arquitectura',
-        'ultima_senal', 'cliente__apellido', 'cliente__nombre', 'cliente__numero', 'cuenta__username')
+        'ultima_senal', 'en_linea_desde', 'bateria', 'cargando',
+        'cliente__apellido', 'cliente__nombre', 'cliente__numero', 'cuenta__username')
     lista = base.activos()
     if filtro.is_valid():
         if filtro.cleaned_data['estado'] == 'baja':
@@ -67,7 +66,7 @@ def equipment_page(request):
         if filtro.cleaned_data['cliente']:
             lista = lista.filter(cliente=filtro.cleaned_data['cliente'])
         estado = filtro.cleaned_data['estado']
-        limite = timezone.now() - timezone.timedelta(seconds=settings.KAIROS['ONLINE_SEGUNDOS'])
+        limite = online_cutoff(timezone.now())
         if estado == 'en_linea':
             lista = lista.filter(ultima_senal__gte=limite)
         elif estado == 'sin_conexion':
@@ -170,8 +169,7 @@ def reveal(request, pk):
         value = cipher().decrypt(bytes(token)).decode()
     except (InvalidToken, ValueError):
         return JsonResponse({'error': 'no_disponible'}, status=503)
-    audit.warning('Consulta de contraseña · usuario=%r pk=%s equipo=%s tipo=%s',
-                  request.user.get_username(), request.user.pk, obj.codigo, key)
+    audit_password(request.user, obj, key)
     return JsonResponse({'clave': value})
 
 
@@ -232,15 +230,12 @@ def equipment_action(request):
         if request.POST.get('confirmo') != 'si':
             messages.error(request, 'Confirmá la eliminación para continuar.')
             return back
-        try:
-            with transaction.atomic(), connection.cursor() as cursor:
-                cursor.execute("SET LOCAL kairos.eliminar_equipo = 'si'")
-                count, _ = rows.delete()
-                cursor.execute("SET LOCAL kairos.eliminar_equipo = 'no'")
-        except ProtectedError:
-            messages.error(request, 'No se eliminó ningún equipo. Hay equipos con historial de sesiones. '
-                                    'Podés desactivarlos para conservar ese historial.')
-            return back
-        result = 'Equipos eliminados'
+        sessions, _ = Sesion.objects.filter(Q(tecnico_id__in=ids) | Q(receptor_id__in=ids)).delete()
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL kairos.eliminar_equipo = 'si'")
+            count, _ = rows.delete()
+            cursor.execute("SET LOCAL kairos.eliminar_equipo = 'no'")
+        messages.success(request, f'Equipos eliminados · {count}. Sesiones eliminadas · {sessions}.')
+        return back
     messages.success(request, f'{result} · {count}')
     return back

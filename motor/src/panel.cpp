@@ -180,7 +180,12 @@ bool iequals(const char* a, size_t alen, const char* b) {
     return true;
 }
 
-// Lector JSON mínimo: solo lo necesario para un objeto plano, con límite de anidamiento.
+struct Wipe {
+    std::string& text;
+    ~Wipe() { for (char& c : text) const_cast<volatile char&>(c) = 0; }
+};
+
+// Lector JSON con límite de anidamiento.
 struct Json {
     const char* p;
     const char* end;
@@ -227,11 +232,12 @@ struct Json {
         }
         return true;
     }
-    bool string(std::string* out) {
+    bool string(std::string* out, size_t limit = SIZE_MAX) {
         if (p >= end || *p != '"') return false;
         ++p;
         while (p < end) {
             const unsigned char c = static_cast<unsigned char>(*p++);
+            if (out && out->size() > limit) return false;
             if (c == '"') return true;
             if (c < 0x20) return false;
             if (c != '\\') {
@@ -260,7 +266,7 @@ struct Json {
         }
         return false;
     }
-    // Número JSON. Si es entero sin signo de hasta 10 cifras, lo devuelve en *value.
+    // Número JSON. Si es entero sin signo representable, lo devuelve en *value.
     bool number(uint64_t* value, bool* is_uint) {
         const char* start = p;
         *is_uint = true;
@@ -271,10 +277,10 @@ struct Json {
         }
         if (p >= end || *p < '0' || *p > '9') return false;
         if (*p == '0' && p + 1 < end && p[1] >= '0' && p[1] <= '9') return false;  // sin ceros a la izquierda
-        int digits = 0;
         while (p < end && *p >= '0' && *p <= '9') {
-            if (++digits > 10) *is_uint = false;
-            if (*is_uint) *value = *value * 10 + static_cast<uint64_t>(*p - '0');
+            const unsigned digit = static_cast<unsigned>(*p - '0');
+            if (*value > (UINT64_MAX - digit) / 10) *is_uint = false;
+            if (*is_uint) *value = *value * 10 + digit;
             ++p;
         }
         if (p < end && *p == '.') {
@@ -291,6 +297,42 @@ struct Json {
             while (p < end && *p >= '0' && *p <= '9') ++p;
         }
         return p > start;
+    }
+    bool take(const char* token) {
+        ws();
+        return lit(token);
+    }
+    bool boolean(int& result) {
+        if (lit("true")) result = 1;
+        else if (lit("false")) result = 0;
+        else return false;
+        return true;
+    }
+    template<class T>
+    bool integer(T& result, uint64_t maximum) {
+        uint64_t n;
+        bool ok;
+        if (!number(&n, &ok) || !ok || n > maximum) return false;
+        result = static_cast<T>(n);
+        return true;
+    }
+    template<size_t N>
+    bool text(char (&result)[N]) {
+        std::string value;
+        value.reserve(N + 4);  // también cubre el último escape Unicode antes de rechazar un exceso
+        Wipe wipe{value};
+        if (!string(&value, N - 1) || !valid_utf8(reinterpret_cast<const uint8_t*>(value.data()), value.size()))
+            return false;
+        for (unsigned char c : value) if (c < 32 || c == 127) return false;
+        std::memcpy(result, value.c_str(), value.size() + 1);
+        return true;
+    }
+    bool field(std::string& key) {
+        ws();
+        key.clear();
+        if (!string(&key, 32) || !take(":")) return false;
+        ws();
+        return true;
     }
     bool skip(int depth) {
         if (depth > kMaxJsonDepth) return false;
@@ -332,6 +374,67 @@ struct Json {
         return number(&v, &u);
     }
 };
+
+bool read_device(Json& j, kr_panel_device& d) {
+    if (!j.take("{")) return false;
+    d = {};
+    d.online_seconds = d.last_seen_seconds = d.battery = d.charging = -1;
+    static const char* const names[] = {"codigo", "nombre", "alias", "sistema", "version_sistema", "cliente",
+        "en_linea", "en_linea_segundos", "ultima_senal_segundos", "bateria", "cargando", "tiene_clave", "version_kairos"};
+    constexpr unsigned fields = sizeof names / sizeof *names;
+    unsigned seen = 0;
+    std::string key;
+    do {
+        if (!j.field(key)) return false;
+        unsigned i = 0;
+        while (i < fields && key != names[i]) ++i;
+        if (i == fields || (seen & (1u << i))) return false;
+        seen |= 1u << i;
+        bool ok = false;
+        switch (i) {
+            case 0: ok = j.integer(d.code, kMaxCode) && d.code >= kMinCode; break;
+            case 1: ok = j.text(d.name); break;
+            case 2: ok = j.text(d.alias); break;
+            case 3: ok = j.text(d.system); break;
+            case 4: ok = j.text(d.system_version); break;
+            case 5: ok = j.text(d.client); break;
+            case 6: ok = j.boolean(d.online); break;
+            case 7: ok = j.lit("null") || j.integer(d.online_seconds, INT64_MAX); break;
+            case 8: ok = j.lit("null") || j.integer(d.last_seen_seconds, INT64_MAX); break;
+            case 9: ok = j.lit("null") || j.integer(d.battery, 100); break;
+            case 10: ok = j.lit("null") || j.boolean(d.charging); break;
+            case 11: ok = j.boolean(d.has_password); break;
+            case 12: ok = j.text(d.kairos_version); break;
+        }
+        if (!ok) return false;
+    } while (j.take(","));
+    return seen == (1u << fields) - 1 && j.take("}");
+}
+
+bool read_devices(Json& j, kr_device_op op, int status, kr_panel_device* devices,
+                  size_t capacity, kr_device_reply& reply) {
+    if (!j.take("{")) return false;
+    std::string key;
+    if (status != 200) {
+        if (status < 400 || status > 599 || !j.field(key) || key != "error" || !j.text(reply.error) ||
+            !*reply.error) return false;
+    } else if (op == KR_DEVICE_VIEW) {
+        if (!j.field(key) || key != "clave" || !j.text(reply.password)) return false;
+    } else if (op == KR_DEVICE_LIST) {
+        if (!j.field(key) || key != "equipos" || !j.take("[")) return false;
+        if (!j.take("]")) {
+            do {
+                if (reply.count >= capacity || reply.count >= KR_PANEL_MAX_DEVICES ||
+                    !read_device(j, devices[reply.count])) return false;
+                ++reply.count;
+            } while (j.take(","));
+            if (!j.take("]")) return false;
+        }
+    }
+    if (!j.take("}")) return false;
+    j.ws();
+    return j.p == j.end;
+}
 
 kr_status parse_body(const char* body, size_t len, kr_panel_reply* reply) {
     Json j{body, body + len};
@@ -508,6 +611,17 @@ extern "C" kr_status kr_panel_build_hardware_request(kr_panel_op op, const char*
             return KR_ERR_ARGUMENT;
         }
     }
+    if (op == KR_PANEL_HEARTBEAT && inventory) {
+        if (inventory->has_battery == 0) {
+            if (body.size() > 1) body += ',';
+            body += R"("bateria":null,"cargando":null)";
+        } else {
+            if (inventory->has_battery != 1 || inventory->battery < 0 || inventory->battery > 100 ||
+                (inventory->charging != 0 && inventory->charging != 1)) return KR_ERR_ARGUMENT;
+            add_number(body, "bateria", static_cast<unsigned>(inventory->battery));
+            body += inventory->charging ? R"(,"cargando":true)" : R"(,"cargando":false)";
+        }
+    }
     if (!add_hardware(body, hardware)) return KR_ERR_ARGUMENT;
     body.push_back('}');
 
@@ -525,10 +639,7 @@ extern "C" kr_status kr_panel_build_account_request(const char* host, const uint
     if (!any) return KR_ERR_ARGUMENT;
     std::string body;
     body.reserve(2048);
-    struct Wipe {
-        std::string& text;
-        ~Wipe() { for (char& c : text) const_cast<volatile char&>(c) = 0; }
-    } wipe{body};
+    Wipe wipe{body};
     body = "{";
     if (username) {
         if (!*username || !*password) return KR_ERR_ARGUMENT;
@@ -543,14 +654,38 @@ extern "C" kr_status kr_panel_build_account_request(const char* host, const uint
                    body, out, out_size, written);
 } catch (...) { return KR_ERR_SYSTEM; }
 
-extern "C" kr_status kr_panel_parse_response(const uint8_t* data, size_t size, int peer_closed,
-                                             kr_panel_reply* reply) {
-    if (reply == nullptr || (data == nullptr && size != 0)) return KR_ERR_ARGUMENT;
-    *reply = {};
-    reply->code = 0;
-    reply->interval = kDefaultInterval;
-    reply->is_new = 0;
-    if (size > KR_PANEL_MAX_RESPONSE) return KR_ERR_FORMAT;
+extern "C" kr_status kr_panel_build_device_request(kr_device_op op, const char* host, const uint8_t* token,
+    uint32_t code, const char* password, char* out, size_t out_size, size_t* written) try {
+    if (written) *written = 0;
+    if (!written || !out || !host || !valid_host(host) || !token ||
+        (op != KR_DEVICE_LIST && op != KR_DEVICE_VIEW && op != KR_DEVICE_SAVE) ||
+        (op == KR_DEVICE_LIST ? code != 0 : code < kMinCode || code > kMaxCode) ||
+        (op == KR_DEVICE_SAVE) != (password != nullptr)) return KR_ERR_ARGUMENT;
+    uint8_t any = 0;
+    for (size_t i = 0; i < KR_DEVICE_TOKEN_SIZE; ++i) any |= token[i];
+    if (!any) return KR_ERR_ARGUMENT;
+    std::string body;
+    body.reserve(512);
+    Wipe wipe{body};
+    body += '{';
+    if (op != KR_DEVICE_LIST) {
+        add_number(body, "codigo", code);
+        if (op == KR_DEVICE_VIEW) body += R"(,"accion":"ver")";
+        else {
+            body += R"(,"accion":"guardar","clave":")";
+            if (std::strlen(password) > 128 || !append_json_text(body, password, 128, true)) return KR_ERR_ARGUMENT;
+            body += '"';
+        }
+    }
+    body += '}';
+    return request(op == KR_DEVICE_LIST ? "/api/v1/equipos" : "/api/v1/equipos/clave",
+                   host, token, nullptr, body, out, out_size, written);
+} catch (...) { return KR_ERR_SYSTEM; }
+
+namespace {
+kr_status read_http(const uint8_t* data, size_t size, int peer_closed, size_t limit, int& status,
+                    const char*& body, size_t& body_len) {
+    if (size > limit) return KR_ERR_FORMAT;
 
     const char* text = reinterpret_cast<const char*>(data);
     // Fin de las cabeceras.
@@ -576,7 +711,7 @@ extern "C" kr_status kr_panel_parse_response(const uint8_t* data, size_t size, i
         if (text[i] < '0' || text[i] > '9') return KR_ERR_FORMAT;
     }
     if (text[12] != ' ' && text[12] != '\r') return KR_ERR_FORMAT;
-    const int status = (text[9] - '0') * 100 + (text[10] - '0') * 10 + (text[11] - '0');
+    status = (text[9] - '0') * 100 + (text[10] - '0') * 10 + (text[11] - '0');
     if (status < 100) return KR_ERR_FORMAT;
 
     // Cabeceras: solo interesan Content-Length y que no haya Transfer-Encoding.
@@ -604,7 +739,7 @@ extern "C" kr_status kr_panel_parse_response(const uint8_t* data, size_t size, i
                 if (*d < '0' || *d > '9') return KR_ERR_FORMAT;
                 n = n * 10 + static_cast<size_t>(*d - '0');
             }
-            if (n > KR_PANEL_MAX_RESPONSE || (has_length && n != content_length)) return KR_ERR_FORMAT;
+            if (n > limit - header_end || (has_length && n != content_length)) return KR_ERR_FORMAT;
             has_length = true;
             content_length = n;
         }
@@ -612,7 +747,7 @@ extern "C" kr_status kr_panel_parse_response(const uint8_t* data, size_t size, i
     }
 
     const size_t available = size - header_end;
-    size_t body_len = available;
+    body_len = available;
     if (has_length) {
         if (available < content_length) return peer_closed ? KR_ERR_FORMAT : KR_NEED_MORE;
         body_len = content_length;
@@ -620,12 +755,49 @@ extern "C" kr_status kr_panel_parse_response(const uint8_t* data, size_t size, i
         return KR_NEED_MORE;  // sin Content-Length el cuerpo termina con el cierre
     }
 
+    body = text + header_end;
+    return KR_OK;
+}
+}  // namespace
+
+extern "C" kr_status kr_panel_parse_device_response(kr_device_op op, const uint8_t* data, size_t size,
+    int peer_closed, kr_panel_device* devices, size_t capacity, kr_device_reply* reply) try {
+    if (!reply) return KR_ERR_ARGUMENT;
+    *reply = {};
+    if ((!data && size) || (op == KR_DEVICE_LIST && !devices) ||
+        (op != KR_DEVICE_LIST && op != KR_DEVICE_VIEW && op != KR_DEVICE_SAVE)) return KR_ERR_ARGUMENT;
+    int status;
+    const char* body;
+    size_t len;
+    const size_t limit = op == KR_DEVICE_LIST ? KR_PANEL_MAX_DEVICE_RESPONSE : KR_PANEL_MAX_RESPONSE;
+    const auto result = read_http(data, size, peer_closed, limit, status, body, len);
+    if (result != KR_OK) return result;
+    Json j{body, body + len};
+    if (j.end != reinterpret_cast<const char*>(data) + size ||
+        !read_devices(j, op, status, devices, capacity, *reply)) {
+        *reply = {};
+        return KR_ERR_FORMAT;
+    }
+    reply->http_status = status;
+    return KR_OK;
+} catch (...) { *reply = {}; return KR_ERR_SYSTEM; }
+
+extern "C" kr_status kr_panel_parse_response(const uint8_t* data, size_t size, int peer_closed,
+                                             kr_panel_reply* reply) {
+    if (!reply || (!data && size)) return KR_ERR_ARGUMENT;
+    *reply = {};
+    reply->interval = kDefaultInterval;
+    int status;
+    const char* body;
+    size_t body_len;
+    const auto result = read_http(data, size, peer_closed, KR_PANEL_MAX_RESPONSE, status, body, body_len);
+    if (result != KR_OK) return result;
     if (status < 200 || status > 299) {
         reply->http_status = status;  // los errores no necesitan cuerpo
         return KR_OK;
     }
     kr_status st;
-    try { st = parse_body(text + header_end, body_len, reply); }
+    try { st = parse_body(body, body_len, reply); }
     catch (...) { st = KR_ERR_SYSTEM; }
     if (st != KR_OK) {
         *reply = {};

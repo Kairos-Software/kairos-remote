@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(KairosMotor VERSION 0.5.0 LANGUAGES C CXX)
+project(KairosMotor VERSION 0.5.1 LANGUAGES C CXX)
 
 # Requisito del propietario: Windows Vista SP2+ (x86 y x64) y Android 7 (API 24). Ver REQUISITOS.md
 # y DECISION-TECNOLOGIA.md (entrada 020).

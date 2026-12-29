@@ -6,6 +6,8 @@
 #include <windows.h>
 
 #include <string>
+#include <memory>
+#include <vector>
 
 enum class Estado {
     Iniciando,
@@ -41,3 +43,16 @@ void detener_trabajador(DWORD espera_ms);
 Vista leer_vista();
 // Ambos argumentos nulos solicitan cerrar sesión.
 bool change_account(const char* user, const char* password);
+
+// Una sola entrega por pedido. La contraseña no forma parte de las copias de Vista.
+enum class DeviceAction { List, Connect, Reveal, Save };
+struct DeviceResult {
+    DeviceAction action = DeviceAction::List;
+    uint32_t code = 0;
+    kr_device_reply reply{};
+    std::vector<kr_panel_device> devices;
+    ~DeviceResult() { SecureZeroMemory(reply.password, sizeof reply.password); }
+};
+bool requestDevices(DeviceAction action, uint32_t code = 0, const char* password = nullptr);
+std::unique_ptr<DeviceResult> takeDeviceResult();
+void cancelDevices();

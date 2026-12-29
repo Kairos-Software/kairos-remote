@@ -25,12 +25,40 @@ void render(int w, int h, const std::wstring& name, Paint paint) {
     ReleaseDC(nullptr, screen);
 }
 
-void dialog_test(DialogMode mode) {
+void dialog_test(DialogMode mode, bool remote = false) {
     DialogState state{mode, 0};
+    if (remote) {
+        state.enabled = state.remote = true;
+        state.code = 960833734;
+    }
     HWND window = CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(100), g_principal,
                                       dialogProc, reinterpret_cast<LPARAM>(&state));
     CHECK(window);
-    if (mode == DialogMode::Access) {
+    if (remote) {
+        CHECK(GetWindowLongW(GetDlgItem(window, 102), GWL_STYLE) & ES_READONLY);
+        SendMessageW(window, WM_COMMAND, 104, 0);
+        CHECK(state.error && !state.pending);  // no hay trabajador en esta prueba
+        state.pending = true;
+        DeviceResult result;
+        result.action = DeviceAction::Reveal;
+        result.code = state.code;
+        result.reply.http_status = 403;
+        strcpy_s(result.reply.error, "sin_permiso");
+        finishPasswordRequest(result, deviceError(result.reply));
+        CHECK(!state.pending && state.error && std::wcsstr(state.error, L"permiso"));
+        CHECK(!GetWindowTextLengthW(GetDlgItem(window, 102)));
+        state.pending = true;
+        strcpy_s(result.reply.password, "prueba");
+        finishPasswordRequest(result, nullptr);
+        CHECK(GetWindowTextLengthW(GetDlgItem(window, 102)) == 6);
+        SendMessageW(window, WM_COMMAND, 104, 0);
+        CHECK(!GetWindowTextLengthW(GetDlgItem(window, 102)));
+        CHECK(SendDlgItemMessageW(window, 102, EM_GETPASSWORDCHAR, 0, 0) == L'•');
+        SetDlgItemTextW(window, 103, L"contraseña de prueba");
+        CHECK(!submitDialog(window, state) && state.error);
+        clearRemoteField(window, 103);
+        state.error = nullptr;
+    } else if (mode == DialogMode::Access) {
         CHECK(!IsWindowEnabled(GetDlgItem(window, 102)));
         SendMessageW(window, WM_COMMAND, 101, 0);
         CHECK(state.enabled && IsWindowEnabled(GetDlgItem(window, 102)));
@@ -47,7 +75,7 @@ void dialog_test(DialogMode mode) {
     }
     RECT r{};
     GetClientRect(window, &r);
-    render(r.right, r.bottom, L"dialog-" + std::to_wstring(static_cast<int>(mode)), [&](HDC dc) {
+    render(r.right, r.bottom, remote ? L"dialog-equipo" : L"dialog-" + std::to_wstring(static_cast<int>(mode)), [&](HDC dc) {
         paintDialog(dc, static_cast<REAL>(r.right), static_cast<REAL>(r.bottom), state);
         for (int id : {101, 104, 105, IDOK, IDCANCEL}) {
             HWND child = GetDlgItem(window, id);
@@ -65,6 +93,101 @@ void dialog_test(DialogMode mode) {
     });
     DestroyWindow(window);
     if (state.font) DeleteObject(state.font);
+}
+
+void testPaste() {
+    std::wstring code;
+    for (auto valid : {L"960833734", L" 960 833 734 ", L"960-833.734", L"960\t833 734\r\n"}) {
+        CHECK(parsePastedCode(valid, wcslen(valid) + 1, code) && code == L"960833734");
+    }
+    for (auto bad : {L"", L"000000000", L"96083373", L"9608337345", L"96083373a", L"ID 960833734", L"１23456789"})
+        CHECK(!parsePastedCode(bad, wcslen(bad) + 1, code) && code == L"960833734");
+    CHECK(!parsePastedCode(L"123456789", 9, code) && !parsePastedCode(nullptr, 0, code));
+}
+
+void testDevicePage() {
+    CHECK(elapsedText(0) == L"menos de un minuto" && elapsedText(60) == L"1 minuto");
+    CHECK(elapsedText(3599) == L"59 minutos" && elapsedText(3600) == L"1 hora");
+    CHECK(elapsedText(10800) == L"3 horas" && elapsedText(86400) == L"1 día");
+    CHECK(elapsedText(172800) == L"2 días" && elapsedText(2592000) == L"1 mes");
+    CHECK(elapsedText(5184000) == L"2 meses" && elapsedText(31536000) == L"1 año");
+    CHECK(elapsedText(63072000) == L"2 años");
+    Vista view;
+    view.account = L"soporte.demo";
+    view.estado = Estado::EnLinea;
+    page = 2;
+    settingsOpen = false;
+    devices.active = true;
+    devices.account = view.account;
+    const char* names[] = {"CAJA-01", "Depósito central", "Tablet de recepción", "Mostrador", "Oficina norte"};
+    const char* clients[] = {"Estudio Sur", "Mercado del Centro", "Farmacia Avenida", "Óptica Norte", "Librería Río"};
+    for (unsigned i = 0; i < 15; ++i) {
+        kr_panel_device d{};
+        d.code = 960833734 + i * 1021;
+        strcpy_s(d.name, names[i % 5]);
+        strcpy_s(d.client, clients[i % 5]);
+        strcpy_s(d.system, i % 5 == 2 ? "android" : "windows");
+        strcpy_s(d.system_version, i % 5 == 2 ? "13" : "10.0.19044");
+        strcpy_s(d.kairos_version, "0.5.0");
+        d.online = i % 3 != 1;
+        d.online_seconds = i == 0 ? 10800 : 420;
+        d.last_seen_seconds = 172800;
+        d.battery = i % 3 == 0 ? 87 : i % 3 == 2 ? 41 : -1;
+        d.charging = d.battery < 0 ? -1 : i % 3 == 0;
+        devices.list.push_back(d);
+    }
+    CHECK(matchesDevice(devices.list[1], L"depósito") && matchesDevice(devices.list[0], L"960 833"));
+    CHECK(!matchesDevice(devices.list[0], L"lejos"));
+    for (const SIZE size : {SIZE{1366,715}, SIZE{800,600}, SIZE{360,380}, SIZE{3840,2160}}) {
+        const int w = size.cx, h = size.cy;
+        render(w, h, L"equipos-" + std::to_wstring(w), [&](HDC dc) {
+            dibujar(dc, w, h, &view);
+        });
+        CHECK(!devices.rows.empty() && devices.matches == 15);
+        REAL bottom = devices.search.GetBottom();
+        for (const auto& row : devices.rows) {
+            CHECK(row.box.Y >= bottom && row.box.GetRight() <= w && row.box.GetBottom() <= h);
+            CHECK(row.copy.X >= row.box.X && row.copy.GetRight() <= row.password.X &&
+                  row.password.GetRight() <= row.connect.X && row.connect.GetRight() <= row.box.GetRight());
+            CHECK(row.connect.GetBottom() <= row.box.GetBottom());
+            CHECK(deviceHit(row.copy.X + 1, row.copy.Y + 1) == 20 + static_cast<int>(row.index) * 4);
+            CHECK(deviceHit(row.box.X + 3, row.box.Y + 3) == 23 + static_cast<int>(row.index) * 4);
+            bottom = row.box.GetBottom();
+        }
+        CHECK(devices.next.Y >= bottom && devices.next.GetBottom() <= h);
+        const auto row = devices.rows.front().box;
+        clickDevice(g_principal, row.X + 3, row.Y + 3, false);
+        CHECK(devices.clickedCode == devices.list.front().code);
+        devices.clickedCode = 123456789;
+        clickDevice(g_principal, row.X + 3, row.Y + 3, true);
+        CHECK(devices.notice.empty());
+        devices.clickedCode = devices.list.front().code;
+        clickDevice(g_principal, row.X + 3, row.Y + 3, true);
+        CHECK(!devices.notice.empty());  // sin relay de prueba
+        devices.notice.clear();
+        scrollDevices(g_principal, 1);
+        CHECK(devices.first == devices.perPage);
+        scrollDevices(g_principal, -1);
+    }
+    deviceDpi = 1.5f;
+    render(800, 600, L"equipos-800-dpi150", [&](HDC dc) { dibujar(dc, 800, 600, &view); });
+    CHECK(!devices.rows.empty() && devices.rows.back().box.GetBottom() <= devices.next.Y);
+    deviceDpi = 0;
+    devices.list.clear();
+    devices.loading = true;
+    render(800, 600, L"equipos-cargando", [&](HDC dc) { dibujar(dc, 800, 600, &view); });
+    CHECK(devices.rows.empty() && devices.login.Width == 0);
+    devices.loading = false;
+    render(800, 600, L"equipos-vacio", [&](HDC dc) { dibujar(dc, 800, 600, &view); });
+    CHECK(devices.rows.empty() && devices.login.Width == 0);
+    devices.error = deviceError(kr_device_reply{});
+    render(800, 600, L"equipos-error", [&](HDC dc) { dibujar(dc, 800, 600, &view); });
+    CHECK(devices.rows.empty() && devices.login.Width == 0);
+    view.account.clear();
+    render(800, 600, L"equipos-sin-cuenta", [&](HDC dc) { dibujar(dc, 800, 600, &view); });
+    CHECK(devices.login.Width > 0 && devices.rows.empty());
+    leaveDevices(g_principal);
+    page = 0;
 }
 }  // namespace
 
@@ -117,8 +240,11 @@ int main(int argc, char** argv) {
         }
     }
     for (auto mode : {DialogMode::Access, DialogMode::Install, DialogMode::Account}) dialog_test(mode);
+    dialog_test(DialogMode::Access, true);
+    testPaste();
+    testDevicePage();
     DestroyWindow(g_principal);
     if (homeFont) DeleteObject(homeFont);
     GdiplusShutdown(token);
-    std::printf("OK: Inicio, Ajustes y tres cuadros de diálogo\n");
+    std::printf("OK: Inicio, pegar ID, Ajustes, Mis equipos y cuatro cuadros de diálogo\n");
 }

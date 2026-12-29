@@ -25,28 +25,56 @@
   });
 
   // Copiar un ID u otro texto al portapapeles.
-  function copiar(texto) {
-    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(texto);
+  async function copiar(texto) {
+    // Algunos navegadores (o ventanas integradas) rechazan la API moderna: se prueba la clásica.
+    if (navigator.clipboard && window.isSecureContext) {
+      try { return await navigator.clipboard.writeText(texto); } catch (e) { /* sigue abajo */ }
+    }
     var t = document.createElement('textarea');
     t.value = texto;
     t.setAttribute('readonly', '');
     t.style.position = 'fixed';
     t.style.opacity = '0';
     document.body.appendChild(t);
-    t.select();
-    try { document.execCommand('copy'); } finally { t.remove(); }
-    return Promise.resolve();
+    try {
+      t.select();
+      if (!document.execCommand('copy')) throw new Error('No se pudo copiar');
+    } finally {
+      t.remove();
+    }
   }
-  document.addEventListener('click', function (e) {
-    var b = e.target.closest('[data-copiar]');
-    if (!b) return;
-    e.preventDefault();
-    copiar(b.getAttribute('data-copiar')).then(function () {
-      var previo = b.getAttribute('title');
-      b.classList.add('copiado');
-      b.setAttribute('title', 'Copiado');
-      setTimeout(function () { b.classList.remove('copiado'); b.setAttribute('title', previo || 'Copiar'); }, 1600);
-    });
+  const copyNotice = document.querySelector('.aviso-copia');
+  let copyTimer, copyButton, copyRequest = 0;
+  function clearCopyNotice() {
+    clearTimeout(copyTimer);
+    copyNotice.textContent = '';
+    if (copyButton) {
+      copyButton.classList.remove('copiado');
+      copyButton.querySelector('use').setAttribute('href', '#i-copiar');
+      copyButton = null;
+    }
+  }
+  document.addEventListener('click', async event => {
+    const button = event.target.closest('[data-copiar]');
+    if (!button) return;
+    event.preventDefault();
+    const request = ++copyRequest;
+    const text = button.dataset.copiar;
+    clearCopyNotice();
+    try {
+      await copiar(text);
+      if (request !== copyRequest) return;
+      copyButton = button;
+      button.classList.add('copiado');
+      button.querySelector('use').setAttribute('href', '#i-check');
+      copyNotice.classList.remove('error');
+      copyNotice.textContent = /^\d{9}$/.test(text) ? 'ID ' + text.match(/.{3}/g).join(' ') + ' copiado' : 'Copiado';
+    } catch {
+      if (request !== copyRequest) return;
+      copyNotice.classList.add('error');
+      copyNotice.textContent = 'No se pudo copiar';
+    }
+    copyTimer = setTimeout(clearCopyNotice, 2000);
   });
 
   // Nombre del archivo elegido en la carga de versiones.

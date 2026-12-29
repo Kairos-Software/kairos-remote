@@ -100,12 +100,12 @@
           <input type="checkbox" name="ids" value="{{ e.pk }}" aria-label="Seleccionar equipo {{ e.codigo_formateado }}">
           {% endif %}
           <span class="dispositivo-ico{% if e.en_linea %} en-linea{% endif %}"><svg class="ico"><use href="#{% if e.sistema == 'android' %}i-movil{% else %}i-equipo{% endif %}"/></svg></span>
-          <div><b>{{ e.alias|default:e.nombre_equipo|default:"Sin nombre" }}</b><small>{{ e.version_sistema|default:e.get_sistema_display|default:"—" }}{% if e.arquitectura %} · {{ e.arquitectura }}{% endif %}</small></div>
+          <div><b>{{ e.alias|default:e.nombre_equipo|default:"Sin nombre" }}</b><small>{{ e.sistema_legible|default:"—" }}{% if e.arquitectura %} · {{ e.arquitectura }}{% endif %}</small></div>
         </div></td>
         <td data-rotulo="Cliente">{% if e.cliente %}<span class="chip">{{ e.cliente }}</span>{% else %}<span class="chip" style="color:var(--ambar)">Sin asignar</span>{% endif %}</td>
         <td data-rotulo="Cuenta">{{ e.cuenta.username|default:"—" }}</td>
         <td data-rotulo="ID"><span class="codigo">{{ e.codigo_formateado }}<button type="button" data-copiar="{{ e.codigo }}" title="Copiar ID" aria-label="Copiar ID"><svg class="ico s"><use href="#i-copiar"/></svg></button></span></td>
-        <td data-rotulo="Estado">{% if e.baja %}<span class="estado baja">Desactivado</span>{% elif e.en_linea %}<span class="estado en-linea">En línea</span>{% else %}<span class="estado">Sin conexión</span>{% endif %}</td>
+        <td data-rotulo="Estado"><div class="chips presencia">{% include 'dispositivos/presencia.html' with device=e disabled_label='Desactivado' only %}</div></td>
         <td data-rotulo="Última señal" class="suave">{% if e.ultima_senal %}<span title="{{ e.ultima_senal|date:'d/m/Y H:i:s' }}">hace {{ e.ultima_senal|timesince }}</span>{% else %}—{% endif %}</td>
         <td class="derecha"><a class="boton secundario chico" href="{% url 'ficha' e.pk %}">Ver ficha<svg class="ico s"><use href="#i-flecha-der"/></svg></a></td>
       </tr>

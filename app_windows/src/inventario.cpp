@@ -11,6 +11,17 @@
 #include <cstdio>
 #include <map>
 
+BatteryStatus batteryStatus(unsigned flags, unsigned percent, unsigned ac) {
+    if ((flags & 128) || percent > 100) return {};
+    return {static_cast<int>(percent), ac == 1};
+}
+
+BatteryStatus readBattery() {
+    SYSTEM_POWER_STATUS status{};
+    if (!GetSystemPowerStatus(&status)) return {};
+    return batteryStatus(status.BatteryFlag, status.BatteryLifePercent, status.ACLineStatus);
+}
+
 namespace {
 
 typedef LONG(WINAPI* RtlGetVersionFn)(OSVERSIONINFOEXW*);

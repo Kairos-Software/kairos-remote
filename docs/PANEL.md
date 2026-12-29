@@ -8,7 +8,7 @@ Django 5.2 LTS + PostgreSQL. Dominio del panel en producción **https://kairosre
   - La app se registra sola y recibe su ID de 9 cifras.
   - Es idempotente: mientras exista el registro, el mismo token devuelve el mismo ID, también ante altas simultáneas.
   - Asigna el ID de forma atómica y reintenta si el número ya existe.
-  - La baja es lógica. Al eliminar un registro desde el panel, PostgreSQL reserva su ID para impedir que vuelva a usarse.
+  - La baja conserva la ficha y el ID. La eliminación definitiva libera el ID.
 - **Presencia e inventario:** `POST /api/v1/heartbeat` (cada 30 s). Nunca pisa alias ni cliente.
 - **Estado del servicio:** `GET /salud/`.
 - **Panel (todo gráfico, sin el administrador de Django):** diseño «Nébula» con el azul noche, el vidrio y los colores del logotipo. Se adapta a teléfonos y a monitores grandes, sin bibliotecas ni fuentes externas.
@@ -28,14 +28,17 @@ Django 5.2 LTS + PostgreSQL. Dominio del panel en producción **https://kairosre
   - `/admin/` ya no existe: devuelve 404. Los permisos se verifican en el servidor en cada vista.
 - Ver [la prueba en Windows](../app_windows/README.md).
 
-## Gestión de equipos y clientes · 039
+## Gestión de equipos y clientes · 039 y 042
 
 Aplicar las migraciones de `dispositivos` en orden. `0007_clientes_y_fichas` incorpora los campos y permite nombres repetidos. `0008_numeros_permisos_y_reserva` completa los números de seis cifras, agrega permisos al Administrador existente y adapta la protección de IDs. Es irreversible. Hacer un respaldo antes de actualizar. Una coma separa «Apellido, Nombre» en los datos anteriores. Si no se distinguen las dos partes se conserva el texto completo en apellido. Los equipos y las notas mantienen su cliente.
 
 - El número de cliente se genera al crear, con reintento ante colisiones y unicidad en la base. La cantidad de equipos se calcula al consultar e incluye las bajas. Se puede buscar por apellido, nombre, número, familia, celular o correo. Para WhatsApp, cargá el número internacional con código de país. El enlace usa solo los dígitos ingresados.
 - **Equipos** muestra activos por defecto. Elegí «Desactivados» para reactivar con el mismo ID. «Mis equipos» filtra por cuenta vinculada y se puede combinar con cliente, estado y búsqueda. Vincular una cuenta no otorga permisos de administración ni de control remoto.
 - «Seleccionar todos los visibles» abarca la página actual, hasta 50 filas. La actualización automática se pausa durante la selección. `POST /equipos/acciones/` y `POST /clientes/acciones/` requieren sesión, CSRF y permiso de lectura. Se rechaza el lote completo si la selección está vacía o contiene IDs repetidos, desconocidos o fuera de la página filtrada.
-- Asignar o quitar cliente requiere `change_equipo`. Desactivar y reactivar requieren `dar_baja_equipo`. Eliminar exige confirmación y `delete_cliente` o `delete_equipo` según corresponda. Eliminar un cliente conserva sus equipos. Eliminar un equipo borra su ficha y sus contraseñas. El trigger reserva solo su código. Si la aplicación vuelve a darse de alta recibirá otro ID. El historial del relay protege los equipos con sesiones y en ese caso se cancela todo el lote. Se pueden desactivar.
+- Asignar o quitar cliente requiere `change_equipo`. Desactivar y reactivar requieren `dar_baja_equipo`. Eliminar exige confirmación y `delete_cliente` o `delete_equipo` según corresponda. Eliminar un cliente conserva sus equipos.
+- **Eliminar equipos** desde el listado exige `confirmo=si`. En una sola transacción se borran las sesiones donde participaron como técnico o receptor y luego sus fichas y contraseñas. El resultado indica cuántos equipos y sesiones se eliminaron. Una sesión compartida se cuenta una sola vez. Si querés conservar el historial, elegí Desactivar.
+- La migración irreversible `0009_presencia_y_liberacion_ids` vacía la tabla de IDs retirados por 0008 y permite volver a asignarlos. El disparador sigue protegiendo la identidad y solo acepta un borrado con `kairos.eliminar_equipo = 'si'` dentro de la transacción del panel. Un ID liberado puede identificar otra instalación en el futuro.
+- El listado y la ficha muestran la duración de la conexión y el último porcentaje de batería informado. Al copiar, el panel confirma el ID durante dos segundos o avisa si falló la copia.
 - La ficha permite editar tipo, marca, modelo, serie, parte y las dos contraseñas con `change_equipo`. Marca y modelo parten del inventario. Los valores guardados manualmente no se sobrescriben con la señal. Dejar una contraseña vacía conserva la anterior. Guardar una contraseña en la ficha no configura el acceso en la app.
 
 ### Cifrado de fichas
@@ -83,13 +86,15 @@ La app de Windows ([../app_windows/README.md](../app_windows/README.md)) ya lo i
 | Errores | `400` JSON o campo inválido, `401` token, `403` clave de alta o equipo dado de baja, `413` cuerpo grande, `429` límite por IP, `503` sin servicio | `400`, `401`, `403` desconocido o dado de baja, `429`, `503` |
 
 - **`discos`** (entrada 032): hasta 16 objetos `{"modelo" ≤128, "bus" ≤16, "capacidad": bytes, "particiones": [...]}`, con hasta 32 particiones `{"unidad" ≤16, "etiqueta" ≤64, "sistema_archivos" ≤16, "total": bytes, "libre": bytes}`. Los bytes son enteros de 0 a 2⁶³−1 y `libre` no puede superar `total`. Cualquier clave desconocida, tipo distinto o texto con caracteres de control devuelve `400 campo_invalido:discos`. Los usuarios repetidos se guardan una sola vez.
+- **Batería y cargador** en alta y señal. `bateria` acepta enteros entre 0 y 100, `cargando` acepta `true` o `false`. Cada campo se puede omitir para conservar el dato o enviar como `null` para borrarlo. Los equipos sin batería pueden enviar ambos en `null`. Un tipo o rango incorrecto devuelve 400 con `campo_invalido:bateria` o `campo_invalido:cargando`.
+- **Presencia continua** desde el alta o la primera señal tras una interrupción mayor que `KAIROS['ONLINE_SEGUNDOS']` (60 s por defecto). Para las fichas anteriores a 0009 el conteo empieza con la primera señal posterior a la migración. El panel muestra unidades completas, con meses de 30 días y años de 365 días.
 - **Límites por IP**, compartidos entre procesos mediante PostgreSQL: 60 altas por hora y 600 señales por minuto. Se configuran con variables de entorno.
 - **Proxies:** solo se confía en `X-Real-IP` si `REMOTE_ADDR` está en `KAIROS_PROXIES_CONFIABLES`.
 - **El ID no es una credencial.** Ninguna operación acepta un ID como autorización, y estar registrado no da acceso a nada.
 
 ### Cuenta de la instalación · 039
 
-Los cuatro POST de las apps usan `Authorization: Bearer <64 hex en minúsculas>` y JSON por HTTPS. En `enroll` y `heartbeat`, `cuenta` es el usuario vinculado o `""`. El código y el intervalo se devuelven como números.
+Los POST de las apps usan `Authorization: Bearer <64 hex en minúsculas>` y JSON por HTTPS. En `enroll` y `heartbeat`, `cuenta` es el usuario vinculado o `""`. El código y el intervalo se devuelven como números.
 
 | Operación | Cuerpo | Respuesta de ejemplo (200) |
 |---|---|---|
@@ -101,6 +106,30 @@ Los cuatro POST de las apps usan `Authorization: Bearer <64 hex en minúsculas>`
 - `400` por JSON o campos inválidos, `401` por Bearer inválido o desconocido en estas dos rutas, `403` para un equipo de baja. La vinculación devuelve `403 {"error":"credenciales"}` tanto por credenciales incorrectas como por cuenta inactiva.
 - `429` al superar 10 intentos de vinculación por IP o por equipo en una ventana fija de 600 segundos. Los contadores de `LimiteSolicitudes` se comparten entre procesos. También cuentan los intentos correctos. El límite no impide desvincular.
 - `413` si el cuerpo excede 16 KiB y `503` si falla la base. Las respuestas usan `Cache-Control: no-store`.
+
+### Equipos de la cuenta · 042
+
+Ambas rutas requieren el token de una instalación activa vinculada a una cuenta activa. Comparten un límite de 30 pedidos por equipo en cada ventana fija de 60 segundos. El cuerpo debe ser un objeto JSON de hasta 16 KiB. Las respuestas llevan `Cache-Control: no-store`.
+
+`POST /api/v1/equipos` recibe `{}`. Devuelve 200 con hasta 500 equipos activos de la misma cuenta. Incluye al solicitante incluso si hay más de 500. Se ordenan primero los que están en línea, después por nombre y por código en caso de empate.
+
+```json
+{"equipos":[{"codigo":960833734,"nombre":"CLAUDIOA-PC","alias":"","sistema":"windows",
+  "version_sistema":"10.0.19044","cliente":"Apellido, Nombre","en_linea":true,
+  "en_linea_segundos":12345,"ultima_senal_segundos":8,"bateria":87,"cargando":true,
+  "tiene_clave":true,"version_kairos":"0.5.0"}]}
+```
+
+El servidor calcula ambos tiempos en segundos enteros. La duración en línea vale `null` si está desconectado o falta el inicio. La antigüedad de la última señal vale `null` si nunca hubo señal. Sin cliente se devuelve `""`. La lista solo indica si existe una contraseña remota.
+
+| Cuerpo de `POST /api/v1/equipos/clave` | Permiso de la cuenta | Respuesta 200 |
+|---|---|---|
+| `{"codigo":960833734,"accion":"ver"}` | `dispositivos.ver_contrasenas` | `{"clave":"valor-de-prueba"}` o `{"clave":""}` si no hay |
+| `{"codigo":960833734,"accion":"guardar","clave":"valor-de-prueba"}` | `dispositivos.change_equipo` | `{}` |
+
+El código es un entero de nueve cifras. Guardar acepta de 1 a 128 caracteres sin NUL, conserva los espacios y cifra la contraseña en `remoto_cifrado`. La cadena vacía borra el valor. Solo se modifica la ficha. Las consultas y los cambios se registran en `dispositivos.auditoria` con usuario, equipo y tipo, sin la contraseña.
+
+Los errores tienen la forma `{"error":"sin_cuenta"}`. Un token inválido o desconocido devuelve `401 token_invalido`. Una instalación de baja, sin cuenta o con cuenta inactiva devuelve `403 sin_cuenta`. Un destino inexistente, de otra cuenta o de baja devuelve el mismo `404 equipo_desconocido`. Si falta el permiso se devuelve `403 sin_permiso`. Otros errores son `400 json_invalido`, `413 cuerpo_demasiado_grande`, `429 demasiadas_solicitudes`, `503 servicio_no_disponible` o `503 no_disponible` si falla el cifrado.
 
 ## Producción (cuando el propietario lo pida)
 

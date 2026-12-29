@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 static int failures = 0;
 #define CHECK(cond)                                                       \
@@ -170,6 +171,137 @@ void test_account() {
     CHECK(build_account(nullptr, "x") == KR_ERR_ARGUMENT && !n);
     CHECK(build_account("x", std::string(129, 'x').c_str()) == KR_ERR_ARGUMENT && !n);
     CHECK(build_account("x", "") == KR_ERR_ARGUMENT && !n);
+}
+
+void test_devices() {
+    char buffer[2048];
+    size_t n = 0;
+    auto buildDevice = [&](kr_device_op op, uint32_t code, const char* key = nullptr) {
+        return kr_panel_build_device_request(op, "local", kToken, code, key, buffer, sizeof buffer, &n);
+    };
+    CHECK(buildDevice(KR_DEVICE_LIST, 0) == KR_OK);
+    std::string req(buffer, n);
+    CHECK(req.find("POST /api/v1/equipos HTTP/1.0\r\n") == 0 && body_of(req) == "{}");
+    CHECK(req.find("Authorization: Bearer 00010203040506070809") != std::string::npos);
+    CHECK(buildDevice(KR_DEVICE_VIEW, 123456789) == KR_OK);
+    CHECK(std::string(buffer, n).find("POST /api/v1/equipos/clave HTTP/1.0") == 0);
+    CHECK(body_of(std::string(buffer, n)) == R"({"codigo":123456789,"accion":"ver"})");
+    CHECK(buildDevice(KR_DEVICE_SAVE, 123456789, "prueba\"\\ñ") == KR_OK);
+    const char* escaped = R"({"codigo":123456789,"accion":"guardar","clave":"prueba\"\\ñ"})";
+    CHECK(body_of(std::string(buffer, n)) == escaped);
+    CHECK(buildDevice(KR_DEVICE_SAVE, 123456789, "") == KR_OK);
+    CHECK(body_of(std::string(buffer, n)) == R"({"codigo":123456789,"accion":"guardar","clave":""})");
+    CHECK(buildDevice(KR_DEVICE_SAVE, 123456789, std::string(128, 'z').c_str()) == KR_OK);
+    CHECK(buildDevice(KR_DEVICE_SAVE, 123456789, std::string(129, 'z').c_str()) == KR_ERR_ARGUMENT && !n);
+    for (auto key : {"\xFF", "a\nb", "\xC0\x80", "\xed\xa0\x80"})
+        CHECK(buildDevice(KR_DEVICE_SAVE, 123456789, key) == KR_ERR_ARGUMENT && !n);
+    CHECK(buildDevice(KR_DEVICE_VIEW, 1000000000) == KR_ERR_ARGUMENT);
+    CHECK(buildDevice(KR_DEVICE_VIEW, 99999999) == KR_ERR_ARGUMENT);
+    CHECK(buildDevice(KR_DEVICE_VIEW, 123456789, "") == KR_ERR_ARGUMENT);
+    CHECK(buildDevice(KR_DEVICE_SAVE, 123456789) == KR_ERR_ARGUMENT);
+    CHECK(buildDevice(KR_DEVICE_LIST, 123456789) == KR_ERR_ARGUMENT);
+    CHECK(buildDevice(static_cast<kr_device_op>(9), 0) == KR_ERR_ARGUMENT);
+    CHECK(kr_panel_build_device_request(KR_DEVICE_LIST, "h\n", kToken, 0, nullptr, buffer, sizeof buffer, &n) == KR_ERR_ARGUMENT);
+    CHECK(kr_panel_build_device_request(KR_DEVICE_LIST, "h", kToken, 0, nullptr, buffer, 1, &n) == KR_ERR_BUFFER && !n);
+
+    std::vector<kr_panel_device> list(KR_PANEL_MAX_DEVICES);
+    kr_device_reply reply{};
+    auto run = [&](kr_device_op op, const std::string& body, const char* status = "HTTP/1.0 200 OK") {
+        const auto response = http(status, body);
+        return kr_panel_parse_device_response(op, reinterpret_cast<const uint8_t*>(response.data()),
+            response.size(), 0, list.data(), list.size(), &reply);
+    };
+    const std::string row = R"({"codigo":960833734,"nombre":"PC","alias":"Luc\u00eda","sistema":"windows",)"
+        R"("version_sistema":"10","cliente":"Norte","en_linea":true,"en_linea_segundos":12345,)"
+        R"("ultima_senal_segundos":null,"bateria":87,"cargando":true,"tiene_clave":false,"version_kairos":"0.5.0"})";
+    auto wrap = [](const std::string& rows) { return "{\"equipos\":[" + rows + "]}"; };
+    CHECK(run(KR_DEVICE_LIST, wrap("")) == KR_OK && !reply.count);
+    CHECK(run(KR_DEVICE_LIST, wrap(row)) == KR_OK && reply.count == 1 && reply.http_status == 200);
+    const auto& d = list.front();
+    CHECK(d.code == 960833734 && !std::strcmp(d.alias, "Lucía") && d.battery == 87 && d.charging == 1);
+    CHECK(d.online && !d.has_password && d.online_seconds == 12345 && d.last_seen_seconds == -1);
+    auto replace = [&](std::string from, std::string to) {
+        auto value = row;
+        return value.replace(value.find(from), from.size(), to);
+    };
+    CHECK(run(KR_DEVICE_LIST, wrap(replace("12345", "null"))) == KR_OK && d.online_seconds == -1);
+    CHECK(run(KR_DEVICE_LIST, wrap(replace("87", "0"))) == KR_OK && d.battery == 0);
+    CHECK(run(KR_DEVICE_LIST, wrap(replace("87", "100"))) == KR_OK && d.battery == 100);
+    CHECK(run(KR_DEVICE_LIST, wrap(replace("87,\"cargando\":true", "null,\"cargando\":null"))) == KR_OK &&
+          d.battery == -1 && d.charging == -1);
+    for (auto code : {"-123456789", "12345678", "1000000000", "012345678", "null", "\"123456789\"", "1e8"})
+        CHECK(run(KR_DEVICE_LIST, wrap(replace("960833734", code))) == KR_ERR_FORMAT);
+    for (auto seconds : {"-1", "9223372036854775808", "18446744073709551616", "1.2", "\"0\"", "true", "01"})
+        CHECK(run(KR_DEVICE_LIST, wrap(replace("12345", seconds))) == KR_ERR_FORMAT);
+    for (auto percent : {"-1", "101", "1e1", "0.5", "\"1\"", "false", "{}"})
+        CHECK(run(KR_DEVICE_LIST, wrap(replace("87", percent))) == KR_ERR_FORMAT);
+    for (auto text : {"\\u0000", "\\n", "\xff", "\\ud800", "\\udc00", "\\q", "\xc0\x80"})
+        CHECK(run(KR_DEVICE_LIST, wrap(replace("PC", text))) == KR_ERR_FORMAT);
+    CHECK(run(KR_DEVICE_LIST, wrap(replace("PC", std::string(148, 'a') + "ñ"))) == KR_OK);
+    CHECK(run(KR_DEVICE_LIST, wrap(replace("PC", std::string(149, 'a') + "ñ"))) == KR_ERR_FORMAT);
+    for (const auto& bad : {replace("true", "null"), replace("false", "0"), replace("null", "-1"),
+            replace("\"PC\"", "null"), replace("\"cargando\":true", "\"cargando\":1"),
+            replace("\"alias\"", "\"nombre\""), replace("\"bateria\":87,", ""), replace("}", ",}"),
+            replace("}", ",\"otro\":1}"), row + ",", row + "x", std::string("{}")})
+        CHECK(run(KR_DEVICE_LIST, wrap(bad)) == KR_ERR_FORMAT && !reply.count);
+    std::string batch;
+    for (unsigned i = 0; i < KR_PANEL_MAX_DEVICES; ++i)
+        batch += (i ? "," : "") + replace("960833734", std::to_string(100000000 + i));
+    CHECK(run(KR_DEVICE_LIST, wrap(batch)) == KR_OK && reply.count == 500);
+    CHECK(run(KR_DEVICE_LIST, wrap(batch + "," + row)) == KR_ERR_FORMAT && !reply.count);
+    CHECK(run(KR_DEVICE_SAVE, "{}") == KR_OK);
+    CHECK(run(KR_DEVICE_SAVE, R"({"clave":"x"})") == KR_ERR_FORMAT);
+    const char* escapedPassword = R"({"clave":"prueba\\\"\ud83d\ude00"})";
+    CHECK(run(KR_DEVICE_VIEW, escapedPassword) == KR_OK);
+    CHECK(!std::strcmp(reply.password, "prueba\\\"😀"));
+    for (auto bad : {"{}", "[]", "{\"clave\":null}", "{\"clave\":0}", "{\"clave\":\"\\u0000\"}",
+                     "{\"clave\":\"x\",\"clave\":\"y\"}", "{\"clave\":\"x\"}x", "{\"clave\":\"\xff\"}"})
+        CHECK(run(KR_DEVICE_VIEW, bad) == KR_ERR_FORMAT && !*reply.password);
+    CHECK(run(KR_DEVICE_VIEW, "{\"clave\":\"" + std::string(129, 'x') + "\"}") == KR_ERR_FORMAT);
+    CHECK(run(KR_DEVICE_VIEW, R"({"error":"sin_permiso"})", "HTTP/1.1 403 Forbidden") == KR_OK &&
+          reply.http_status == 403 && !std::strcmp(reply.error, "sin_permiso"));
+    CHECK(run(KR_DEVICE_LIST, R"({"error":"sin_cuenta"})", "HTTP/1.1 403 Forbidden") == KR_OK);
+    CHECK(run(KR_DEVICE_VIEW, R"({"error":"equipo_desconocido"})", "HTTP/1.1 404 Not Found") == KR_OK);
+    CHECK(run(KR_DEVICE_LIST, "{}", "HTTP/1.1 403 Forbidden") == KR_ERR_FORMAT);
+    CHECK(run(KR_DEVICE_LIST, R"({"error":"token"})", "HTTP/1.0 401 Unauthorized") == KR_OK && reply.http_status == 401);
+    CHECK(run(KR_DEVICE_LIST, R"({"error":"limite"})", "HTTP/1.0 429 Too Many Requests") == KR_OK && reply.http_status == 429);
+    CHECK(run(KR_DEVICE_LIST, R"({"equipos":null})") == KR_ERR_FORMAT);
+    CHECK(run(KR_DEVICE_LIST, R"({"equipos":[],"equipos":[]})") == KR_ERR_FORMAT);
+    CHECK(run(KR_DEVICE_VIEW, R"({"clave":""})") == KR_OK && !*reply.password);
+    CHECK(run(KR_DEVICE_VIEW, "{\"clave\":\"" + std::string(128, 'a') + "\"}") == KR_OK);
+    CHECK(run(KR_DEVICE_LIST, wrap(replace("12345", "9223372036854775807"))) == KR_OK &&
+          d.online_seconds == INT64_MAX);
+    const auto response = http("HTTP/1.1 200 OK", wrap(row));
+    auto bytes = reinterpret_cast<const uint8_t*>(response.data());
+    CHECK(kr_panel_parse_device_response(KR_DEVICE_LIST, bytes, response.size() - 1, 1, list.data(), list.size(),
+                                          &reply) == KR_ERR_FORMAT);
+    CHECK(kr_panel_parse_device_response(KR_DEVICE_LIST, bytes, KR_PANEL_MAX_DEVICE_RESPONSE + 1, 0,
+                                          list.data(), list.size(), &reply) == KR_ERR_FORMAT);
+    for (size_t i = 0; i < response.size(); ++i)
+        CHECK(kr_panel_parse_device_response(KR_DEVICE_LIST, bytes, i, 0, list.data(), list.size(), &reply) == KR_NEED_MORE);
+    CHECK(kr_panel_parse_device_response(KR_DEVICE_LIST, bytes, response.size(), 0, list.data(), 0, &reply) == KR_ERR_FORMAT);
+    CHECK(kr_panel_parse_device_response(KR_DEVICE_LIST, bytes, response.size(), 0, nullptr, 0, &reply) == KR_ERR_ARGUMENT);
+    CHECK(kr_panel_parse_device_response(KR_DEVICE_VIEW, nullptr, 2, 1, nullptr, 0, &reply) == KR_ERR_ARGUMENT);
+    std::printf("Mis equipos: pedidos, claves de prueba, errores y límite de 500 equipos\n");
+}
+
+void test_battery() {
+    kr_inventory inventory{};
+    kr_status status;
+    auto send = [&]() { return body_of(build(KR_PANEL_HEARTBEAT, "h", nullptr, &inventory, &status)); };
+    CHECK(send() == R"({"bateria":null,"cargando":null})");
+    inventory.has_battery = 1;
+    CHECK(send() == R"({"bateria":0,"cargando":false})");
+    inventory.battery = 100;
+    inventory.charging = 1;
+    CHECK(send() == R"({"bateria":100,"cargando":true})");
+    inventory.charging = 2;
+    CHECK(send().empty() && status == KR_ERR_ARGUMENT);
+    inventory.charging = 0;
+    for (int n : {-1, 101, 255}) {
+        inventory.battery = n;
+        CHECK(send().empty() && status == KR_ERR_ARGUMENT);
+    }
 }
 
 void test_parse_ok() {
@@ -373,6 +505,8 @@ int main() {
     test_build_truncates_by_code_points();
     test_build_rejects_invalid();
     test_account();
+    test_devices();
+    test_battery();
     test_parse_ok();
     test_parse_errors_status();
     test_parse_rejects_malformed();

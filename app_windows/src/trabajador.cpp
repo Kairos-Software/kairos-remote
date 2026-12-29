@@ -26,6 +26,10 @@ struct Compartido {
     UINT mensaje = 0;
     HANDLE parar = nullptr;
     HANDLE hilo = nullptr, accountEvent = nullptr;
+    HANDLE deviceEvent = nullptr;
+    unsigned generation = 0;
+    char devicePassword[129]{};
+    std::unique_ptr<DeviceResult> pending, completed;
     char username[601]{}, password[513]{};
     Configuracion config;
     Cancelador cancelador;
@@ -135,6 +139,7 @@ void update_account(const kr_panel_reply& reply) {
     const auto account = wide(reply.account);
     const auto name = wide(reply.name);
     EnterCriticalSection(&g->cs);
+    if (account != g->vista.account) cancelDevices();
     if (account != g->vista.account || !name.empty()) g->vista.name = name;
     g->vista.account = account;
     LeaveCriticalSection(&g->cs);
@@ -170,6 +175,106 @@ void process_account(const Identidad& id) {
     g->vista.accountMessage = message;
     LeaveCriticalSection(&g->cs);
     PostMessageW(g->ventana, g->mensaje, 0, 0);
+}
+
+// La ruta habitual de panel_exchange interpreta siempre una respuesta de alta y
+// retiene copias al crecer el vector. Acá se lee TLS directamente en un único
+// búfer acotado y se borra tanto al completar como al cancelar o fallar.
+struct DeviceExchange {
+    SOCKET socket = INVALID_SOCKET;
+    kr_tls* tls = nullptr;
+    char request[KR_PANEL_MAX_REQUEST]{};
+    std::vector<uint8_t> response;
+    ~DeviceExchange() {
+        SecureZeroMemory(request, sizeof request);
+        if (!response.empty()) SecureZeroMemory(response.data(), response.size());
+        kr_tls_free(tls);
+        g->cancelador.desactivar();
+        if (socket != INVALID_SOCKET) closesocket(socket);
+    }
+
+    static int writeSocket(void* ctx, const uint8_t* p, size_t n) {
+        const int sent = send(*static_cast<SOCKET*>(ctx), reinterpret_cast<const char*>(p),
+                              n > INT_MAX ? INT_MAX : static_cast<int>(n), 0);
+        return sent > 0 ? sent : -1;
+    }
+    static int readSocket(void* ctx, uint8_t* p, size_t n) {
+        const int got = recv(*static_cast<SOCKET*>(ctx), reinterpret_cast<char*>(p),
+                             n > INT_MAX ? INT_MAX : static_cast<int>(n), 0);
+        return got > 0 ? got : -1;
+    }
+
+    void run(const Identidad& id, DeviceResult& result, unsigned generation) {
+        const auto& url = g->config.url;
+        const auto op = result.action == DeviceAction::List ? KR_DEVICE_LIST :
+            result.action == DeviceAction::Save ? KR_DEVICE_SAVE : KR_DEVICE_VIEW;
+        if (!url.https) return;
+        int error = 0;
+        socket = conectar_socket(url, &g->cancelador, &error);
+        if (socket == INVALID_SOCKET || kr_tls_client_new_ca(url.host.c_str(), g->config.ca_pem.c_str(),
+            writeSocket, readSocket, &socket, &tls) != KR_OK) return;
+        const ULONGLONG deadline = GetTickCount64() + 15000;
+        kr_status status = KR_WANT_IO;
+        while (status == KR_WANT_IO && GetTickCount64() < deadline) status = kr_tls_handshake(tls);
+        if (status != KR_OK) return;
+        // Hasta que se verifique el certificado, cancelar puede borrar la clave
+        // pendiente sin esperar a que terminen el DNS o la conexión.
+        size_t length = 0;
+        kr_status built = KR_ERR_ARGUMENT;
+        EnterCriticalSection(&g->cs);
+        if (g->generation == generation) {
+            built = kr_panel_build_device_request(op, url.host_header.c_str(), id.token, result.code,
+                op == KR_DEVICE_SAVE ? g->devicePassword : nullptr, request, sizeof request, &length);
+            SecureZeroMemory(g->devicePassword, sizeof g->devicePassword);
+        }
+        LeaveCriticalSection(&g->cs);
+        if (built != KR_OK) return;
+        for (size_t sent = 0; sent < length;) {
+            if (GetTickCount64() >= deadline) return;
+            size_t n = 0;
+            status = kr_tls_write(tls, reinterpret_cast<const uint8_t*>(request) + sent, length - sent, &n);
+            if (status == KR_WANT_IO) continue;
+            if (status != KR_OK || !n) return;
+            sent += n;
+        }
+        SecureZeroMemory(request, sizeof request);
+        response.resize(op == KR_DEVICE_LIST ? KR_PANEL_MAX_DEVICE_RESPONSE : KR_PANEL_MAX_RESPONSE);
+        if (op == KR_DEVICE_LIST) result.devices.resize(KR_PANEL_MAX_DEVICES);
+        size_t used = 0;
+        while (used < response.size() && GetTickCount64() < deadline) {
+            size_t n = 0;
+            status = kr_tls_read(tls, response.data() + used, response.size() - used, &n);
+            if (status == KR_WANT_IO) continue;
+            if (status != KR_OK && status != KR_CLOSED) return;
+            used += n;
+            const auto parsed = kr_panel_parse_device_response(op, response.data(), used, status == KR_CLOSED,
+                result.devices.data(), result.devices.size(), &result.reply);
+            if (parsed == KR_NEED_MORE && status != KR_CLOSED) continue;
+            result.devices.resize(result.reply.count);
+            return;
+        }
+    }
+};
+
+void processDevices(const Identidad& id) {
+    EnterCriticalSection(&g->cs);
+    auto work = std::move(g->pending);
+    const unsigned generation = g->generation;
+    LeaveCriticalSection(&g->cs);
+    if (!work) return;
+    try {
+        DeviceExchange exchange;
+        exchange.run(id, *work, generation);
+    } catch (...) {
+        SecureZeroMemory(&work->reply, sizeof work->reply);
+    }
+    EnterCriticalSection(&g->cs);
+    if (generation == g->generation) {
+        SecureZeroMemory(g->devicePassword, sizeof g->devicePassword);
+        g->completed = std::move(work);
+        PostMessageW(g->ventana, g->mensaje, 0, 0);
+    }
+    LeaveCriticalSection(&g->cs);
 }
 
 unsigned __stdcall hilo_principal(void*) {
@@ -212,6 +317,12 @@ unsigned __stdcall hilo_principal(void*) {
                    inventario.arquitectura.c_str(), version.c_str()};
         }
         const kr_panel_op op = registrado ? KR_PANEL_HEARTBEAT : KR_PANEL_ENROLL;
+        if (op == KR_PANEL_HEARTBEAT) {
+            const auto battery = readBattery();
+            inv.has_battery = battery.percent >= 0;
+            inv.battery = battery.percent;
+            inv.charging = battery.charging;
+        }
         const Intercambio r = llamar(op, id, inv, inventario);
         DWORD siguiente = espera_red;
 
@@ -275,12 +386,14 @@ unsigned __stdcall hilo_principal(void*) {
             espera_red = espera_red * 2 > 60 ? 60 : espera_red * 2;
         }
         const ULONGLONG deadline = GetTickCount64() + siguiente * 1000;
-        HANDLE signals[] = {g->parar, g->accountEvent};
+        HANDLE signals[] = {g->parar, g->accountEvent, g->deviceEvent};
         for (;;) {
             const ULONGLONG now = GetTickCount64();
-            if (now >= deadline || WaitForMultipleObjects(2, signals, FALSE, static_cast<DWORD>(deadline - now))
-                                   != WAIT_OBJECT_0 + 1) break;
-            process_account(id);
+            if (now >= deadline) break;
+            const DWORD event = WaitForMultipleObjects(3, signals, FALSE, static_cast<DWORD>(deadline - now));
+            if (event == WAIT_OBJECT_0 + 1) process_account(id);
+            else if (event == WAIT_OBJECT_0 + 2) processDevices(id);
+            else break;
         }
     }
     borrar(&id);
@@ -298,13 +411,15 @@ bool iniciar_trabajador(const Configuracion& config, HWND ventana, UINT mensaje)
     g->mensaje = mensaje;
     g->parar = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     g->accountEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (!g->parar || !g->accountEvent) return false;
+    g->deviceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g->parar || !g->accountEvent || !g->deviceEvent) return false;
     g->hilo = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, hilo_principal, nullptr, 0, nullptr));
     return g->hilo != nullptr;
 }
 
 void detener_trabajador(DWORD espera_ms) {
     if (g == nullptr) return;
+    cancelDevices();
     if (g->parar != nullptr) SetEvent(g->parar);
     g->cancelador.cancelar();
     if (g->hilo != nullptr) {
@@ -314,6 +429,7 @@ void detener_trabajador(DWORD espera_ms) {
     }
     SecureZeroMemory(g->password, sizeof g->password);
     if (g->accountEvent) CloseHandle(g->accountEvent);
+    if (g->deviceEvent) CloseHandle(g->deviceEvent);
     if (g->parar != nullptr) CloseHandle(g->parar);
     DeleteCriticalSection(&g->cs);
     delete g;
@@ -337,6 +453,45 @@ bool change_account(const char* user, const char* password) {
     }
     LeaveCriticalSection(&g->cs);
     return ready;
+}
+
+void cancelDevices() {
+    if (!g) return;
+    EnterCriticalSection(&g->cs);
+    ++g->generation;
+    SecureZeroMemory(g->devicePassword, sizeof g->devicePassword);
+    g->pending.reset();
+    g->completed.reset();
+    LeaveCriticalSection(&g->cs);
+}
+
+bool requestDevices(DeviceAction action, uint32_t code, const char* password) {
+    if (!g || !g->config.url.https || (action == DeviceAction::Save) != (password != nullptr) ||
+        (password && std::strlen(password) > 128) ||
+        (action == DeviceAction::List ? code != 0 : code < 100000000 || code > 999999999)) return false;
+    auto job = std::make_unique<DeviceResult>();
+    job->action = action;
+    job->code = code;
+    EnterCriticalSection(&g->cs);
+    const bool ready = !g->vista.account.empty() && !g->vista.accountBusy && g->deviceEvent;
+    if (ready) {
+        ++g->generation;
+        SecureZeroMemory(g->devicePassword, sizeof g->devicePassword);
+        if (password) strcpy_s(g->devicePassword, password);
+        g->completed.reset();
+        g->pending = std::move(job);
+        SetEvent(g->deviceEvent);
+    }
+    LeaveCriticalSection(&g->cs);
+    return ready;
+}
+
+std::unique_ptr<DeviceResult> takeDeviceResult() {
+    if (!g) return {};
+    EnterCriticalSection(&g->cs);
+    auto result = std::move(g->completed);
+    LeaveCriticalSection(&g->cs);
+    return result;
 }
 
 Vista leer_vista() {

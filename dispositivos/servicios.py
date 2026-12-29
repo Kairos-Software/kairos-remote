@@ -2,7 +2,7 @@
 
 Equivale al registro central de laboratorio (archivo/registro_laboratorio/Central/registry.mjs) llevado a Django,
 con las mismas garantías: alta idempotente, ID atómico y único con reintento de colisiones y
-bajas sin reutilización del número.
+bajas reversibles que conservan el número.
 """
 import hashlib
 import secrets
@@ -11,13 +11,13 @@ import time
 from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
-from .models import Equipo
+from .models import Equipo, online_cutoff
 
 # Códigos de ejemplo que muestra la demo de diseño: nunca se asignan a un equipo real.
 CODIGOS_EXCLUIDOS = frozenset({563192748, 842593271, 273186429})
 INTENTOS_CODIGO = 64
 CAMPOS_TECNICOS = ('nombre_equipo', 'sistema', 'version_sistema', 'arquitectura', 'version_kairos', 'procesador', 'memoria',
-                   'fabricante', 'modelo', 'usuario_actual', 'usuarios', 'discos')
+                   'fabricante', 'modelo', 'usuario_actual', 'usuarios', 'discos', 'bateria', 'cargando')
 
 
 class EquipoDadoDeBaja(Exception):
@@ -42,9 +42,8 @@ def generar_codigo() -> int:
 def _aplicar_inventario(equipo, inventario):
     cambios = []
     for campo in CAMPOS_TECNICOS:
-        valor = inventario.get(campo)
-        if valor is not None and getattr(equipo, campo) != valor:
-            setattr(equipo, campo, valor)
+        if campo in inventario and getattr(equipo, campo) != inventario[campo]:
+            setattr(equipo, campo, inventario[campo])
             cambios.append(campo)
     return cambios
 
@@ -62,7 +61,8 @@ def alta(token: bytes, inventario: dict, ip, generar=generar_codigo):
         for _ in range(INTENTOS_CODIGO):
             try:
                 with transaction.atomic():
-                    equipo = Equipo(token_hash=digest, codigo=generar(), ultima_senal=ahora, ultima_ip=ip)
+                    equipo = Equipo(token_hash=digest, codigo=generar(), ultima_senal=ahora,
+                                    en_linea_desde=ahora, ultima_ip=ip)
                     _aplicar_inventario(equipo, inventario)
                     equipo.save(force_insert=True)
                 return equipo, True
@@ -89,7 +89,11 @@ def senal(equipo, inventario: dict, ip):
     if equipo.baja is not None:
         raise EquipoDadoDeBaja()
     cambios = _aplicar_inventario(equipo, inventario)
-    equipo.ultima_senal = timezone.now()
+    ahora = timezone.now()
+    if not equipo.ultima_senal or equipo.ultima_senal < online_cutoff(ahora) or not equipo.en_linea_desde:
+        equipo.en_linea_desde = ahora
+        cambios.append('en_linea_desde')
+    equipo.ultima_senal = ahora
     equipo.ultima_ip = ip
     equipo.save(update_fields=cambios + ['ultima_senal', 'ultima_ip'])
     return equipo

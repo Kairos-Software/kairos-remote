@@ -1,0 +1,11 @@
+{% load kairos %}
+{% if device.baja %}
+  <span class="estado baja">{{ disabled_label }}</span>
+{% elif device.en_linea %}
+  <span class="estado en-linea">En línea{% if device.en_linea_desde %} {{ device.en_linea_desde|online_duration }}{% endif %}</span>
+{% else %}
+  <span class="estado">Sin conexión</span>
+{% endif %}
+{% if device.bateria != None %}
+  <span class="chip bateria"><svg class="ico s" aria-hidden="true"><use href="#i-bateria"/></svg><span>Batería {{ device.bateria }}%{% if device.cargando %} · cargando{% endif %}</span></span>
+{% endif %}

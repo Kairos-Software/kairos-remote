@@ -27,7 +27,7 @@
       <div class="pila">
         <h2 id="titulo-eliminar">Eliminar {{ seccion }}</h2>
         <p>Vas a eliminar <b data-cantidad></b>. Esta acción es permanente.</p>
-        <p class="suave">{% if seccion == 'clientes' %}Sus equipos quedarán sin asignar.{% else %}Los IDs quedarán reservados. Si hay equipos con historial de sesiones, desactivalos en su lugar.{% endif %}</p>
+        <p class="suave">{% if seccion == 'clientes' %}Sus equipos quedarán sin asignar.{% else %}También se borra su historial de sesiones y el ID queda libre.{% endif %}</p>
         <div class="acciones">
           <button type="button" class="boton secundario" data-cancelar autofocus>Cancelar</button>
           <input type="hidden" name="confirmo" value="si" disabled>
