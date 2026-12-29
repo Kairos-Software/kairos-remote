@@ -44,7 +44,9 @@ constexpr uint64_t kVentanaMin = 2, kVentanaMax = 8;
 constexpr DWORD kLatenciaMaxMs = 220;
 constexpr DWORD kSinAcuseMs = 1500;     // sin acuse durante este tiempo se envía igual uno más
 constexpr DWORD kClaveFlujoMs = 20000;  // con flujo el relay casi nunca descarta
-constexpr uint32_t kKbpsMinimo = 500;
+constexpr uint32_t kKbpsMinimo = 1000;  // entrada 045: con menos el texto se vuelve ilegible
+constexpr unsigned kRefinamientos = 6;      // cuadros extra de una pantalla quieta (entrada 045)
+constexpr DWORD kQuietoMs = 120, kEntreRefinamientosMs = 90;
 
 struct Salida {
     std::vector<uint8_t> datos;
@@ -270,6 +272,8 @@ unsigned __stdcall hilo_captura(void*) {
     uint32_t w = 0, h = 0;
     uint64_t secuencia = 0;
     DWORD ultima_clave = 0, ultimo_envio = GetTickCount();
+    DWORD ultimo_cambio = 0, ultimo_refinamiento = 0;
+    unsigned refinamientos = 0;
     constexpr size_t kEnvios = 64;  // momento de envío de los últimos VIDEO, por secuencia
     DWORD envios[kEnvios] = {};
     bool forzar = true;
@@ -373,7 +377,21 @@ unsigned __stdcall hilo_captura(void*) {
             }
             // Ambas capturas entregan BGRA contiguo, incluido el cursor.
             const size_t bytes = static_cast<size_t>(img.stride) * h;
-            if (forzar || previous.size() != bytes || std::memcmp(previous.data(), img.pixels, bytes)) {
+            // Entrada 045: cuando la imagen se queda quieta se envían unos cuadros más de la misma imagen: el
+            // codificador aprovecha cada uno para mejorarla y el texto termina nítido. Antes quedaba para
+            // siempre con la calidad del primer cuadro, que con movimiento es baja.
+            const bool cambio = forzar || previous.size() != bytes || std::memcmp(previous.data(), img.pixels, bytes);
+            if (cambio) {
+                refinamientos = 0;
+                ultimo_cambio = t0;
+            }
+            const bool refinar = !cambio && refinamientos < kRefinamientos && t0 - ultimo_cambio >= kQuietoMs &&
+                                 t0 - ultimo_refinamiento >= kEntreRefinamientosMs;
+            if (refinar) {
+                ++refinamientos;
+                ultimo_refinamiento = t0;
+            }
+            if (cambio || refinar) {
                 kr_packet pk;
                 const DWORD cadaClave = flujo ? kClaveFlujoMs : kClaveCadaMs;
                 if (kr_encoder_encode(enc, &img, forzar || t0 - ultima_clave >= cadaClave ? 1 : 0, &pk) == KR_OK &&

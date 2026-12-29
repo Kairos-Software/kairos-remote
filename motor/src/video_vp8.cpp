@@ -124,6 +124,10 @@ extern "C" kr_status kr_encoder_open(uint32_t width, uint32_t height, uint32_t f
     cfg.rc_buf_sz = 1000;
     cfg.rc_undershoot_pct = 50;
     cfg.rc_overshoot_pct = 50;
+    // Entrada 045: texto nítido. Cuantizador máximo acotado (sin bloques gruesos) y mínimo bajo para que
+    // los cuadros de refinamiento de una pantalla quieta lleguen casi sin pérdida.
+    cfg.rc_min_quantizer = 2;
+    cfg.rc_max_quantizer = 52;
     const unsigned cores = std::thread::hardware_concurrency();
     cfg.g_threads = std::max(1u, std::min(cores == 0 ? 1u : cores, 4u));
 
@@ -133,12 +137,16 @@ extern "C" kr_status kr_encoder_open(uint32_t width, uint32_t height, uint32_t f
     }
     e->codec_ready = true;
     e->cfg = cfg;
-    vpx_codec_control(&e->codec, VP8E_SET_CPUUSED, -14);  // tiempo real, prioriza velocidad
+    // Entrada 045: -8 en lugar de -14 (el más rápido y el de peor imagen). Sigue en tiempo real.
+    vpx_codec_control(&e->codec, VP8E_SET_CPUUSED, -8);
     vpx_codec_control(&e->codec, VP8E_SET_SCREEN_CONTENT_MODE, 1);
     vpx_codec_control(&e->codec, VP8E_SET_NOISE_SENSITIVITY, 0);
-    vpx_codec_control(&e->codec, VP8E_SET_STATIC_THRESHOLD, 1);  // omite bloques sin cambios
+    // Sin umbral estático: con 1 el codificador salteaba los bloques iguales y una pantalla quieta nunca
+    // mejoraba su calidad. Los cuadros sin ningún cambio ya los omite quien captura.
+    vpx_codec_control(&e->codec, VP8E_SET_STATIC_THRESHOLD, 0);
     // Un fotograma clave no puede pesar más de 3 cuadros promedio: si no, frena todo lo que sigue.
-    vpx_codec_control(&e->codec, VP8E_SET_MAX_INTRA_BITRATE_PCT, 300);
+    vpx_codec_control(&e->codec, VP8E_SET_MAX_INTRA_BITRATE_PCT, 600);
+    vpx_codec_control(&e->codec, VP8E_SET_TOKEN_PARTITIONS, 2);  // 4 particiones: decodifica en paralelo
 
     if (vpx_img_alloc(&e->frame, VPX_IMG_FMT_I420, width, height, 16) == nullptr) {
         kr_encoder_close(e);

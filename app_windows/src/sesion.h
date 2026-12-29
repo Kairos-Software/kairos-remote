@@ -35,7 +35,7 @@ struct EstadoSesion {
 
 struct SessionOptions {
     bool accept = true;
-    uint32_t fps = 30, kbps = 4000;
+    uint32_t fps = 30, kbps = 8000;
 };
 bool update_session_options(SessionOptions options);
 struct ConfigSesiones {

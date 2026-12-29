@@ -311,22 +311,29 @@ def equipos(request, password=False, link=False):
         # equipos. {} queda igual: la app 0.5.1 exige exactamente los 13 campos de la entrada 042.
         if data == {}:
             return _respuesta(200, equipos=_account_devices(source))
-        if set(data) != {'version'} or type(data['version']) is not int or data['version'] != 2:
+        if (not set(data) <= {'version', 'todos'} or type(data.get('version')) is not int or data['version'] != 2
+                or type(data.get('todos', False)) is not bool):
             return _error(400, 'json_invalido')
-        return _respuesta(200, version=2, equipos=_account_devices(source, version=2))
+        # Entrada 045: cada usuario ve sus equipos; solo un administrador, si lo pide, ve todos.
+        everything = data.get('todos', False) and _admin(source)
+        devices = _account_devices(source, version=2, everything=everything)
+        if 'todos' not in data:  # la app 0.5.2 no acepta claves nuevas en la respuesta
+            return _respuesta(200, version=2, equipos=devices)
+        return _respuesta(200, version=2, administrador=_admin(source), equipos=devices)
     except DatabaseError:
         return _error(503, 'servicio_no_disponible')
 
 
-def _staff(source):
-    """Personal del panel: ve y administra todos los equipos desde la app (entrada 044)."""
-    return source.cuenta.has_perm('dispositivos.view_equipo')
+def _admin(source):
+    """Entrada 045: solo un administrador (superusuario o del rol Administrador) llega a equipos ajenos."""
+    user = source.cuenta
+    return user.is_superuser or user.groups.filter(name='Administrador').exists()
 
 
-def _account_devices(source, version=1):
+def _account_devices(source, version=1, everything=False):
     now = timezone.now()
     devices = Equipo.objects.activos()
-    if version == 1 or not _staff(source):
+    if not everything:
         devices = devices.filter(cuenta_id=source.cuenta_id)
     devices = devices.annotate(online=Q(ultima_senal__isnull=False, ultima_senal__gte=online_cutoff(now)),
                                mine=Q(cuenta_id__isnull=False, cuenta_id=source.cuenta_id))  # sin NULL al ordenar
@@ -374,7 +381,7 @@ def _device_password(source, data):
     # Bloquear ambos vínculos en orden estable también ante consultas cruzadas. El personal del panel
     # (view_equipo) llega a cualquier equipo activo, como en la ficha (entrada 044).
     rows = Equipo.objects.activos()
-    if not _staff(source):
+    if not _admin(source):
         rows = rows.filter(cuenta_id=source.cuenta_id)
     rows = rows.filter(Q(pk=source.pk) | Q(codigo=code)).order_by('pk').select_for_update().only(
         'codigo', 'remoto_cifrado', 'cuenta_id')
@@ -412,10 +419,12 @@ def _device_link(source, data):
     if target is None:
         return _error(404, 'equipo_desconocido')
     mine = target.cuenta_id == source.cuenta_id
-    if not mine and not _staff(source):
-        return _error(404, 'equipo_desconocido')  # no revelar equipos ajenos
+    # Entrada 045: agregar por ID un equipo que todavía no es de ninguna cuenta; el de otra cuenta, solo un
+    # administrador. Siempre con el permiso de modificar equipos.
     if not source.cuenta.has_perm('dispositivos.change_equipo'):
         return _error(403, 'sin_permiso')
+    if link and target.cuenta_id and not mine and not _admin(source):
+        return _error(409, 'vinculado_a_otra_cuenta')
     if link and not mine:
         target.cuenta_id = source.cuenta_id
         target.save(update_fields=['cuenta'])

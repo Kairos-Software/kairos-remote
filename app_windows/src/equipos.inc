@@ -11,9 +11,11 @@ constexpr int kSlots = 5;  // por fila: copiar, contraseña, conectar, fila (dob
 struct DevicePage {
     std::wstring account, error, notice, query;
     bool active = false, loading = false, connecting = false, unlinked = false, linking = false;
+    bool all = false, admin = false;  // entrada 045: un administrador puede pedir todos los equipos
     std::vector<kr_panel_device> list;
     std::vector<DeviceRow> rows;
-    RectF login, prev, next, search;
+    RectF login, prev, next, search, toggle, add;
+    uint32_t addCode = 0;             // ID escrito en la búsqueda que no está en la lista
     int first = 0, perPage = 1, matches = 0;
     uint32_t clickedCode = 0;
 } devices;
@@ -42,6 +44,22 @@ std::wstring devicePresence(const kr_panel_device& device) {
     return (device.online ? L"En línea hace " : L"Última señal hace ") + elapsedText(seconds);
 }
 
+// Entrada 045: un ID completo en la búsqueda (con o sin espacios) que no está en la lista se ofrece
+// para agregarlo a la cuenta.
+uint32_t typedCode(const std::wstring& query) {
+    std::wstring digits;
+    for (auto c : query) {
+        if (c == L' ' || c == L'-' || c == L'.') continue;
+        if (c < L'0' || c > L'9') return 0;
+        digits += c;
+    }
+    if (digits.size() != 9 || digits[0] == L'0') return 0;
+    const uint32_t code = static_cast<uint32_t>(std::stoul(digits));
+    for (const auto& d : devices.list)
+        if (d.code == code) return 0;
+    return code;
+}
+
 bool matchesDevice(const kr_panel_device& d, const std::wstring& query) {
     if (query.empty()) return true;
     for (const char* value : {d.alias, d.name, d.client}) {
@@ -66,7 +84,8 @@ const wchar_t* deviceError(const kr_device_reply& reply) {
         case 401: return L"El panel no reconoce este equipo. Verificá el registro.";
         case 403: return !std::strcmp(reply.error, "sin_cuenta") ? L"Iniciá sesión para ver tus equipos." :
             L"Tu cuenta no tiene permiso para acceder a la contraseña.";
-        case 404: return L"El equipo ya no está disponible en esta cuenta.";
+        case 404: return L"No hay un equipo activo con ese ID en tu cuenta.";
+        case 409: return L"Ese equipo ya está en otra cuenta. Un administrador puede reasignarlo.";
         case 429: return L"Demasiadas consultas. Esperá unos minutos.";
         default: return L"No se pudo consultar el panel. Revisá la conexión.";
     }
@@ -74,7 +93,7 @@ const wchar_t* deviceError(const kr_device_reply& reply) {
 
 void refreshDevices() {
     if (!devices.active || devices.account.empty() || devices.connecting || devices.loading || passwordDialog) return;
-    devices.loading = requestDevices(DeviceAction::List);
+    devices.loading = requestDevices(devices.all ? DeviceAction::ListAll : DeviceAction::List);
     if (!devices.loading) devices.error = L"No se pudo consultar la cuenta por una conexión segura.";
 }
 
@@ -125,17 +144,22 @@ void deviceUpdate(HWND window) {
     if (!devices.active || !result) return;
     const auto& reply = result->reply;
     const wchar_t* error = deviceError(reply);
-    if (result->action == DeviceAction::List) {
+    if (result->action == DeviceAction::List || result->action == DeviceAction::ListAll) {
         devices.loading = false;
+        devices.admin = reply.admin == 1;
+        if (!devices.admin) devices.all = false;
         devices.unlinked = reply.http_status == 403 && !std::strcmp(reply.error, "sin_cuenta");
         devices.error = error ? error : L"";
         devices.rows.clear();
         devices.list.clear();
         if (!error) devices.list = std::move(result->devices);
     } else if (result->action == DeviceAction::Link) {
-        if (!error) deviceNotice(window, L"Equipo vinculado a tu cuenta.");
-        else deviceNotice(window, reply.http_status == 403 && !std::strcmp(reply.error, "sin_permiso") ?
-                                      L"Tu cuenta no tiene permiso para vincular equipos." : error);
+        if (!error) {
+            deviceNotice(window, L"Equipo agregado a tu cuenta.");
+            devices.query.clear();
+            devices.first = 0;
+        } else deviceNotice(window, reply.http_status == 403 && !std::strcmp(reply.error, "sin_permiso") ?
+                                      L"Tu cuenta no tiene permiso para agregar equipos." : error);
         refreshDevices();
     } else if (result->action == DeviceAction::Connect) {
         devices.connecting = false;
@@ -167,6 +191,8 @@ int deviceHit(REAL x, REAL y) {
     if (devices.prev.Contains(x, y)) return 11;
     if (devices.next.Contains(x, y)) return 12;
     if (devices.search.Contains(x, y)) return 13;
+    if (devices.toggle.Contains(x, y)) return 14;
+    if (devices.add.Contains(x, y)) return 15;
     for (const auto& row : devices.rows) {
         const int id = 20 + static_cast<int>(row.index) * kSlots;
         if (row.link.Contains(x, y)) return id + 4;
@@ -185,6 +211,22 @@ void clickDevice(HWND window, REAL x, REAL y, bool twice) {
         if (showDialog(DialogMode::Account)) devices.linking = true;
     } else if (hit == 11 || hit == 12) scrollDevices(window, hit == 11 ? -1 : 1);
     else if (hit == 13 && twice) devices.query.clear();
+    else if (hit == 14 && !twice) {
+        devices.all = !devices.all;
+        devices.first = 0;
+        if (devices.loading) {
+            cancelDevices();
+            devices.loading = false;
+        }
+        refreshDevices();
+    } else if (hit == 15 && !twice && devices.addCode) {
+        if (devices.loading) {
+            cancelDevices();
+            devices.loading = false;
+        }
+        if (requestDevices(DeviceAction::Link, devices.addCode)) deviceNotice(window, L"Agregando a tu cuenta…");
+        else deviceNotice(window, L"No se pudo consultar el panel.");
+    }
     else if (hit >= 20) {
         const auto& d = devices.list[static_cast<size_t>((hit - 20) / kSlots)];
         const int action = (hit - 20) % kSlots;
@@ -237,7 +279,8 @@ void paintDevices(Graphics& g, RectF area, REAL scale, const Vista& view) {
         SolidBrush brush(rgb(color));
         g.DrawString(value.c_str(), -1, &font, box, &format, &brush);
     };
-    devices.login = devices.prev = devices.next = devices.search = RectF();
+    devices.login = devices.prev = devices.next = devices.search = devices.toggle = devices.add = RectF();
+    devices.addCode = 0;
     devices.rows.clear();
     const bool login = view.account.empty() || devices.unlinked;
     if (login || devices.list.empty()) {
@@ -270,20 +313,40 @@ void paintDevices(Graphics& g, RectF area, REAL scale, const Vista& view) {
     devices.perPage = std::max(1, static_cast<int>(available / rowHeight));
     const int last = (std::max(1, devices.matches) - 1) / devices.perPage;
     devices.first = std::min(last, devices.first / devices.perPage) * devices.perPage;
-    const REAL searchWidth = narrow ? w : std::min(300 * u, w * .38f);
+    const REAL searchWidth = narrow ? w : std::min(330 * u, w * .38f);
     devices.search = RectF(area.GetRight() - searchWidth, area.Y, searchWidth, 36 * u);
     fieldSurface(g, devices.search, !devices.query.empty());
     label(RectF(devices.search.X + 12 * u, area.Y, searchWidth - 24 * u, 36 * u),
-          devices.query.empty() ? L"Escribí para buscar por nombre o ID" : devices.query + L"|",
+          devices.query.empty() ? L"Buscá, o escribí un ID para agregarlo" : devices.query + L"|",
           14, devices.query.empty() ? kTenue : kTexto);
-    label(RectF(x, area.Y + (narrow ? 36 * u : 0), narrow ? w : w - searchWidth - 10 * u, 36 * u),
-          devices.notice.empty() ? view.account + L"   ·   " + std::to_wstring(filtered.size()) +
-              (filtered.size() == 1 ? L" equipo" : L" equipos") : devices.notice,
+    REAL headerWidth = narrow ? w : w - searchWidth - 10 * u;
+    if (devices.admin) {
+        // Entrada 045: solo un administrador ve los equipos de todos, y solo si lo pide.
+        const REAL tw = 150 * u;
+        devices.toggle = narrow ? RectF(area.GetRight() - tw, area.Y + 38 * u, tw, 32 * u) :
+                                  RectF(devices.search.X - tw - 10 * u, area.Y + 2 * u, tw, 32 * u);
+        botonMarca(g, devices.toggle, devices.all ? L"Solo los míos" : L"Ver todos", IcoEquipo, false,
+                   hover == 14, 13 * u);
+        if (!narrow) headerWidth -= tw + 10 * u;
+    }
+    label(RectF(x, area.Y + (narrow ? 36 * u : 0), headerWidth, 36 * u),
+          devices.notice.empty() ? view.account + (devices.all ? L"   ·   todos   ·   " : L"   ·   ") +
+              std::to_wstring(filtered.size()) + (filtered.size() == 1 ? L" equipo" : L" equipos") : devices.notice,
           15, devices.notice.empty() ? kTenue : accent(), true);
 
     const int end = std::min(devices.first + devices.perPage, devices.matches);
-    if (!devices.matches)
-        label(RectF(x, area.Y + bar, w, available), L"No hay coincidencias.", 16, kTenue, false, StringAlignmentCenter);
+    devices.addCode = typedCode(devices.query);
+    if (devices.addCode) {
+        // Agregar por ID: el panel lo vincula si no es de otra cuenta y la cuenta puede modificar equipos.
+        const REAL bw = std::min(w, 420 * u);
+        devices.add = RectF(x + (w - bw) / 2, area.Y + bar + 18 * u, bw, 46 * u);
+        botonMarca(g, devices.add, L"Agregar " + formatear_codigo(devices.addCode) + L" a mi cuenta", IcoFlecha, true,
+                   hover == 15, 15 * u);
+        label(RectF(x, devices.add.GetBottom() + 6 * u, w, 30 * u),
+              L"Lo vas a ver en esta lista y en el panel con tu usuario.", 13, kTenue, false, StringAlignmentCenter);
+    } else if (!devices.matches)
+        label(RectF(x, area.Y + bar, w, available), L"No hay coincidencias. Escribí un ID completo para agregarlo.",
+              16, kTenue, false, StringAlignmentCenter);
     const REAL stride = std::min(rowHeight * 1.15f, available / devices.perPage);
     for (int i = devices.first; i < end; ++i) {
         const auto index = filtered[static_cast<size_t>(i)];
@@ -345,7 +408,9 @@ void paintDevices(Graphics& g, RectF area, REAL scale, const Vista& view) {
         const auto version = deviceText(d.system_version);
         if (version.find(system) == 0) system = version;
         else if (!version.empty()) system += L" " + version;
-        label(RectF(clientX, clientY + 29 * u, clientW - 6 * u, 24 * u), system, 14, kTenue);
+        // Entrada 045: en la vista de todos, a qué usuario está asignado en lugar del sistema.
+        if (devices.all) system = *d.account ? L"Usuario: " + deviceText(d.account) : L"Sin usuario";
+        label(RectF(clientX, clientY + 29 * u, clientW - 6 * u, 24 * u), system, 14, devices.all ? kTexto : kTenue);
         const REAL statusX = clientX + clientW;
         const REAL statusW = left + info - statusX;
         label(RectF(statusX, clientY, statusW, 29 * u), devicePresence(d), 14, color, true);

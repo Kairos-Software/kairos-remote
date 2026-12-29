@@ -8,6 +8,7 @@ struct DialogState {
     REAL u = 1;
     RectF fields[2];
     bool remote = false, pending = false;
+    SettingsPrompt prompt = SettingsPrompt::None;
 };
 
 HWND passwordDialog = nullptr;
@@ -59,15 +60,16 @@ void updateFields(HWND dialog, DialogState& state) {
     InvalidateRect(GetDlgItem(dialog, 101), nullptr, FALSE);
 }
 
-void layoutDialog(HWND dialog, DialogState& state) {
+void layoutDialog(HWND dialog, DialogState& state, REAL dpi) {
     const bool install = state.mode == DialogMode::Install, account = state.mode == DialogMode::Account;
     MONITORINFO monitor{};
     monitor.cbSize = sizeof monitor;
     GetMonitorInfoW(MonitorFromWindow(g_principal, MONITOR_DEFAULTTONEAREST), &monitor);
     const RECT area = monitor.rcWork;
     const int aw = area.right - area.left, ah = area.bottom - area.top;
-    const REAL designHeight = install ? 266.f : account ? 363.f : 418.f;
-    const REAL u = state.u = std::min({escalaDe(g_principal), (aw - 12) / 500.f, (ah - 12) / designHeight});
+    const bool name = state.prompt == SettingsPrompt::Name, leave = state.prompt == SettingsPrompt::Leave;
+    const REAL designHeight = leave ? 192.f : name ? 270.f : install ? 266.f : account ? 363.f : 418.f;
+    const REAL u = state.u = std::min({dpi, (aw - 12) / 500.f, (ah - 12) / designHeight});
     const int w = static_cast<int>(500 * u), h = static_cast<int>(designHeight * u);
     SetWindowPos(dialog, nullptr, area.left + (aw - w) / 2, area.top + (ah - h) / 2, w, h, SWP_NOZORDER);
     const int radius = static_cast<int>(32 * u);
@@ -79,6 +81,28 @@ void layoutDialog(HWND dialog, DialogState& state) {
     };
     place(IDOK, 267, designHeight - 68, 205, 42);
     place(IDCANCEL, 28, designHeight - 68, 205, 42);
+    if (leave || name) {
+        for (int id = 101; id <= 105; ++id) ShowWindow(GetDlgItem(dialog, id), SW_HIDE);
+        if (leave) {
+            place(IDCANCEL, 28, 124, 138, 42);
+            place(101, 181, 124, 138, 42);
+            place(IDOK, 334, 124, 138, 42);
+            ShowWindow(GetDlgItem(dialog, 101), SW_SHOWNA);
+        } else {
+            HWND edit = GetDlgItem(dialog, 102);
+            const int size = static_cast<int>(16 * u);
+            state.font = editFont(size);
+            state.fields[0] = RectF(28 * u, 98 * u, 444 * u, 44 * u);
+            SetWindowLongPtrW(edit, GWL_EXSTYLE, GetWindowLongPtrW(edit, GWL_EXSTYLE) & ~WS_EX_CLIENTEDGE);
+            SendMessageW(edit, EM_SETPASSWORDCHAR, 0, 0);
+            SendMessageW(edit, EM_SETLIMITTEXT, 130, 0);
+            SendMessageW(edit, WM_SETFONT, reinterpret_cast<WPARAM>(state.font), TRUE);
+            SetWindowTextW(edit, draftName.c_str());
+            SendMessageW(edit, EM_SETSEL, 0, -1);
+            positionEdit(edit, state.fields[0], 0, size);
+        }
+        return;
+    }
     place(101, 421, install ? 126.f : 102.f, 48, 24);
     if (account || state.remote) ShowWindow(GetDlgItem(dialog, 101), SW_HIDE);
     if (state.remote) SendDlgItemMessageW(dialog, 102, EM_SETREADONLY, TRUE, 0);
@@ -113,6 +137,19 @@ void paintDialog(HDC dc, REAL w, REAL h, const DialogState& state) {
         texto(g, t, L"Segoe UI", bold ? FontStyleBold : FontStyleRegular, size * u, color,
               RectF(28 * u, y * u, width * u, height * u), StringAlignmentNear);
     };
+    if (state.prompt == SettingsPrompt::Leave) {
+        line(16, 40, 22, L"¿Aplicar los cambios?", kTexto, true);
+        line(58, 46, 15, L"Si descartás los cambios, se mantendrán los ajustes anteriores.", kTenue);
+        return;
+    }
+    if (state.prompt == SettingsPrompt::Name) {
+        line(16, 40, 22, L"Nombre de este equipo", kTexto, true);
+        line(53, 32, 14, L"Así te identificarán en el panel y al conectarte.", kTenue);
+        fieldSurface(g, state.fields[0], GetFocus() == GetDlgItem(GetActiveWindow(), 102));
+        line(148, 46, 14, state.error ? state.error :
+             L"Hasta 64 caracteres. Dejalo vacío para usar el nombre de Windows.", state.error ? 0xff91a5 : kTenue);
+        return;
+    }
     line(16, 40, install ? 19.f : 22.f, install ? L"¿Instalar Kairos Remote en este equipo?" :
          state.remote ? L"Contraseña de Mis equipos" : account ? L"Iniciar sesión" : L"Acceso sin confirmación", kTexto, true);
     if (install) {
@@ -144,6 +181,18 @@ void paintDialog(HDC dc, REAL w, REAL h, const DialogState& state) {
 }
 
 bool submitDialog(HWND window, DialogState& state) {
+    if (state.prompt == SettingsPrompt::Leave) return true;
+    if (state.prompt == SettingsPrompt::Name) {
+        wchar_t raw[131]{};
+        GetDlgItemTextW(window, 102, raw, 131);
+        std::wstring name(raw);
+        if (!normalizeDeviceName(name)) {
+            state.error = L"Usá texto válido sin caracteres de control.";
+            return false;
+        }
+        draftName = name;
+        return true;
+    }
     if (state.remote) {
         if (state.pending) return false;
         Password password;
@@ -193,13 +242,22 @@ INT_PTR CALLBACK dialogProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         SetWindowLongPtrW(window, DWLP_USER, lp);
         auto& state = *reinterpret_cast<DialogState*>(lp);
         const bool install = state.mode == DialogMode::Install;
+        if (state.prompt != SettingsPrompt::None) {
+            const bool name = state.prompt == SettingsPrompt::Name;
+            SetWindowTextW(window, name ? L"Nombre de este equipo" : L"¿Aplicar los cambios?");
+            SetDlgItemTextW(window, IDOK, name ? L"Aceptar" : L"Aplicar");
+            SetDlgItemTextW(window, 101, L"Descartar");
+            layoutDialog(window, state, escalaDe(g_principal));
+            SetFocus(GetDlgItem(window, name ? 102 : IDCANCEL));
+            return FALSE;
+        }
         if (state.remote) passwordDialog = window;
         SetWindowTextW(window, state.remote ? L"Contraseña de Mis equipos" : install ? L"Instalar Kairos Remote" :
                        state.mode == DialogMode::Account ? L"Iniciar sesión" : L"Acceso sin confirmación");
         SetDlgItemTextW(window, IDOK, install ? L"Instalar" : state.mode == DialogMode::Account ? L"Iniciar sesión" : L"Guardar");
         SetDlgItemTextW(window, IDCANCEL, install ? L"Ahora no" : L"Cancelar");
         SetDlgItemTextW(window, 101, install ? L"No volver a preguntar" : L"Permitir acceso con contraseña");
-        layoutDialog(window, state);
+        layoutDialog(window, state, escalaDe(g_principal));
         SetFocus(GetDlgItem(window, state.remote ? 103 : install ? IDCANCEL : state.mode == DialogMode::Account ? 102 : 101));
         return FALSE;
     }
@@ -229,13 +287,15 @@ INT_PTR CALLBACK dialogProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         RectF box(0, 0, static_cast<REAL>(item.rcItem.right), static_cast<REAL>(item.rcItem.bottom));
         g.Clear(rgb(wp == 104 || wp == 105 ? 0x040c1a : kTarjeta));
         box.Inflate(-1.f, -1.f);
-        if (wp == 101) drawSwitch(g, box, state->enabled);
+        if (wp == 101 && state->prompt != SettingsPrompt::Leave) drawSwitch(g, box, state->enabled);
         else if (wp == 104 || wp == 105)
             drawEye(g, box, !SendDlgItemMessageW(window, static_cast<int>(wp) - 2, EM_GETPASSWORDCHAR, 0, 0), focus);
         else {
             wchar_t text[64]{};
             GetWindowTextW(item.hwndItem, text, 64);
-            botonMarca(g, box, text, wp == IDOK ? IcoCheck : IcoCruz, wp == IDOK, focus, 15 * state->u);
+            const bool cancel = wp == IDCANCEL && state->prompt != SettingsPrompt::None;
+            botonMarca(g, box, text, wp == IDOK ? IcoCheck : cancel ? IcoBack : IcoCruz,
+                       wp == IDOK, focus, 15 * state->u);
         }
         return TRUE;
     }
@@ -248,7 +308,10 @@ INT_PTR CALLBACK dialogProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (HIWORD(wp) != BN_CLICKED) return FALSE;
     state->error = nullptr;
-    if (id == 101) {
+    if (id == 101 && state->prompt == SettingsPrompt::Leave) {
+        EndDialog(window, IDNO);
+        return TRUE;
+    } else if (id == 101) {
         state->enabled = !state->enabled;
         updateFields(window, *state);
     } else if (id == 104 && state->remote) {
@@ -276,6 +339,16 @@ INT_PTR CALLBACK dialogProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (state->error) InvalidateRect(window, nullptr, FALSE);
     return TRUE;
+}
+
+INT_PTR showSettingsPrompt(SettingsPrompt prompt) {
+    DialogState state{DialogMode::Access, 0};
+    state.prompt = prompt;
+    const INT_PTR result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(100), g_principal,
+                                           dialogProc, reinterpret_cast<LPARAM>(&state));
+    if (state.font) DeleteObject(state.font);
+    if (result == -1) settingsMessage = L"No se pudo abrir el cuadro.";
+    return result;
 }
 
 bool showDialog(DialogMode mode) {

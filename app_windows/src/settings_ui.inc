@@ -7,9 +7,10 @@ void drawSwitch(Graphics& g, RectF r, bool on) {
     g.FillEllipse(&dot, r.X + (on ? r.Width - r.Height : 0) + pad, r.Y + pad, size, size);
 }
 
-void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale) {
+void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dpi = escalaDe(g_principal)) {
     const bool narrow = w < 680;
-    const REAL u = std::clamp(scale, .88f, 1.65f), pad = narrow ? 10.f : 24.f * u;
+    const REAL u = std::clamp(std::min({std::max(scale, dpi), w / 790.f, h / 570.f}), .88f, 1.65f);
+    const REAL pad = narrow ? 10.f : 24.f * u;
     const REAL total = std::min(w - pad * 2, 1100.f * u), left = (w - total) / 2;
     const REAL nav = narrow ? total / 2 : std::min(235.f * u, total * .25f);
     const REAL step = narrow ? std::min(42.f, (h - top) * .30f / 4) : std::min(55.f * u, (h - top - pad * 2) / SectionCount);
@@ -43,9 +44,13 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale) {
     }
     const REAL x = narrow ? left : left + nav + pad, width = total - (x - left);
     const REAL y = top + pad + (narrow ? 4 * step + 5 : 0);
+    const bool pending = pendingPreferences();
     const REAL room = h - y - pad;
-    const REAL title = std::min(55.f * u, room * .16f);
-    const REAL line = std::min(102.f * u, (room - title - 30) / 3);
+    const REAL bar = pending ? std::min(70 * u, room * .22f) : 0;
+    const REAL title = std::min(55.f * u, room * .13f);
+    const REAL noteHeight = std::min(32 * u, room * .10f);
+    const int rows = selected == General ? 4 : 3;
+    const REAL line = std::min(102.f * u, (room - title - bar - noteHeight) / rows);
     label(RectF(x + 3, y, width - 6, title), groups[selected].name, 22 * u, kTexto, true);
     const Vista v = leer_vista();
     for (int i = 0; i < 4; ++i) {
@@ -55,7 +60,7 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale) {
         RectF r(x, y + title + i * line, width, line - std::min(12.f, line * .12f));
         fieldBox[i] = r;
         tarjetaVidrio(g, r, 13 * u, focused == i ? accent() : 0x5279ac, focused == i);
-        std::wstring caption = field.caption, desc = field.description, value = field.values[field.value];
+        std::wstring caption = field.caption, desc = field.description, value = field.values[field.draft];
         if (selected == General && i == 1 && isInstalled) value = L"Instalado";
         if (selected == Account && !v.account.empty()) {
             caption = L"Vinculado a " + (v.name.empty() ? v.account : v.name + L" (" + v.account + L")");
@@ -64,17 +69,26 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale) {
         }
         if (selected == Account && v.accountBusy) value = L"En curso…";
         const bool toggle = !wcscmp(field.values[0], L"No");
+        const bool name = selected == General && i == nameField;
         const REAL inset = narrow ? 10.f : 18.f * u;
-        const REAL action = toggle ? 48 * u : std::min(204 * u, width * .43f);
-        const REAL cap = width - 3 * inset - action;
-        const bool detail = r.Height >= 55 && cap > 205;
+        const REAL action = toggle ? 48 * u : std::min((name ? 102 : 204) * u, width * .43f);
+        const REAL available = width - 3 * inset - action;
+        const bool stacked = name && available < 300 * u;
+        const REAL cap = name && !stacked ? std::min(198 * u, available * .56f) : available;
+        const bool detail = stacked || (r.Height >= 55 && (name || cap > 205));
         label(RectF(x + inset, r.Y + (detail ? r.Height * .10f : 0), cap, detail ? r.Height * .4f : r.Height),
               caption, 16 * u, kTexto, true);
-        if (detail) label(RectF(x + inset, r.Y + r.Height * .49f, cap, r.Height * .37f), desc, 13 * u, kTenue);
+        if (detail && !stacked) label(RectF(x + inset, r.Y + r.Height * .49f, cap, r.Height * .37f), desc, 13 * u, kTenue);
         const REAL right = x + width - inset;
+        if (name) {
+            const RectF area = stacked ? RectF(x + inset, r.Y + r.Height * .5f, cap, r.Height * .46f) :
+                RectF(x + inset + cap, r.Y + (r.Height - 23 * u) / 2, available - cap, 23 * u);
+            texto(g, draftName.empty() ? systemName : draftName, L"Segoe UI", FontStyleRegular, 14 * u,
+                  kTexto, area, stacked ? StringAlignmentNear : StringAlignmentFar);
+        }
         if (toggle) {
             const REAL d = std::min(23 * u, r.Height * .54f);
-            drawSwitch(g, RectF(right - d * 2, r.Y + (r.Height - d) / 2, d * 2, d), field.value != 0);
+            drawSwitch(g, RectF(right - d * 2, r.Y + (r.Height - d) / 2, d * 2, d), field.draft != 0);
         } else {
             const REAL height = std::min(38 * u, r.Height * .75f);
             RectF button(right - action, r.Y + (r.Height - height) / 2, action, height);
@@ -95,5 +109,19 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale) {
               15 * u, accent(), false, StringAlignmentCenter);
     }
     const auto& note = selected == Account && settingsMessage.empty() ? v.accountMessage : settingsMessage;
-    label(RectF(x, y + title + (selected == Account ? 1 : 3) * line, width, 28), note, 14 * u, kTenue);
+    label(RectF(x, y + title + (selected == Account ? 1 : rows) * line, width, noteHeight),
+          note, 14 * u, note == L"Cambios guardados" ? kVerde : kTenue);
+    applyBox = discardBox = {};
+    if (pending) {
+        const RectF strip(x, h - pad - bar, width, bar);
+        tarjetaVidrio(g, strip, 13 * u, accent());
+        const REAL gap = std::min(12 * u, bar * .16f), height = bar - 2 * gap;
+        const REAL unit = std::min({u, (width - 3 * gap) / 350, height / 34});
+        applyBox = RectF(strip.GetRight() - gap - 204 * unit, strip.Y + gap, 204 * unit, height);
+        discardBox = RectF(applyBox.X - gap - 146 * unit, strip.Y + gap, 146 * unit, height);
+        if (discardBox.X - x > 168 * u)
+            label(RectF(x + 18 * u, strip.Y, discardBox.X - x - 26 * u, bar), L"Cambios sin aplicar", 14 * u, kTexto, true);
+        botonMarca(g, discardBox, L"Descartar", IcoCruz, false, focused == discardFocus, 15 * unit);
+        botonMarca(g, applyBox, L"Aplicar cambios", IcoCheck, true, focused == applyFocus, 15 * unit);
+    }
 }

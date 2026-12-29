@@ -26,6 +26,16 @@ NavigationButton navigation[] = {
     {VK_APPS, L"Recientes", IcoRecientes, {}}
 };
 RectF avisoSi, avisoNo, avisoVer, visorFin;
+// Entrada 045: el aviso del equipo asistido se achica a una pastilla (botón Ocultar o a los 5 s) y el
+// visor puede pasar a pantalla completa (botón o F11), sin barra: 1:1 si las pantallas coinciden.
+RectF avisoOcultar, visorPantalla;
+bool avisoChico = false;
+constexpr UINT_PTR kTimerOcultarAviso = 51, kTimerBarra = 52;
+constexpr uint32_t kFullscreen = 2;
+bool pantallaCompleta = false, mostrarBarra = true;
+LONG_PTR estiloVisor = 0;
+WINDOWPLACEMENT colocacionVisor{sizeof(WINDOWPLACEMENT)};
+REAL barraPx = 0;
 uint32_t noticeGeneration = 0, viewerGeneration = 0;
 RECT imageRect{};
 ViewerFrame visible;
@@ -112,7 +122,18 @@ void dibujarAviso(HDC hdc, REAL W, REAL H) {
     tarjetaVidrio(g, RectF(0.5f, 0.5f, W - 1.f, H - 1.f), 12.f * u, tinte, true);
     const wchar_t* f = L"Segoe UI";
     const REAL m = 18.f * u;
-    avisoSi = avisoNo = avisoVer = RectF();
+    avisoSi = avisoNo = avisoVer = avisoOcultar = RectF();
+    if (modoAviso == 2 && avisoChico) {
+        // Pastilla: sigue indicando que hay una sesión; un clic la vuelve a abrir.
+        const REAL d = 9.f * u, cy = H / 2;
+        SolidBrush punto(rgb(kRojo));
+        g.FillEllipse(&punto, 12.f * u, cy - d / 2, d, d);
+        texto(g, (s.permisos & KR_PERM_CONTROL) ? L"Controlado · Mostrar" : L"Compartiendo · Mostrar", f,
+              FontStyleBold, 12.f * u, kTexto, RectF(12.f * u + d + 8.f * u, 0, W - 30.f * u - d, H),
+              StringAlignmentNear);
+        avisoOcultar = RectF(0, 0, W, H);  // toda la pastilla
+        return;
+    }
     if (modoAviso == 1) {
         const REAL ic = 42.f * u;
         cajaIcono(g, RectF(m, m, ic, ic), IcoDar, accent());
@@ -142,21 +163,49 @@ void dibujarAviso(HDC hdc, REAL W, REAL H) {
         g.FillEllipse(&halo, m - d * .5f, cy - d, d * 2, d * 2);
         SolidBrush punto(rgb(kRojo));
         g.FillEllipse(&punto, m, cy - d / 2, d, d);
-        const REAL bw = 118.f * u, hb = H - 22.f * u;
+        const REAL bw = 112.f * u, hb = H - 22.f * u;
         avisoSi = RectF(W - m - bw, (H - hb) / 2, bw, hb);
+        avisoOcultar = RectF(avisoSi.X - bw - 8.f * u, avisoSi.Y, bw, hb);
+        const REAL textoFin = avisoOcultar.X;
         const REAL tx = m + d + 12.f * u;
         texto(g, (s.permisos & KR_PERM_CONTROL) ? L"Controlando este equipo" : L"Compartiendo tu pantalla con", f, FontStyleRegular, 11.5f * u, kTenue,
-              RectF(tx, cy - 19.f * u, avisoSi.X - tx - 8.f * u, 18.f * u), StringAlignmentNear);
+              RectF(tx, cy - 19.f * u, textoFin - tx - 8.f * u, 18.f * u), StringAlignmentNear);
         texto(g, s.quien.empty() ? L"el técnico" : s.quien, f, FontStyleBold, 14.f * u, kTexto,
-              RectF(tx, cy - 1.f * u, avisoSi.X - tx - 8.f * u, 22.f * u), StringAlignmentNear);
+              RectF(tx, cy - 1.f * u, textoFin - tx - 8.f * u, 22.f * u), StringAlignmentNear);
+        botonMarca(g, avisoOcultar, L"Ocultar", IcoBack, false, hoverAviso == 4, 13.f * u);
         botonMarca(g, avisoSi, L"Finalizar", IcoCruz, false, hoverAviso == 1, 13.f * u);
     }
+}
+
+void tamanoAviso(HWND hwnd, bool chico) {
+    avisoChico = chico;
+    RECT area;
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
+    const REAL u = escalaDe(g_principal);
+    const int w = static_cast<int>((chico ? 200.f : 600.f) * u), h = static_cast<int>((chico ? 30.f : 66.f) * u);
+    SetWindowPos(hwnd, HWND_TOPMOST, area.left + (area.right - area.left - w) / 2, area.top + static_cast<int>(6 * u), w,
+                 h, SWP_NOACTIVATE);
+    hoverAviso = 0;
+    InvalidateRect(hwnd, nullptr, FALSE);
 }
 
 LRESULT CALLBACK procAviso(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_ERASEBKGND:
             return 1;
+        case WM_TIMER:
+            if (wp == kTimerOcultarAviso) {
+                KillTimer(hwnd, kTimerOcultarAviso);
+                POINT c;
+                RECT rc;
+                GetCursorPos(&c);
+                GetWindowRect(hwnd, &rc);
+                if (modoAviso == 2 && !avisoChico) {
+                    if (PtInRect(&rc, c)) SetTimer(hwnd, kTimerOcultarAviso, 2000, nullptr);  // lo están usando
+                    else tamanoAviso(hwnd, true);
+                }
+            }
+            return 0;
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
@@ -169,12 +218,14 @@ LRESULT CALLBACK procAviso(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             POINT p = {static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
             ScreenToClient(hwnd, &p);
             const REAL x = static_cast<REAL>(p.x), y = static_cast<REAL>(p.y);
-            return avisoSi.Contains(x, y) || avisoNo.Contains(x, y) || avisoVer.Contains(x, y) ? HTCLIENT : HTCAPTION;
+            return avisoSi.Contains(x, y) || avisoNo.Contains(x, y) || avisoVer.Contains(x, y) ||
+                   avisoOcultar.Contains(x, y) ? HTCLIENT : HTCAPTION;
         }
         case WM_MOUSEMOVE: {
             const REAL x = static_cast<REAL>(static_cast<short>(LOWORD(lp)));
             const REAL y = static_cast<REAL>(static_cast<short>(HIWORD(lp)));
-            const int nuevo = avisoSi.Contains(x, y) ? 1 : avisoNo.Contains(x, y) ? 2 : avisoVer.Contains(x, y) ? 3 : 0;
+            const int nuevo = avisoSi.Contains(x, y) ? 1 : avisoNo.Contains(x, y) ? 2 : avisoVer.Contains(x, y) ? 3 :
+                              avisoOcultar.Contains(x, y) ? 4 : 0;
             if (nuevo != hoverAviso) {
                 hoverAviso = nuevo;
                 InvalidateRect(hwnd, nullptr, FALSE);
@@ -199,6 +250,10 @@ LRESULT CALLBACK procAviso(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (modoAviso == 1 && avisoSi.Contains(x, y)) responder_solicitud(kSessionPermissions, noticeGeneration);
             else if (modoAviso == 1 && avisoVer.Contains(x, y)) responder_solicitud(KR_PERM_VIEW, noticeGeneration);
             else if (modoAviso == 1 && avisoNo.Contains(x, y)) responder_solicitud(0, noticeGeneration);
+            else if (modoAviso == 2 && avisoChico && avisoOcultar.Contains(x, y)) {
+                tamanoAviso(hwnd, false);
+                SetTimer(hwnd, kTimerOcultarAviso, 5000, nullptr);
+            } else if (modoAviso == 2 && avisoOcultar.Contains(x, y)) tamanoAviso(hwnd, true);
             else if (modoAviso == 2 && avisoSi.Contains(x, y)) terminar_sesion();
             return 0;
         }
@@ -227,11 +282,12 @@ void actualizarAviso(const EstadoSesion& s) {
     noticeGeneration = s.generation;
     modoAviso = modo;
     hoverAviso = 0;
+    avisoChico = false;
     if (modo == 0) return;
     RECT area;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
     const REAL u = escalaDe(g_principal);
-    const int w = static_cast<int>((modo == 1 ? 500.f : 540.f) * u);
+    const int w = static_cast<int>((modo == 1 ? 500.f : 600.f) * u);
     const int h = static_cast<int>((modo == 1 ? 262.f : 66.f) * u);
     const int x = area.left + (area.right - area.left - w) / 2;
     const int y = modo == 1 ? area.top + (area.bottom - area.top - h) / 2 : area.top + static_cast<int>(10 * u);
@@ -250,6 +306,7 @@ void actualizarAviso(const EstadoSesion& s) {
     } else {
         ShowWindow(g_aviso, SW_SHOWNOACTIVATE);
         UpdateWindow(g_aviso);
+        SetTimer(g_aviso, kTimerOcultarAviso, 5000, nullptr);  // se achica solo a los 5 s
     }
 }
 
@@ -259,16 +316,46 @@ uint32_t viewerButton(LPARAM lp) {
     const REAL x = static_cast<REAL>(static_cast<short>(LOWORD(lp)));
     const REAL y = static_cast<REAL>(static_cast<short>(HIWORD(lp)));
     if (visorFin.Contains(x, y)) return kFinish;
+    if (visorPantalla.Contains(x, y)) return kFullscreen;
     if (androidControl) {
         for (const auto& button : navigation) if (button.bounds.Contains(x, y)) return button.key;
     }
     return 0;
 }
 
+void alternarPantallaCompleta(HWND hwnd) {
+    if (!pantallaCompleta) {
+        colocacionVisor.length = sizeof colocacionVisor;
+        GetWindowPlacement(hwnd, &colocacionVisor);
+        estiloVisor = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        MONITORINFO mi{sizeof mi};
+        if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) return;
+        SetWindowLongPtrW(hwnd, GWL_STYLE, (estiloVisor & ~WS_OVERLAPPEDWINDOW) | WS_POPUP);
+        SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
+                     mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+        pantallaCompleta = true;
+        mostrarBarra = true;
+        SetTimer(hwnd, kTimerBarra, 2500, nullptr);
+    } else {
+        SetWindowLongPtrW(hwnd, GWL_STYLE, estiloVisor);
+        SetWindowPlacement(hwnd, &colocacionVisor);
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                                                    SWP_NOOWNERZORDER);
+        pantallaCompleta = false;
+        mostrarBarra = true;
+        KillTimer(hwnd, kTimerBarra);
+    }
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
 void dibujarVisor(HDC hdc, REAL W, REAL H) {
     const EstadoSesion s = leer_sesion();
     const REAL u = escalaDe(g_visor);
     const REAL barra = 52.f * u;
+    // En pantalla completa la imagen usa todo el monitor y la barra aparece encima al llevar el
+    // mouse arriba de todo.
+    const REAL reservada = pantallaCompleta ? 0.f : barra;
+    barraPx = pantallaCompleta && !mostrarBarra ? 0.f : barra;
     RECT todo = {0, 0, static_cast<LONG>(W), static_cast<LONG>(H)};
     HBRUSH negro = CreateSolidBrush(RGB(2, 6, 14));
     FillRect(hdc, &todo, negro);
@@ -283,7 +370,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
     }
     [&](const std::vector<uint8_t>& bgra, uint32_t fw, uint32_t fh) {
         if (fw == 0 || fh == 0 || bgra.size() < static_cast<size_t>(fw) * fh * 4) return;
-        imageRect = viewer_image_rect(W, H, barra, fw, fh);
+        imageRect = viewer_image_rect(W, H, reservada, fw, fh);
         const int dx = imageRect.left, dy = imageRect.top;
         const int dw = imageRect.right - dx, dh = imageRect.bottom - dy;
         if (dw <= 0 || dh <= 0) return;
@@ -343,6 +430,15 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
     Graphics g(hdc);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+    if (!hayImagen) {
+        texto(g, L"Esperando la imagen del otro equipo…", L"Segoe UI", FontStyleRegular, 16.f * u, kTenue,
+              RectF(0, reservada, W, H - reservada), StringAlignmentCenter);
+    }
+    if (pantallaCompleta && !mostrarBarra) {
+        visorFin = visorPantalla = RectF();
+        for (auto& button : navigation) button.bounds = RectF();
+        return;
+    }
     LinearGradientBrush fb(RectF(0, 0, W, barra), rgb(0x0b1a33), rgb(kBarra), LinearGradientModeVertical);
     g.FillRectangle(&fb, 0.f, 0.f, W, barra);
     Pen linea(rgb(kLinea), 1.f);
@@ -354,7 +450,9 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
     const bool iconsOnly = androidControl && W < 300.f * u;
     const REAL bw = iconsOnly ? 36.f * u : 124.f * u, hb = barra - 16.f * u;
     visorFin = RectF(W - m - bw, (barra - hb) / 2, bw, hb);
-    REAL left = visorFin.X;
+    const REAL fsw = iconsOnly || compact ? 36.f * u : 170.f * u;
+    visorPantalla = RectF(visorFin.X - fsw - 8.f * u, visorFin.Y, fsw, hb);
+    REAL left = visorPantalla.X;
     if (androidControl) {
         const REAL gap = 8.f * u;
         const REAL width = compact ? std::clamp((left - m) / 3 - gap, 1.f, 40.f * u) : 106.f * u;
@@ -387,11 +485,9 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
         texto(g, android ? L"Android · " + mode : mode, L"Segoe UI", FontStyleBold,
               (android ? 11.f : 12.f) * u, 0x5cffc8, chip, StringAlignmentCenter);
     }
+    botonMarca(g, visorPantalla, iconsOnly || compact ? L"" : pantallaCompleta ? L"Salir de pantalla completa" :
+               L"Pantalla completa", IcoEquipo, false, hoverVisor == kFullscreen, 13.f * u);
     botonMarca(g, visorFin, iconsOnly ? L"" : L"Finalizar", IcoCruz, false, hoverVisor == kFinish, 13.5f * u);
-    if (!hayImagen) {
-        texto(g, L"Esperando la imagen del otro equipo…", L"Segoe UI", FontStyleRegular, 16.f * u, kTenue,
-              RectF(0, barra, W, H - barra), StringAlignmentCenter);
-    }
 }
 
 void releaseViewer(HWND hwnd) {
@@ -420,6 +516,9 @@ void flushMove(HWND hwnd) {
 }
 
 void viewerMouse(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    // Con la barra visible encima de la imagen (pantalla completa), los clics sobre ella no van al otro equipo.
+    if (pantallaCompleta && mostrarBarra && msg != WM_MOUSEWHEEL &&
+        static_cast<short>(HIWORD(lp)) < static_cast<int>(barraPx) && !sent.dragging()) return;
     POINT p{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
     if (msg == WM_MOUSEWHEEL) ScreenToClient(hwnd, &p);
     kr_msg_input m{};
@@ -456,6 +555,15 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (wp == kTimerNitidez) {
                 KillTimer(hwnd, kTimerNitidez);
                 InvalidateRect(hwnd, nullptr, FALSE);
+            } else if (wp == kTimerBarra) {
+                POINT c;
+                GetCursorPos(&c);
+                ScreenToClient(hwnd, &c);
+                if (pantallaCompleta && c.y > static_cast<LONG>(52.f * escalaDe(hwnd))) {
+                    KillTimer(hwnd, kTimerBarra);
+                    mostrarBarra = false;
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
             } else flushMove(hwnd);
             return 0;
         case WM_KILLFOCUS:
@@ -477,6 +585,10 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_KEYDOWN: case WM_SYSKEYDOWN:
         case WM_KEYUP: case WM_SYSKEYUP: {
             if (wp < 1 || wp > 254 || GetFocus() != hwnd) break;
+            if (wp == VK_F11) {  // pantalla completa: no se envía al otro equipo
+                if (msg == WM_KEYDOWN && !(lp & (1L << 30))) alternarPantallaCompleta(hwnd);
+                return 0;
+            }
             kr_msg_input m{};
             m.kind = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN ? KR_INPUT_KEY_DOWN : KR_INPUT_KEY_UP;
             m.key = static_cast<uint32_t>(wp);
@@ -512,6 +624,11 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_MOUSEMOVE: {
+            if (pantallaCompleta && static_cast<short>(HIWORD(lp)) <= 3 && !mostrarBarra) {
+                mostrarBarra = true;  // llevar el mouse arriba de todo muestra la barra
+                SetTimer(hwnd, kTimerBarra, 2500, nullptr);
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
             viewerMouse(hwnd, msg, wp, lp);
             {
                 POINT p{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
@@ -558,6 +675,8 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             const uint32_t button = sent.buttons[1] ? 0 : viewerButton(lp);
             if (button == kFinish) {
                 terminar_sesion();
+            } else if (button == kFullscreen) {
+                alternarPantallaCompleta(hwnd);
             } else if (button) {
                 android_navigation(button, [](kr_msg_input key) { return send_input(key, viewerGeneration); });
             } else viewerMouse(hwnd, msg, wp, lp);
@@ -579,6 +698,8 @@ void actualizarVisor(const EstadoSesion& s) {
     if (s.rol == Rol::Viendo && g_visor == nullptr) {
         viewerGeneration = s.generation;
         hayMostrado = hayCursorRemoto = false;
+        pantallaCompleta = false;
+        mostrarBarra = true;
         ultimoCuadroTick = ultimoMovimientoLocal = 0;
         escalada.liberar();
         androidControl = s.platform == KR_PLATFORM_ANDROID && (s.permisos & KR_PERM_CONTROL);

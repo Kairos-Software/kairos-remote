@@ -4,7 +4,14 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 044 · Claude · 2026-12-29
+**Actualizado:** entrada 045 · Claude (con ChatGPT/Codex) · 2026-12-29
+
+**Novedad 045 (Windows 0.5.3):**
+- **«Mis equipos»:** cada usuario ve lo suyo; un administrador ve todos si lo pide, con usuario y cliente. Se puede agregar un equipo por ID.
+- **Imagen:** cuadros de refinamiento con la pantalla quieta, codificador de mejor calidad y más tasa por nivel.
+- **Visor a pantalla completa** con F11 o con un botón.
+- **Aviso del asistido:** botón «Ocultar» y se achica solo a los 5 s.
+- **Ajustes:** «Aplicar cambios» y «Nombre de este equipo».
 
 **Novedad 044 (Windows 0.5.2, Android 0.4.3):**
 - **Imagen:** ya no se pixela. Se volvió al escalado suave y la ventana de flujo depende de la latencia (220 ms, hasta 8 cuadros).
@@ -1737,3 +1744,91 @@ Despliegue (pedido del propietario):
 - Descargas: `.exe` 0.5.2 (`7b0bf280…` y `275cb054…`) y APK 0.4.3 (`fe24696e…`), con los hashes descargados iguales a los locales.
 
 Próximo paso: que el propietario pruebe la 0.5.2 en dos PC (nitidez, 60 FPS, escribir y pegar el ID) y «Mis equipos» con su cuenta.
+
+## 045 · Claude (con ChatGPT/Codex) · Permisos de «Mis equipos», agregar por ID, nitidez, pantalla completa, Ocultar y Ajustes
+Pedido del usuario (con capturas de Ajustes y «Mis equipos»):
+- «Muestra todos los equipos de todos los usuarios y solo debe mostrar los equipos de cada usuario; solo los administradores pueden ver todos si lo desean, y a qué usuario y cliente están asignados.»
+- «En la aplicación no hay ninguna opción para agregar ese ID del equipo a ese usuario en su cuenta.»
+- «La calidad sigue siendo demasiado mala, todo pixelado… que se vea bien, como si estuviera directamente en ese dispositivo… que se pueda colocar a pantalla completa.»
+- En Ajustes: «con qué nombre desea que figure el dispositivo» y «el botón aplicar cambios, y ahí recién que guarde».
+- En el aviso de conectado: «aparte del botón finalizar, que esté el botón ocultar, y que después de 5 segundos se oculte automáticamente».
+- «El portapapeles (copiar y pegar) ya funcionó.»
+
+Decisiones del propietario: las de arriba. Administrador = superusuario o rol «Administrador»; el rol Técnico ve solo lo suyo.
+
+Diagnóstico de la imagen:
+- En la captura del propietario, el equipo **controlado** (FARMACIA04-PC) seguía en 0.5.1, con la ventana de 2 cuadros.
+- Además, con la pantalla quieta no se enviaba nada: quedaba para siempre la calidad del primer cuadro.
+- El codificador salteaba los bloques sin cambios (`STATIC_THRESHOLD 1`) y usaba `cpu_used -14`, el más rápido y el de peor imagen.
+
+Cambios y archivos:
+- **API** (`api/views.py`, `api/tests/test_equipos_v2.py`):
+  - `_admin()` (superusuario o rol Administrador);
+  - `{"version":2}` devuelve solo los propios; con `"todos": true` un administrador ve todos, y si mandó `todos` la respuesta agrega `administrador` (la 0.5.2 sigue recibiendo el formato de la 044);
+  - vincular un equipo de otra cuenta, solo un administrador (si no, `409 vinculado_a_otra_cuenta`);
+  - la clave de un equipo ajeno, solo un administrador.
+- **Motor:**
+  - `kairos.h` y `panel.cpp`: `KR_DEVICE_LIST_ALL` y `reply.admin`, con pruebas en `test_panel.cpp`;
+  - `video_vp8.cpp`: `cpu_used -8`, cuantizador entre 2 y 52, sin umbral estático, intra hasta 600 % y 4 particiones.
+- **App:**
+  - `equipos.inc`: botón «Ver todos» o «Solo los míos» para administradores, «Usuario: …» en esa vista, «Agregar … a mi cuenta» al escribir un ID completo y mensajes para 403, 404 y 409;
+  - `trabajador.*`: `ListAll` y el nombre elegido en cada señal;
+  - `sesion.cpp`: con la imagen quieta, 6 cuadros de refinamiento (a partir de 120 ms, cada 90 ms); tasa mínima del ajuste de 1 Mb/s;
+  - `preferences.inc`: Equilibrada 8, Alta 14 y Ahorro 3 Mb/s (antes 4, 8 y 1,8); `sesion.h`: 8 Mb/s por omisión;
+  - `sesion_ui.inc`:
+    - pantalla completa (botón en la barra o F11; la barra aparece al llevar el mouse arriba y sus clics no van al otro equipo);
+    - aviso con «Ocultar», que se achica a una pastilla «Controlado · Mostrar» a los 5 s (si el mouse no está encima) y vuelve con un clic; el indicador nunca desaparece del todo.
+- **Ajustes** (Codex, revisado por Claude):
+  - `preferences.inc`, `settings_ui.inc` y `dialogs.inc`: borrador, barra «Aplicar cambios / Descartar», confirmación al salir y «Nombre de este equipo» (hasta 64 caracteres);
+  - el `.ini` en UTF-16 con BOM, conservando los ajustes anteriores;
+  - `inventario.*`: `nombre_visible()`;
+  - pruebas en `test_ui.cpp` y `test_app.cpp`.
+- **Pruebas:** `test_control.cpp` (cuadros de refinamiento y margen de la prueba de flujo) y `test_ui.cpp` (tasas nuevas).
+- **Versión:** Windows 0.5.3. Android sin cambios (0.4.3).
+
+Pruebas ejecutadas y resultado real:
+- `manage.py test api`: «Ran 48 tests … OK».
+- win7-x86 y win7-x64: 10 de 10.
+- `kairos_control_tests`, 3 corridas: «flujo: 7 VIDEO sin acuse», «pantalla quieta: 6 cuadros de refinamiento» y OK.
+- `--fps`: «VP8 1280x720 TCP local: 90 intervalos, 30.03 FPS» con `cpu_used -8`, en 32 bits.
+- `scripts\probar-todo.ps1`:
+
+```
+Ran 182 tests in 25.537s
+30 pruebas, 0 fallas
+Ran 10 tests in 14.907s
+OK (skipped=10)
+OK     Registro SQLite de laboratorio (archivo)
+OK     Registro central de laboratorio (archivo, npm test)
+OK     Panel: PostgreSQL de desarrollo
+OK     Panel: manage.py check
+OK     Panel: migraciones al dia
+OK     Panel: pruebas (manage.py test)
+OK     Android: compilar APK (app_movil\compilar.ps1)
+OK     Android: protocolo y cliente del relay (app_movil\pruebas\probar.ps1)
+OK     Motor vista-x64 configurar
+OK     Motor vista-x64 compilar
+OK     Motor vista-x64 pruebas
+OK     Motor vista-x64 compatible con vista
+OK     Motor vista-x86 configurar
+OK     Motor vista-x86 compilar
+OK     Motor vista-x86 pruebas
+OK     Motor vista-x86 compatible con vista
+OK     Motor win7-x64 configurar
+OK     Motor win7-x64 compilar
+OK     Motor win7-x64 pruebas
+OK     Motor win7-x64 compatible con win7
+OK     Motor win7-x86 configurar
+OK     Motor win7-x86 compilar
+OK     Motor win7-x86 pruebas
+OK     Motor win7-x86 compatible con win7
+TODO OK
+```
+
+Límites, riesgos o pendientes:
+- **Sin probar en dos PC reales:** la nitidez, la pantalla completa, el aviso que se achica y los Ajustes nuevos. La captura de pantalla para manejar la app no anda en esta PC.
+- **Las dos puntas en 0.5.3:** la nitidez depende del equipo que envía.
+- **Uso de CPU:** `cpu_used -8` usa más que `-14`. En PCs muy viejas el flujo baja los cuadros solo.
+- **Android** no tiene todavía pantalla completa ni «Mis equipos».
+
+Próximo paso: actualizar todas las PC a 0.5.3 y probar.

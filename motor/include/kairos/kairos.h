@@ -429,7 +429,8 @@ KR_API kr_status kr_panel_build_account_request(const char* host, const uint8_t 
 #define KR_PANEL_MAX_DEVICE_RESPONSE (2u * 1024u * 1024u)
 typedef enum kr_device_op {
     KR_DEVICE_LIST = 1, KR_DEVICE_VIEW = 2, KR_DEVICE_SAVE = 3,
-    KR_DEVICE_LINK = 4, KR_DEVICE_UNLINK = 5   /* entrada 044: vincular a la cuenta o desvincular */
+    KR_DEVICE_LINK = 4, KR_DEVICE_UNLINK = 5,  /* entrada 044: vincular a la cuenta o desvincular */
+    KR_DEVICE_LIST_ALL = 6                     /* entrada 045: todos los equipos (solo administradores) */
 } kr_device_op;
 
 typedef struct kr_panel_device {
@@ -447,6 +448,7 @@ typedef struct kr_device_reply {
     size_t count;
     char password[129], error[151];
     int linked;          /* LINK y UNLINK: estado final informado por el panel */
+    int admin;           /* LIST y LIST_ALL: 1 si la cuenta es administradora, 0 si no, -1 si no se informó */
 } kr_device_reply;
 
 /* LIST usa código 0 y pide la versión 2 (todos los equipos para el personal del panel, con

@@ -445,15 +445,18 @@ bool read_devices(Json& j, kr_device_op op, int status, kr_panel_device* devices
             }
         } while (j.take(","));
         if (!seenCode || !seenLinked || reply.linked != (op == KR_DEVICE_LINK)) return false;
-    } else if (op == KR_DEVICE_LIST) {
-        // {"version": 2, "equipos": [...]} o, con un panel anterior, {"equipos": [...]}.
-        bool seenList = false, seenVersion = false;
+    } else if (op == KR_DEVICE_LIST || op == KR_DEVICE_LIST_ALL) {
+        // {"version": 2, "administrador": bool, "equipos": [...]} o, con un panel anterior, {"equipos": [...]}.
+        bool seenList = false, seenVersion = false, seenAdmin = false;
         do {
             if (!j.field(key)) return false;
             if (key == "version" && !seenVersion) {
                 unsigned version = 0;
                 if (!j.integer(version, 1000) || version < 2) return false;
                 seenVersion = true;
+            } else if (key == "administrador" && !seenAdmin) {
+                if (!j.boolean(reply.admin)) return false;
+                seenAdmin = true;
             } else if (key == "equipos" && !seenList) {
                 seenList = true;
                 if (!j.take("[")) return false;
@@ -698,8 +701,8 @@ extern "C" kr_status kr_panel_build_device_request(kr_device_op op, const char* 
     uint32_t code, const char* password, char* out, size_t out_size, size_t* written) try {
     if (written) *written = 0;
     if (!written || !out || !host || !valid_host(host) || !token ||
-        (op < KR_DEVICE_LIST || op > KR_DEVICE_UNLINK) ||
-        (op == KR_DEVICE_LIST ? code != 0 : code < kMinCode || code > kMaxCode) ||
+        (op < KR_DEVICE_LIST || op > KR_DEVICE_LIST_ALL) ||
+        (op == KR_DEVICE_LIST || op == KR_DEVICE_LIST_ALL ? code != 0 : code < kMinCode || code > kMaxCode) ||
         (op == KR_DEVICE_SAVE) != (password != nullptr)) return KR_ERR_ARGUMENT;
     uint8_t any = 0;
     for (size_t i = 0; i < KR_DEVICE_TOKEN_SIZE; ++i) any |= token[i];
@@ -708,8 +711,9 @@ extern "C" kr_status kr_panel_build_device_request(kr_device_op op, const char* 
     body.reserve(512);
     Wipe wipe{body};
     body += '{';
-    if (op == KR_DEVICE_LIST) {
-        body += R"("version":2)";
+    if (op == KR_DEVICE_LIST || op == KR_DEVICE_LIST_ALL) {
+        // Entrada 045: «todos» pide la lista completa; el panel solo la da a un administrador.
+        body += op == KR_DEVICE_LIST_ALL ? R"("version":2,"todos":true)" : R"("version":2,"todos":false)";
     } else if (op == KR_DEVICE_LINK || op == KR_DEVICE_UNLINK) {
         add_number(body, "codigo", code);
         body += op == KR_DEVICE_LINK ? R"(,"vincular":true)" : R"(,"vincular":false)";
@@ -723,7 +727,7 @@ extern "C" kr_status kr_panel_build_device_request(kr_device_op op, const char* 
         }
     }
     body += '}';
-    const char* path = op == KR_DEVICE_LIST ? "/api/v1/equipos" :
+    const char* path = op == KR_DEVICE_LIST || op == KR_DEVICE_LIST_ALL ? "/api/v1/equipos" :
         op == KR_DEVICE_LINK || op == KR_DEVICE_UNLINK ? "/api/v1/equipos/vincular" : "/api/v1/equipos/clave";
     return request(path, host, token, nullptr, body, out, out_size, written);
 } catch (...) { return KR_ERR_SYSTEM; }
@@ -810,12 +814,14 @@ extern "C" kr_status kr_panel_parse_device_response(kr_device_op op, const uint8
     int peer_closed, kr_panel_device* devices, size_t capacity, kr_device_reply* reply) try {
     if (!reply) return KR_ERR_ARGUMENT;
     *reply = {};
-    if ((!data && size) || (op == KR_DEVICE_LIST && !devices) ||
-        op < KR_DEVICE_LIST || op > KR_DEVICE_UNLINK) return KR_ERR_ARGUMENT;
+    reply->admin = -1;
+    if ((!data && size) || ((op == KR_DEVICE_LIST || op == KR_DEVICE_LIST_ALL) && !devices) ||
+        op < KR_DEVICE_LIST || op > KR_DEVICE_LIST_ALL) return KR_ERR_ARGUMENT;
     int status;
     const char* body;
     size_t len;
-    const size_t limit = op == KR_DEVICE_LIST ? KR_PANEL_MAX_DEVICE_RESPONSE : KR_PANEL_MAX_RESPONSE;
+    const bool list = op == KR_DEVICE_LIST || op == KR_DEVICE_LIST_ALL;
+    const size_t limit = list ? KR_PANEL_MAX_DEVICE_RESPONSE : KR_PANEL_MAX_RESPONSE;
     const auto result = read_http(data, size, peer_closed, limit, status, body, len);
     if (result != KR_OK) return result;
     Json j{body, body + len};

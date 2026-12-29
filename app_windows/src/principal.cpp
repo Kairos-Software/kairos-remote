@@ -426,6 +426,10 @@ void pasteCode(HWND window) {
 }
 
 void togglePreferences(HWND hwnd) {
+    if (settingsOpen && !confirmPreferences()) {
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return;
+    }
     settingsOpen = !settingsOpen;
     syncDevices(hwnd);
     SendMessageW(destinationPassword, EM_SETPASSWORDCHAR, L'•', 0);
@@ -442,6 +446,10 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_CTLCOLOREDIT: return editColor(wp);
         case WM_CLOSE:
+            if (settingsOpen && !confirmPreferences()) {
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
             if (profileIntegration && !installation::current() && !installation::installed() &&
                 !GetPrivateProfileIntW(L"Kairos", L"skipInstall", 0, preferences.c_str()))
                 showDialog(DialogMode::Install);
@@ -575,6 +583,11 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (settingsOpen) {
                 const REAL x = static_cast<REAL>(LOWORD(lp)), y = static_cast<REAL>(HIWORD(lp));
                 if(backBox.Contains(x,y)) togglePreferences(hwnd);
+                else if (pendingPreferences() && (applyBox.Contains(x,y) || discardBox.Contains(x,y))) {
+                    focused = applyBox.Contains(x,y) ? applyFocus : discardFocus;
+                    changePreference(focused);
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
                 else {
                     for(int i=0;i<SectionCount;++i) if(groupBox[i].Contains(x,y)) {
                         selected=i; focused=0; settingsMessage.clear();
@@ -645,9 +658,11 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     focused=0;
                 }
                 if(wp==VK_DOWN || wp==VK_UP || wp==VK_TAB){
-                    for(int i=0;i<4;++i){
-                        focused=(focused+(wp==VK_UP?3:1))%4;
-                        if(groups[selected].fields[focused].key) break;
+                    const int count = pendingPreferences() ? discardFocus + 1 : applyFocus;
+                    const bool reverse = wp == VK_UP || (wp == VK_TAB && (GetKeyState(VK_SHIFT) & 0x8000));
+                    for (int i = 0; i < count; ++i) {
+                        focused = (focused + (reverse ? count - 1 : 1)) % count;
+                        if (focused >= applyFocus || groups[selected].fields[focused].key) break;
                     }
                 }
                 if(wp==VK_RETURN || wp==VK_SPACE)changePreference(focused);

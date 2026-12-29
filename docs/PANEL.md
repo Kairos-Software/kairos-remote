@@ -163,3 +163,9 @@ Versiones acepta borradores APK con manifiesto y classes.dex, sin verificar aute
 - **Resto de las cuentas:** solo ven los equipos que tienen vinculados.
 - **Vincular o desvincular** requiere «Puede modificar equipo» y queda en el registro de auditoría.
 - **Iniciar sesión** en la app (Ajustes → Cuenta o «Mis equipos») vincula ese equipo a la cuenta automáticamente.
+
+## Cambio de la entrada 045
+
+Lo de la entrada 044 se restringe:
+- **Cada usuario ve en la app solo los equipos de su cuenta.** Un administrador (superusuario o rol Administrador) puede tocar «Ver todos»: ve a qué usuario y cliente está asignado cada equipo y puede reasignarlo.
+- **Agregar por ID:** escribiendo un ID completo en la búsqueda de «Mis equipos» aparece «Agregar … a mi cuenta». Funciona si el equipo no es de otra cuenta y la cuenta tiene «Puede modificar equipo».

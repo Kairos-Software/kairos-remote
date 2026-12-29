@@ -25,8 +25,9 @@ void render(int w, int h, const std::wstring& name, Paint paint) {
     ReleaseDC(nullptr, screen);
 }
 
-void dialog_test(DialogMode mode, bool remote = false) {
+void dialog_test(DialogMode mode, bool remote = false, SettingsPrompt prompt = SettingsPrompt::None, REAL dpi = 0) {
     DialogState state{mode, 0};
+    state.prompt = prompt;
     if (remote) {
         state.enabled = state.remote = true;
         state.code = 960833734;
@@ -58,6 +59,31 @@ void dialog_test(DialogMode mode, bool remote = false) {
         CHECK(!submitDialog(window, state) && state.error);
         clearRemoteField(window, 103);
         state.error = nullptr;
+    } else if (prompt != SettingsPrompt::None) {
+        if (dpi) {
+            const HFONT old = state.font;
+            layoutDialog(window, state, dpi);
+            if (old) DeleteObject(old);
+        }
+        CHECK(!(GetWindowLongW(GetDlgItem(window, 103), GWL_STYLE) & WS_VISIBLE));
+        if (prompt == SettingsPrompt::Name) {
+            CHECK(GetWindowLongW(GetDlgItem(window, 102), GWL_STYLE) & WS_VISIBLE);
+            CHECK(!SendDlgItemMessageW(window, 102, EM_GETPASSWORDCHAR, 0, 0));
+            CHECK(!(GetWindowLongW(GetDlgItem(window, 101), GWL_STYLE) & WS_VISIBLE));
+            const auto before = draftName;
+            SetDlgItemTextW(window, 102, L"PC\t2");
+            CHECK(!submitDialog(window, state) && state.error && draftName == before);
+            state.error = nullptr;
+            SetDlgItemTextW(window, 102, (std::wstring(63, L'x') + L"\U0001f4bbz").c_str());
+            CHECK(submitDialog(window, state) && draftName == std::wstring(63, L'x') + L"\U0001f4bb");
+            SetDlgItemTextW(window, 102, L"");
+            CHECK(submitDialog(window, state) && draftName.empty());
+            SetDlgItemTextW(window, 102, L"Recepción · Sucursal Norte");
+            CHECK(submitDialog(window, state) && draftName == L"Recepción · Sucursal Norte");
+        } else {
+            CHECK(GetWindowLongW(GetDlgItem(window, 101), GWL_STYLE) & WS_VISIBLE);
+            CHECK(!(GetWindowLongW(GetDlgItem(window, 102), GWL_STYLE) & WS_VISIBLE));
+        }
     } else if (mode == DialogMode::Access) {
         CHECK(!IsWindowEnabled(GetDlgItem(window, 102)));
         SendMessageW(window, WM_COMMAND, 101, 0);
@@ -65,7 +91,7 @@ void dialog_test(DialogMode mode, bool remote = false) {
         CHECK(!submitDialog(window, state) && state.error);
         state.error = nullptr;
     }
-    if (mode != DialogMode::Install) {
+    if (mode != DialogMode::Install && prompt == SettingsPrompt::None) {
         CHECK(state.fields[0].GetBottom() < state.fields[1].Y);
         CHECK(SendDlgItemMessageW(window, 103, EM_GETPASSWORDCHAR, 0, 0) == L'•');
         SendMessageW(window, WM_COMMAND, 105, 0);
@@ -75,9 +101,14 @@ void dialog_test(DialogMode mode, bool remote = false) {
     }
     RECT r{};
     GetClientRect(window, &r);
-    render(r.right, r.bottom, remote ? L"dialog-equipo" : L"dialog-" + std::to_wstring(static_cast<int>(mode)), [&](HDC dc) {
+    std::wstring file = remote ? L"dialog-equipo" : L"dialog-" + std::to_wstring(static_cast<int>(mode));
+    if (prompt == SettingsPrompt::Name) file = L"dialog-nombre";
+    if (prompt == SettingsPrompt::Leave) file = L"dialog-aplicar";
+    if (dpi) file += L"-dpi150";
+    render(r.right, r.bottom, file, [&](HDC dc) {
         paintDialog(dc, static_cast<REAL>(r.right), static_cast<REAL>(r.bottom), state);
-        for (int id : {101, 104, 105, IDOK, IDCANCEL}) {
+        for (int id : {101, 102, 104, 105, IDOK, IDCANCEL}) {
+            if (id == 102 && prompt != SettingsPrompt::Name) continue;
             HWND child = GetDlgItem(window, id);
             if (!(GetWindowLongW(child, GWL_STYLE) & WS_VISIBLE)) continue;
             RECT bounds{};
@@ -87,12 +118,146 @@ void dialog_test(DialogMode mode, bool remote = false) {
             const int saved = SaveDC(dc);
             SetViewportOrgEx(dc, bounds.left, bounds.top, nullptr);
             IntersectClipRect(dc, 0, 0, bounds.right - bounds.left, bounds.bottom - bounds.top);
-            SendMessageW(child, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+            if (id == 102) {
+                // El EDIT de un diálogo oculto omite el texto al recibir WM_PRINTCLIENT.
+                // Usar su contenido, fuente, colores y rectángulo de edición reales.
+                wchar_t text[131]{};
+                CHECK(GetWindowTextW(child, text, 131) && draftName == text);
+                RECT area{};
+                SendMessageW(child, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&area));
+                CHECK(area.right > area.left && area.bottom > area.top);
+                SelectObject(dc, state.font);
+                editColor(reinterpret_cast<WPARAM>(dc));
+                DrawTextW(dc, text, -1, &area, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            } else SendMessageW(child, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
             RestoreDC(dc, saved);
         }
     });
     DestroyWindow(window);
     if (state.font) DeleteObject(state.font);
+}
+
+int promptChoice = 0;
+void CALLBACK answerPrompt(HWND owner, UINT, UINT_PTR timer, DWORD) {
+    KillTimer(owner, timer);
+    HWND prompt = GetLastActivePopup(owner);
+    CHECK(prompt != owner && GetWindow(prompt, GW_OWNER) == owner);
+    SendMessageW(prompt, WM_COMMAND, promptChoice, 0);
+}
+
+void testPreferences() {
+    wchar_t base[MAX_PATH]{};
+    CHECK(GetTempPathW(MAX_PATH, base));
+    g_config.carpeta = std::wstring(base) + L"kr-ajustes-" + std::to_wstring(GetCurrentProcessId()) +
+                       L"-" + std::to_wstring(GetTickCount());
+    CHECK(CreateDirectoryW(g_config.carpeta.c_str(), nullptr));
+    loadPreferences();
+    settingsOpen = true;
+    selected = General;
+    CHECK(!pendingPreferences() && savedName.empty());
+    changePreference(0);
+    CHECK(pendingPreferences() && !groups[General].fields[0].value);
+    changePreference(0);
+    CHECK(!pendingPreferences());
+    changePreference(startupField);
+    CHECK(!applyPreferences() && pendingPreferences() && !settingsMessage.empty());
+    discardPreferences();
+    selected = Appearance;
+    changePreference(0);
+    CHECK(accent() == kAcento && pendingPreferences());
+    selected = Security;
+    changePreference(0);
+    changePreference(2);
+    selected = Privacy;
+    changePreference(0);
+    selected = Display;
+    changePreference(0);
+    changePreference(1);
+    CHECK(sessionOptions().accept && sessionOptions().fps == 30 && sessionOptions().kbps == 8000);
+    CHECK(GetFileAttributesW(preferences.c_str()) == INVALID_FILE_ATTRIBUTES);
+    selected = General;
+    focused = nameField;
+    for (REAL dpi : {0.f, 1.5f}) {
+        dialog_test(DialogMode::Access, false, SettingsPrompt::Name, dpi);
+        dialog_test(DialogMode::Access, false, SettingsPrompt::Leave, dpi);
+    }
+    CHECK(nombre_visible() == utf8(systemName) && savedName.empty());
+    for (const SIZE size : {SIZE{800,600}, SIZE{1366,715}, SIZE{3840,2160}, SIZE{360,380}}) {
+        const int w = size.cx, h = size.cy;
+        render(w, h, L"ajustes-aplicar-" + std::to_wstring(w), [&](HDC dc) { dibujar(dc, w, h); });
+        CHECK(fieldBox[nameField].GetBottom() <= discardBox.Y && discardBox.X >= fieldBox[0].X);
+        CHECK(discardBox.GetRight() < applyBox.X && applyBox.GetRight() <= w && applyBox.GetBottom() <= h);
+    }
+    render(800, 600, L"ajustes-aplicar-800-dpi150", [&](HDC dc) {
+        Graphics g(dc);
+        g.Clear(rgb(kFondo));
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+        paintPreferences(g, 800, 600, 52, .67f, 1.5f);
+    });
+    CHECK(fieldBox[nameField].GetBottom() <= applyBox.Y && applyBox.GetBottom() <= 600);
+    auto key = [](WPARAM code) { SendMessageW(g_principal, WM_KEYDOWN, code, 0); };
+    auto click = [](const RectF& box) {
+        SendMessageW(g_principal, WM_LBUTTONUP, 0, MAKELPARAM(static_cast<int>(box.X + 4), static_cast<int>(box.Y + 4)));
+    };
+    key(VK_TAB);
+    CHECK(focused == applyFocus);
+    key(VK_RETURN);  // Sin servicio de sesiones: debe revertir el archivo nuevo.
+    CHECK(pendingPreferences() && settingsMessage == L"No se pudieron aplicar las opciones de sesión.");
+    CHECK(GetFileAttributesW(preferences.c_str()) == INVALID_FILE_ATTRIBUTES);
+    CHECK(WritePrivateProfileStringW(L"Kairos", L"skipInstall", L"1", preferences.c_str()));
+    CHECK(WritePrivateProfileStringW(L"Otra", L"conservar", L"7", preferences.c_str()));
+    HANDLE locked = CreateFileW(preferences.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(locked != INVALID_HANDLE_VALUE);
+    CHECK(!applyPreferences() && pendingPreferences() && settingsMessage == L"No se pudieron guardar los ajustes.");
+    CloseHandle(locked);
+    click(applyBox);
+    CHECK(pendingPreferences() && sessionOptions().accept && accent() == kAcento);
+    CHECK(GetPrivateProfileIntW(L"Kairos", L"accent", 99, preferences.c_str()) == 99);
+    CHECK(GetPrivateProfileIntW(L"Kairos", L"skipInstall", 0, preferences.c_str()) == 1);
+    draftName = L"Recepción 東京 \U0001f4bb";
+    CHECK(applyPreferences([](SessionOptions options) {
+        return !options.accept && options.fps == 20 && options.kbps == 14000;  // Alta: 14 Mbps (entrada 045)
+    }));
+    CHECK(!pendingPreferences() && settingsMessage == L"Cambios guardados" && accent() != kAcento);
+    CHECK(nombre_visible() == utf8(draftName));
+    loadPreferences();
+    CHECK(savedName == L"Recepción 東京 \U0001f4bb" && savedName == draftName);
+    CHECK(!sessionOptions().accept && groups[Privacy].fields[0].value && groups[Security].fields[2].value);
+    CHECK(GetPrivateProfileIntW(L"Otra", L"conservar", 0, preferences.c_str()) == 7);
+    CHECK(GetPrivateProfileIntW(L"Kairos", L"skipInstall", 0, preferences.c_str()) == 1);
+    changePreference(0);
+    key(VK_UP);
+    CHECK(focused == discardFocus);
+    key(VK_RETURN);
+    CHECK(!pendingPreferences());
+    changePreference(0);
+    click(discardBox);
+    CHECK(!pendingPreferences());
+    draftName.clear();
+    auto answer = [](int choice) {
+        promptChoice = choice;
+        CHECK(SetTimer(g_principal, 1234, 20, answerPrompt));
+    };
+    answer(IDCANCEL);
+    click(fieldBox[nameField]);
+    CHECK(settingsOpen && draftName.empty() && focused == nameField);
+    answer(IDCANCEL);
+    key(VK_ESCAPE);
+    CHECK(settingsOpen && pendingPreferences());
+    answer(IDOK);
+    key(VK_F2);
+    CHECK(settingsOpen && pendingPreferences() && nombre_visible() == utf8(savedName));
+    answer(101);
+    click(backBox);
+    CHECK(!settingsOpen && !pendingPreferences() && draftName == savedName);
+    key(VK_F2);
+    draftName.clear();
+    CHECK(applyPreferences([](SessionOptions) { return true; }));
+    loadPreferences();
+    CHECK(savedName.empty() && nombre_visible() == utf8(systemName));
+    CHECK(DeleteFileW(preferences.c_str()) && RemoveDirectoryW(g_config.carpeta.c_str()));
+    g_config.carpeta.clear();
 }
 
 void testPaste() {
@@ -257,10 +422,11 @@ int main(int argc, char** argv) {
     }
     for (auto mode : {DialogMode::Access, DialogMode::Install, DialogMode::Account}) dialog_test(mode);
     dialog_test(DialogMode::Access, true);
+    testPreferences();
     testPaste();
     testDevicePage();
     DestroyWindow(g_principal);
     if (homeFont) DeleteObject(homeFont);
     GdiplusShutdown(token);
-    std::printf("OK: Inicio, pegar ID, Ajustes, Mis equipos y cuatro cuadros de diálogo\n");
+    std::printf("OK: Inicio, pegar ID, Ajustes con borrador, nombre, Mis equipos y seis cuadros de diálogo\n");
 }

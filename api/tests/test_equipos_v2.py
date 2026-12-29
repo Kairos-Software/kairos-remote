@@ -46,28 +46,44 @@ class DevicesV2Tests(TestCase):
         self.assertEqual([d['codigo'] for d in body['equipos']], [123456789])
         self.assertEqual(set(body['equipos'][0]), self.v1_fields)
 
+    def admin(self):
+        from django.contrib.auth.models import Group
+        self.user.groups.add(Group.objects.get_or_create(name='Administrador')[0])
+
     def test_version_2_scope(self):
         body = self.post(self.devices, {'version': 2}).json()
-        self.assertEqual(body['version'], 2)
-        self.assertEqual([d['codigo'] for d in body['equipos']], [123456789])  # sin permiso: solo los suyos
+        self.assertEqual(set(body), {'version', 'equipos'})  # formato que espera la app 0.5.2
+        body = self.post(self.devices, {'version': 2, 'todos': False}).json()
+        self.assertEqual((body['version'], body['administrador']), (2, False))
+        self.assertEqual([d['codigo'] for d in body['equipos']], [123456789])  # solo los suyos
         self.assertEqual(set(body['equipos'][0]), self.v1_fields | {'vinculado', 'cuenta'})
-        self.grant('view_equipo')
-        rows = self.post(self.devices, {'version': 2}).json()['equipos']
+        # Entrada 045: un técnico con permiso de ver equipos sigue viendo solo los suyos, aunque pida todos.
+        self.grant('view_equipo', 'change_equipo')
+        body = self.post(self.devices, {'version': 2, 'todos': True}).json()
+        self.assertEqual(([d['codigo'] for d in body['equipos']], body['administrador']), ([123456789], False))
+        self.admin()
+        self.assertEqual([d['codigo'] for d in self.post(self.devices, {'version': 2}).json()['equipos']],
+                         [123456789])  # el administrador, si no lo pide, también ve los suyos
+        body = self.post(self.devices, {'version': 2, 'todos': True}).json()
+        self.assertTrue(body['administrador'])
+        rows = body['equipos']
         # Primero los vinculados, después en línea, después por nombre. Nunca los dados de baja.
         self.assertEqual([d['codigo'] for d in rows], [123456789, 234567891, 345678912])
         self.assertEqual([(d['vinculado'], d['cuenta']) for d in rows], [(True, 'ana'), (False, 'beto'), (False, '')])
 
     def test_version_invalid(self):
-        for data in ({'version': 3}, {'version': '2'}, {'version': True}, {'version': 2, 'x': 1}, {'x': 1}, []):
+        for data in ({'version': 3}, {'version': '2'}, {'version': True}, {'version': 2, 'x': 1}, {'x': 1}, [],
+                     {'version': 2, 'todos': 1}, {'todos': True}):
             response = self.post(self.devices, data)
             self.assertEqual((response.status_code, response.json()), (400, {'error': 'json_invalido'}), data)
 
     def test_link_and_unlink(self):
-        self.assertEqual(self.post(self.link, {'codigo': 345678912, 'vincular': True}).status_code, 404)  # ajeno
-        self.grant('view_equipo')
         self.assertEqual(self.post(self.link, {'codigo': 345678912, 'vincular': True}).json(),
                          {'error': 'sin_permiso'})
         self.grant('change_equipo')
+        # Entrada 045: el de otra cuenta no se puede tomar sin ser administrador.
+        response = self.post(self.link, {'codigo': 234567891, 'vincular': True})
+        self.assertEqual((response.status_code, response.json()), (409, {'error': 'vinculado_a_otra_cuenta'}))
         with self.assertLogs('dispositivos.auditoria', 'WARNING') as logs:
             response = self.post(self.link, {'codigo': 345678912, 'vincular': True})
         self.assertEqual(response.json(), {'codigo': 345678912, 'vinculado': True})
@@ -86,6 +102,14 @@ class DevicesV2Tests(TestCase):
         response = self.post(self.link, {'codigo': 123456789, 'vincular': False})
         self.assertEqual(response.json(), {'codigo': 123456789, 'vinculado': False})
 
+    def test_admin_takes_device(self):
+        self.grant('change_equipo')
+        self.admin()
+        self.assertEqual(self.post(self.link, {'codigo': 234567891, 'vincular': True}).json(),
+                         {'codigo': 234567891, 'vinculado': True})
+        self.foreign.refresh_from_db()
+        self.assertEqual(self.foreign.cuenta, self.user)
+
     def test_link_invalid(self):
         self.grant('view_equipo', 'change_equipo')
         for data in ({'codigo': 345678912}, {'codigo': '345678912', 'vincular': True},
@@ -96,9 +120,9 @@ class DevicesV2Tests(TestCase):
                          {'error': 'equipo_desconocido'})  # dado de baja
         self.assertEqual(self.post(self.link, {'codigo': 999999999, 'vincular': True}).status_code, 404)
 
-    def test_password_any_device_for_staff(self):
-        self.grant('ver_contrasenas')
+    def test_password_any_device_for_admin(self):
+        self.grant('ver_contrasenas', 'view_equipo')
         self.assertEqual(self.post(self.password, {'codigo': 234567891, 'accion': 'ver'}).status_code, 404)
-        self.grant('view_equipo')
+        self.admin()
         self.assertEqual(self.post(self.password, {'codigo': 234567891, 'accion': 'ver'}).json(),
                          {'clave': 'clave-prueba'})

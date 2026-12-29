@@ -24,6 +24,9 @@ BatteryStatus readBattery() {
 
 namespace {
 
+SRWLOCK nameLock = SRWLOCK_INIT;
+wchar_t appliedName[129]{};  // hasta 64 puntos de código UTF-16, más el terminador
+
 typedef LONG(WINAPI* RtlGetVersionFn)(OSVERSIONINFOEXW*);
 
 std::string nombre_sistema(const OSVERSIONINFOEXW& v) {
@@ -204,12 +207,45 @@ std::string utf8(const std::wstring& w) {
     return s;
 }
 
-Inventario leer_inventario() {
-    Inventario inv;
+bool normalizeDeviceName(std::wstring& name) {
+    size_t length = 0;
+    for (int count = 0; length < name.size() && count < 64; ++count) {
+        const wchar_t c = name[length++];
+        if (c < 32 || (c >= 0x7f && c <= 0x9f)) return false;
+        if (c >= 0xd800 && c <= 0xdbff) {
+            if (length == name.size() || name[length] < 0xdc00 || name[length] > 0xdfff) return false;
+            ++length;
+        } else if (c >= 0xdc00 && c <= 0xdfff) return false;
+    }
+    name.resize(length);
+    return true;
+}
 
+std::wstring windowsDeviceName() {
     wchar_t nombre[MAX_COMPUTERNAME_LENGTH + 1] = {};
     DWORD n = MAX_COMPUTERNAME_LENGTH + 1;
-    if (GetComputerNameW(nombre, &n)) inv.nombre_equipo = utf8(std::wstring(nombre, n));
+    return GetComputerNameW(nombre, &n) ? std::wstring(nombre, n) : std::wstring();
+}
+
+bool setDeviceName(std::wstring name) {
+    if (!normalizeDeviceName(name)) return false;
+    AcquireSRWLockExclusive(&nameLock);
+    wcscpy_s(appliedName, name.c_str());
+    ReleaseSRWLockExclusive(&nameLock);
+    return true;
+}
+
+std::string nombre_visible() {
+    wchar_t name[129];
+    AcquireSRWLockShared(&nameLock);
+    wcscpy_s(name, appliedName);
+    ReleaseSRWLockShared(&nameLock);
+    return utf8(*name ? std::wstring(name) : windowsDeviceName());
+}
+
+Inventario leer_inventario() {
+    Inventario inv;
+    inv.nombre_equipo = nombre_visible();
 
     OSVERSIONINFOEXW v = {};
     v.dwOSVersionInfoSize = sizeof v;

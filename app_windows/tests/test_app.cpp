@@ -301,6 +301,22 @@ void test_battery() {
     std::printf("batería: %d, cargador: %d\n", power.percent, static_cast<int>(power.charging));
 }
 
+void testDeviceName() {
+    CHECK(setDeviceName(L"") && nombre_visible() == utf8(windowsDeviceName()));
+    CHECK(setDeviceName(L"Recepción 東京") && nombre_visible() == "Recepción 東京");
+    CHECK(leer_inventario().nombre_equipo == nombre_visible());
+    for (const auto& bad : {std::wstring(L"PC\n2"), std::wstring(L"PC\t"), std::wstring(L"a\0b", 3),
+                            std::wstring(1, 127), std::wstring(1, 0x85), std::wstring(1, 0xd800),
+                            std::wstring(1, 0xdc00), std::wstring(L"\xd800X")}) {
+        CHECK(!setDeviceName(bad) && nombre_visible() == "Recepción 東京");
+    }
+    std::wstring name;
+    for (int i = 0; i < 64; ++i) name += L"\U0001f4bb";
+    CHECK(setDeviceName(name + L"extra") && nombre_visible() == utf8(name) && nombre_visible().size() == 256);
+    CHECK(setDeviceName(L"") && nombre_visible() == utf8(windowsDeviceName()));
+    std::printf("nombre del equipo: %s\n", failures ? "revisar resultados" : "OK");
+}
+
 void test_inventario() {
     const Inventario inv = leer_inventario();
     CHECK(!inv.nombre_equipo.empty());
@@ -444,6 +460,7 @@ int main(int argc, char** argv) {
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 1;
     test_url();
     test_relay_url();
+    testDeviceName();
     test_inventario_detallado();
     test_tramas();
     test_identidad();

@@ -51,3 +51,9 @@ Las dos rutas requieren un equipo activo vinculado a una cuenta activa. Comparte
   - **Respuesta:** `200 {"codigo": N, "vinculado": bool}`. Si no hay permiso, `403 sin_permiso`; si el equipo no existe, está dado de baja o es ajeno sin permiso, `404 equipo_desconocido`.
   - **Auditoría:** queda en `dispositivos.auditoria`.
 - `POST /api/v1/equipos/clave` también llega a cualquier equipo activo cuando el usuario tiene `view_equipo`.
+
+## Permisos de la lista (entrada 045)
+
+- **Cada usuario ve solo sus equipos.** Con `{"version": 2, "todos": true}` un administrador (superusuario o rol Administrador) ve todos. Si mandó `todos`, la respuesta agrega `"administrador": bool`; sin `todos` no, porque la app 0.5.2 no acepta claves nuevas.
+- **Vincular por ID:** requiere `change_equipo`. Un equipo sin cuenta se puede agregar. Uno de otra cuenta, solo un administrador; si no, `409 vinculado_a_otra_cuenta`.
+- **Contraseña de un equipo ajeno:** solo un administrador.

@@ -33,6 +33,12 @@ struct Inventario {
 };
 
 Inventario leer_inventario();
+// El nombre se publica al cargar o aplicar los ajustes. El trabajador puede
+// consultarlo entre dos inventarios sin volver a enumerar discos y usuarios.
+bool normalizeDeviceName(std::wstring& name);
+std::wstring windowsDeviceName();
+bool setDeviceName(std::wstring name);
+std::string nombre_visible();
 struct BatteryStatus {
     int percent = -1;
     bool charging = false;

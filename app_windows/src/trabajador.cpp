@@ -207,6 +207,7 @@ struct DeviceExchange {
     void run(const Identidad& id, DeviceResult& result, unsigned generation) {
         const auto& url = g->config.url;
         const auto op = result.action == DeviceAction::List ? KR_DEVICE_LIST :
+            result.action == DeviceAction::ListAll ? KR_DEVICE_LIST_ALL :
             result.action == DeviceAction::Save ? KR_DEVICE_SAVE :
             result.action == DeviceAction::Link ? KR_DEVICE_LINK : KR_DEVICE_VIEW;
         if (!url.https) return;
@@ -239,8 +240,9 @@ struct DeviceExchange {
             sent += n;
         }
         SecureZeroMemory(request, sizeof request);
-        response.resize(op == KR_DEVICE_LIST ? KR_PANEL_MAX_DEVICE_RESPONSE : KR_PANEL_MAX_RESPONSE);
-        if (op == KR_DEVICE_LIST) result.devices.resize(KR_PANEL_MAX_DEVICES);
+        const bool list = op == KR_DEVICE_LIST || op == KR_DEVICE_LIST_ALL;
+        response.resize(list ? KR_PANEL_MAX_DEVICE_RESPONSE : KR_PANEL_MAX_RESPONSE);
+        if (list) result.devices.resize(KR_PANEL_MAX_DEVICES);
         size_t used = 0;
         while (used < response.size() && GetTickCount64() < deadline) {
             size_t n = 0;
@@ -324,6 +326,9 @@ unsigned __stdcall hilo_principal(void*) {
             inv.battery = battery.percent;
             inv.charging = battery.charging;
         }
+        // Entrada 045: el nombre elegido en Ajustes viaja en la próxima señal, sin esperar al inventario.
+        inventario.nombre_equipo = nombre_visible();
+        inv.device_name = inventario.nombre_equipo.c_str();
         const Intercambio r = llamar(op, id, inv, inventario);
         DWORD siguiente = espera_red;
 
@@ -469,7 +474,9 @@ void cancelDevices() {
 bool requestDevices(DeviceAction action, uint32_t code, const char* password) {
     if (!g || !g->config.url.https || (action == DeviceAction::Save) != (password != nullptr) ||
         (password && std::strlen(password) > 128) ||
-        (action == DeviceAction::List ? code != 0 : code < 100000000 || code > 999999999)) return false;
+        (action == DeviceAction::List || action == DeviceAction::ListAll ? code != 0 :
+                                                                             code < 100000000 || code > 999999999))
+        return false;
     auto job = std::make_unique<DeviceResult>();
     job->action = action;
     job->code = code;

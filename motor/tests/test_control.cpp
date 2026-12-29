@@ -237,7 +237,7 @@ void test_flow_sharing(kr_msg_session_request request) {
     uint8_t type = 0;
     std::vector<uint8_t> body;
     const DWORD inicio = GetTickCount();
-    while (GetTickCount() - inicio < 700 && read_frame(100, type, body)) {
+    while (GetTickCount() - inicio < 700 && read_frame(400, type, body)) {
         if (type == KR_FRAME_VIDEO) {
             kr_msg_video v{};
             CHECK(kr_msg_decode_video(body.data(), body.size(), &v) == KR_OK && v.width == 1280);
@@ -536,7 +536,18 @@ void test_sessions() {
             CHECK(kr_msg_decode_video(body.data(), body.size(), &video) == KR_OK && video.keyframe && video.width == 64);
         };
         keyframe();
-        Sleep(200);
+        // Entrada 045: con la imagen quieta llegan unos pocos cuadros de refinamiento y después nada más.
+        unsigned refinados = 0;
+        uint8_t tipo = 0;
+        std::vector<uint8_t> cuerpo;
+        while (read_frame(400, tipo, cuerpo)) {
+            CHECK(tipo == KR_FRAME_VIDEO);
+            kr_msg_video v{};
+            CHECK(kr_msg_decode_video(cuerpo.data(), cuerpo.size(), &v) == KR_OK && !v.keyframe && v.width == 64);
+            ++refinados;
+        }
+        std::printf("pantalla quieta: %u cuadros de refinamiento\n", refinados);
+        CHECK(refinados >= 1 && refinados <= 6);
         u_long queued = 0;
         CHECK(ioctlsocket(peer, FIONREAD, &queued) == 0 && queued == 0);
         CHECK(update_session_options({true, 15, 1800}));

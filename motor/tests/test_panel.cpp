@@ -181,7 +181,7 @@ void test_devices() {
     };
     CHECK(buildDevice(KR_DEVICE_LIST, 0) == KR_OK);
     std::string req(buffer, n);
-    CHECK(req.find("POST /api/v1/equipos HTTP/1.0\r\n") == 0 && body_of(req) == R"({"version":2})");  // entrada 044
+    CHECK(req.find("POST /api/v1/equipos HTTP/1.0\r\n") == 0 && body_of(req) == R"({"version":2,"todos":false})");  // entradas 044 y 045
     CHECK(req.find("Authorization: Bearer 00010203040506070809") != std::string::npos);
     CHECK(buildDevice(KR_DEVICE_VIEW, 123456789) == KR_OK);
     CHECK(std::string(buffer, n).find("POST /api/v1/equipos/clave HTTP/1.0") == 0);
