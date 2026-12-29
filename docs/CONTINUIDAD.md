@@ -2011,4 +2011,11 @@ Límites, riesgos o pendientes:
 - **Sin probar en dos PC reales.**
 - **Android** sin cambios.
 
+Despliegue (pedido del propietario):
+- Respaldo `20261229-172204` (16 tablas).
+- Migración `dispositivos.0010` aplicada. En producción, Administrador ve las 9 secciones; Técnico y Supervisor ven Equipos, Clientes, Sesiones y Descargas.
+- Panel y relay en e6e5969, servicios activos y `/salud/` ok.
+- `/api/v1/actualizacion` sin token responde 401.
+- Descargas sirve los `.exe` 0.5.5 (`a71bede2…` y `6308bd66…`), con los hashes descargados iguales a los locales.
+
 Próximo paso: el propietario instala la 0.5.5 a mano en cada PC (por última vez). Desde ahí se actualizan solas.
