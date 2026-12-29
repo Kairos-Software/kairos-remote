@@ -19,6 +19,7 @@
   - página **«Mis equipos»** con inicio de sesión, estado, ID, copiar, conectar con doble clic, contraseña con ojo, batería y tiempo en línea;
   - pegar el ID con Ctrl+V o clic derecho.
 - **Android 0.4.2:** informa la batería. Todavía no tiene «Mis equipos».
+- **En producción** desde el 2026-12-29 (9be1045): panel, relay, `.exe` 0.5.1 y APK 0.4.2.
 
 **Novedad 041: fluidez (punto 1 de la lista del propietario), Windows 0.5.0 y relay.**
 - **Puntero aparte:** entre apps 0.5.0 el puntero ya no viaja dentro de la imagen. El técnico ve el suyo con la forma del remoto, sin atraso.
@@ -1591,6 +1592,13 @@ OK     Motor win7-x86 pruebas
 OK     Motor win7-x86 compatible con win7
 TODO OK
 ```
+
+Despliegue (pedido del propietario):
+- Respaldo `20261229-115541` (16 tablas; commit previo 0eb4e6d).
+- Migración 0009 aplicada, panel y relay en 9be1045, servicios activos y `/salud/` ok.
+- `POST /api/v1/equipos` sin token responde 401.
+- Descargas: `.exe` 0.5.1 (`101d9cfa…` y `de219028…`) y APK 0.4.2 (`c3902a89…`), con los hashes descargados iguales a los locales. El complemento sigue en 0.4.1.
+- Se borró de la VPS el APK viejo con la clave de prueba.
 
 Límites, riesgos o pendientes:
 - **Sin probar en equipos reales:** la actualización desde la 0.4.0 instalada, «Mis equipos» contra el panel de producción y la batería en una notebook o un teléfono.
