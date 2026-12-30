@@ -54,6 +54,7 @@ Cada arquitectura tiene un único `KairosRemote.exe` con el motor y el CRT está
   - Un clic en el ícono abre la ventana. El menú del botón derecho tiene «Abrir Kairos Remote», «Copiar mi ID» (se desactiva con «Impedir copiar el ID») y «Salir». Si hay una sesión en curso, «Salir» pide confirmación.
   - Ajustes → Seguridad → «Seguir disponible al cerrar» (activada por omisión, clave `closeToTray` de `preferencias.ini`). Al apagarla, cerrar la ventana sale de la app como antes.
   - Si el Explorador se reinicia, el ícono vuelve a aparecer (`TaskbarCreated`).
+- **Mis equipos (0.5.8):** botón «Cerrar sesión» junto al buscador, además del de Ajustes → Cuenta.
 - Para desinstalar, cerrá la aplicación y usá Aplicaciones de Windows. La entrada `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KairosRemote` ejecuta `/desinstalar` y pide confirmación. Se conservan la identidad, la configuración y la prueba de acceso del usuario. Si Windows mantiene abierto el ejecutable, queda un archivo temporal en `%TEMP%` hasta la limpieza de temporales.
 - Los modos de prueba con opciones `--…` no ofrecen instalar ni cambiar el inicio con Windows.
 - **Límite de esta etapa**. La instalación no pide elevación. Sin un servicio de Windows instalado por un administrador no se puede ver ni controlar la pantalla de inicio de sesión ni el escritorio seguro de UAC. El servicio queda para una etapa posterior.

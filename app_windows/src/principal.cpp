@@ -525,8 +525,9 @@ RectF hoverBox(int id) {
         const RectF boxes[] = {boton, entryBox, requestBox, recentBox, homeEye};
         if (id >= 5 && id <= 9) return boxes[id - 5];
     } else if (page == 2) {
-        const RectF boxes[] = {devices.login, devices.prev, devices.next, devices.search, devices.toggle, devices.add, devices.own};
-        if (id >= 10 && id <= 16) return boxes[id - 10];
+        const RectF boxes[] = {devices.login, devices.prev, devices.next, devices.search, devices.toggle, devices.add, devices.own,
+                               devices.logout};
+        if (id >= 10 && id <= 17) return boxes[id - 10];
         // También cambia el borde de la tarjeta al pasar sobre cualquiera de sus acciones.
         for (const auto& row : devices.rows)
             if (id >= 20 && (id - 20) / kSlots == static_cast<int>(row.index)) return row.box;

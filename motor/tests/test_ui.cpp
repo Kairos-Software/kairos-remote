@@ -362,6 +362,9 @@ void testMembership(Vista view) {
         render(1366, 715, L"equipos-propio" + suffix, [&](HDC dc) { dibujar(dc, 1366, 715, &view); });
         CHECK(devices.own.Width > 0 && devices.own.GetBottom() < devices.search.Y);
         CHECK(hitTest(devices.own.X + 2, devices.own.Y + 2) == 16);
+        // Entrada 050: «Cerrar sesión» también en Mis equipos, sin tapar el buscador.
+        CHECK(devices.logout.Width > 0 && devices.logout.GetRight() <= devices.search.X);
+        CHECK(hitTest(devices.logout.X + 2, devices.logout.Y + 2) == 17);
         testHover();
         settingsOpen = true;
         selected = Account;
@@ -473,6 +476,8 @@ void testDevicePage() {
                [&](HDC dc) { dibujar(dc, size.cx, size.cy, &view); });
         CHECK(devices.addCode == 987654321 && devices.search.GetRight() < devices.add.X);
         CHECK(hitTest(devices.add.X + 1, devices.add.Y + 1) == 15);
+        CHECK(devices.logout.Width > 0 && !devices.logout.IntersectsWith(devices.search) &&
+              !devices.logout.IntersectsWith(devices.add) && devices.logout.GetRight() <= size.cx);
     }
     devices.query.clear();
     DeviceResult failure;
@@ -482,7 +487,7 @@ void testDevicePage() {
     CHECK(!devices.own.Width);
     view.account.clear();
     render(800, 600, L"equipos-sin-cuenta", [&](HDC dc) { dibujar(dc, 800, 600, &view); });
-    CHECK(devices.login.Width > 0 && devices.rows.empty());
+    CHECK(devices.login.Width > 0 && devices.rows.empty() && !devices.logout.Width);
     leaveDevices(g_principal);
     page = 0;
     CHECK(!showingDevices());

@@ -15,7 +15,7 @@ struct DevicePage {
     bool all = false, admin = false;  // entrada 045: un administrador puede pedir todos los equipos
     std::vector<kr_panel_device> list;
     std::vector<DeviceRow> rows;
-    RectF login, prev, next, search, toggle, add, own;
+    RectF login, prev, next, search, toggle, add, own, logout;  // logout: entrada 050
     uint32_t addCode = 0, verifyRemoval = 0;
     int first = 0, perPage = 1, matches = 0;
     uint32_t clickedCode = 0;
@@ -275,6 +275,7 @@ int deviceHit(REAL x, REAL y) {
     if (devices.toggle.Contains(x, y)) return 14;
     if (devices.add.Contains(x, y)) return 15;
     if (devices.own.Contains(x, y)) return 16;
+    if (devices.logout.Contains(x, y)) return 17;
     for (const auto& row : devices.rows) {
         const int id = 20 + static_cast<int>(row.index) * kSlots;
         if (row.link.Contains(x, y)) return id + 4;
@@ -303,6 +304,11 @@ void clickDevice(HWND window, REAL x, REAL y, bool twice) {
         refreshDevices();
     } else if (hit == 15 && !twice && devices.addCode) changeMembership(window, devices.addCode, true);
     else if (hit == 16 && !twice) changeOwnDevice(window);
+    else if (hit == 17 && !twice && !leer_vista().accountBusy) {
+        if (leer_vista().estado != Estado::EnLinea || !g_config.url.https)
+            deviceNotice(window, L"Se necesita una conexión segura con el panel.");
+        else if (!change_account(nullptr, nullptr)) deviceNotice(window, L"No se pudo cerrar la sesión.");
+    }
     else if (hit >= 20) {
         const auto& d = devices.list[static_cast<size_t>((hit - 20) / kSlots)];
         const int action = (hit - 20) % kSlots;
@@ -388,7 +394,7 @@ void paintDevices(Graphics& g, RectF area, REAL scale, const Vista& view, HDC dc
                      bool bold = false, StringAlignment align = StringAlignmentNear) {
         texto(g, value, L"Segoe UI", bold ? FontStyleBold : FontStyleRegular, size * u, color, box, align, true);
     };
-    devices.login = devices.prev = devices.next = devices.search = devices.toggle = devices.add = devices.own = RectF();
+    devices.login = devices.prev = devices.next = devices.search = devices.toggle = devices.add = devices.own = devices.logout = RectF();
     devices.addCode = 0;
     devices.rows.clear();
     const bool login = view.account.empty() || devices.unlinked;
@@ -444,7 +450,15 @@ void paintDevices(Graphics& g, RectF area, REAL scale, const Vista& view, HDC dc
                    hover == 14, 13 * u);
         headerWidth -= tw + 10 * u;
     }
-    label(RectF(x, area.Y + (narrow ? 36 * u : 0), headerWidth, 36 * u),
+    if (!view.accountBusy) {
+        // Entrada 050: cerrar la sesión de la cuenta también desde Mis equipos (antes solo en Ajustes → Cuenta).
+        const REAL lw = 150 * u, used = devices.toggle.Width ? devices.toggle.Width + 10 * u : 0;
+        devices.logout = narrow ? RectF(area.GetRight() - used - lw, area.Y + 38 * u, lw, 32 * u) :
+                                  RectF(devices.search.X - used - lw - 10 * u, area.Y + 2 * u, lw, 32 * u);
+        botonMarca(g, devices.logout, L"Cerrar sesión", IcoBack, false, hover == 17, 13 * u);
+        if (!narrow) headerWidth -= lw + 10 * u;
+    }
+    label(RectF(x, area.Y + (narrow ? 36 * u : 0), narrow ? w - devices.logout.Width - devices.toggle.Width - 20 * u : headerWidth, 36 * u),
           devices.notice.empty() ? view.account + (devices.all ? L"   ·   todos   ·   " : L"   ·   ") +
               std::to_wstring(filtered.size()) + (filtered.size() == 1 ? L" equipo" : L" equipos") : devices.notice,
           15, devices.notice.empty() ? kTenue : accent(), true);
