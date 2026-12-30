@@ -4,7 +4,21 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 050 · Claude (con ChatGPT/Codex) · 2026-12-29
+**Actualizado:** entrada 051 · Claude (con ChatGPT/Codex) · 2026-12-30
+
+**Novedad 051 (Windows 0.6.0 y panel):**
+- **Panel con alcance por usuario:** un administrador (superusuario o rol Administrador) ve todo. Los demás ven solo los equipos agregados a su cuenta, los clientes que crearon y las sesiones de sus equipos (`dispositivos/alcance.py`). Los clientes existentes quedaron sin dueño: un administrador se lo asigna en Clientes → editar.
+- **Windows 0.6.0, etapa A de las herramientas:**
+  - transferir archivos en los dos sentidos (arrastrar y soltar, botón «Archivos» y «Enviar archivo»), con permiso propio y SHA-256 verificado;
+  - chat dentro de la sesión;
+  - nota al terminar, guardada en Sesiones del panel;
+  - «Cerrar sesión» en Mis equipos.
+- **VPS:** después del reinicio del 29/12, firewalld bloqueaba el 8443. Ya está en su configuración permanente (despliegue/README.md).
+- **Etapas que siguen:**
+  - B: varios monitores, modo privacidad, bloquear y cerrar sesión desde la barra;
+  - C: servicio de Windows (inicio de sesión, ventanas de permisos de administrador, Ctrl+Alt+Supr, reinicio y reconexión);
+  - D: conexión directa en la misma red y P2P.
+
 
 **Novedad 050 (Windows 0.5.7, Android 0.5.0):**
 - **Windows sigue disponible al cerrar, como AnyDesk o TeamViewer:**
@@ -157,7 +171,7 @@
 - Instalación por usuario sin elevación (039).
 
 **Próximo paso:**
-1. Que el propietario pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
+1. Que el propietario pruebe Windows 0.6.0 entre dos PC (archivos, chat y nota), asigne dueño a los clientes existentes y pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
 2. Que el propietario pruebe la 0.5.6 con dos PC y pase una captura de la barra del visor (resolución, Mbps y FPS). Si con eso todavía no alcanza, el paso siguiente es la conexión directa en la misma red (LAN) y después UDP.
 3. Llevar el flujo a Android (VIDEO_ACK, CURSOR, codificador por hardware) y seguir la lista del propietario (entrada 041):
    - portapapeles de texto y archivos;
@@ -2254,3 +2268,49 @@ Despliegue (pedido del propietario):
 - Entrada 050 en c95680e: respaldo `20261230-004734` (18 tablas), sin migraciones. Solo se reinició gunicorn por el cambio de `/api/v1/actualizacion`; el relay no se reinició. `/salud/` ok, y `/api/v1/actualizacion` sin token responde 401.
 - Descargas sirve Windows 0.5.7 (`f0fa7194…` x86 y `fe8bcf21…` x64), Android 0.5.0 (`46b64720…`) y el complemento de control 0.4.1 (`e9e6d6f8…`). Los hashes de lo descargado desde afuera coinciden con los locales.
 - Las PC con 0.5.5 o 0.5.6 deberían pasar solas a la 0.5.7. Los celulares con 0.4.x hay que actualizarlos a mano una vez, porque recién la 0.5.0 trae «Buscar actualizaciones».
+
+## 051 · Claude (con ChatGPT/Codex) · Alcance por usuario en el panel, Windows 0.6.0 (archivos, chat y nota) y firewall de la VPS
+Pedido del usuario:
+- «colocar para cerrar sesión desde Mis equipos»;
+- revisar por qué de Windows a Android no conecta y por qué un usuario habilitado no ve eliminar equipos;
+- sumar a Windows, sin romper nada, transferir archivos, servicio sin supervisión, reinicio, P2P, chat y nota, varios monitores, modo privacidad, Ctrl+Alt+Supr, sonido y bloquear;
+- «así como los equipos están enlazados al usuario, también los clientes que se crean en cada usuario; solo los administradores pueden ver todos los equipos y usuarios … controlá eso también en el panel web».
+
+Decisiones del propietario: ninguna nueva. Las funciones grandes se hacen por etapas (A en esta entrada) para no romper lo que funciona.
+
+Cambios y archivos:
+- **VPS:**
+  - La VPS se reinició sola el 29/12 a las 23:50 UTC. Al volver arrancó `firewalld` (zona `public`), que no tenía el 8443/TCP, y ninguna app podía conectarse al relay («Conectando con el servicio de sesiones…»).
+  - Se agregó `8443/tcp` en tiempo de ejecución y en la configuración permanente, sin `--reload`, para no tocar Docker. Antes se hizo una copia de `public.xml` en `/root/respaldos-kairosremote/`.
+  - Enseguida se conectaron 183 986 321 y 190 841 082. Documentado en despliegue/README.md.
+- **Panel, «Eliminar» que no aparece:** no era una falla. El usuario gustavo tiene el rol Técnico, que no incluye `delete_equipo` ni `dar_baja_equipo`. Se comprobó que el editor de roles guarda esos permisos.
+- **Claude · Windows · Cerrar sesión en Mis equipos:** botón «Cerrar sesión» (`equipos.inc`, id 17), con pruebas en `test_ui.cpp`.
+- **Claude · panel, alcance por usuario:**
+  - `dispositivos/alcance.py`: `es_admin`, `equipos`, `clientes`, `sesiones` y `cuentas`.
+  - `Cliente.propietario` (migración `0013_cliente_propietario`): los existentes quedan vacíos.
+  - Aplicado en:
+    - Equipos (tablero, listado y filtros), ficha, contraseñas, baja, eliminar y lote;
+    - Clientes (listado, edición, eliminar y lote; solo el administrador ve y cambia el «Usuario dueño»);
+    - Sesiones, Gestor de IDs y Versiones.
+  - Un usuario común solo agrega equipos a su propia cuenta.
+  - Pruebas nuevas en `dispositivos/tests/test_alcance.py`. Se adaptaron las anteriores, que daban por hecho que un Técnico veía todo.
+- **Codex (sin cuota a mitad del trabajo, sin informe) y Claude, que revisó, terminó e integró · Windows 0.6.0:**
+  - Protocolo: `FEATURE_FILES` = 2 y `FEATURE_CHAT` = 4; tramas `CHAT` (13) y `FILE` (14); permiso `KR_PERM_FILES` = 8.
+  - Relay: reenvía chat y archivos solo con la función negociada y el permiso concedido, con una cola propia para no frenar el video.
+  - App:
+    - `transfer.h` y `transfer_worker.inc`: nombres validados, `Descargas\Kairos Remote` sin sobrescribir, límites y SHA-256;
+    - `session_tools.inc`: chat, progreso, «Abrir carpeta» y nota;
+    - arrastrar y soltar en el visor, botones en el visor y en la barra del asistido.
+  - `Sesion.nota` (`relay/migrations/0005_sesion_nota`), `POST /api/v1/sesiones/nota` (solo el técnico de la sesión), nota visible en Sesiones.
+  - Pruebas: `motor/tests/test_transfer.cpp`, `relay/tests/test_herramientas.py` y `api/tests/test_nota.py`.
+  - Versión 0.6.0.
+
+Pruebas ejecutadas y resultado real: `probar-todo.ps1` → `TODO OK` (24 pasos). Panel `Ran 237 tests … OK`; Android `40 pruebas, 0 fallas` y `Ran 12 tests … OK`; los cuatro motores `100% tests passed … out of 11`, compatibles con Vista y 7. Antes de esa corrida, PostgreSQL de desarrollo se cayó dos veces por el bloqueo de los WAL y se reinició en modo inmediato.
+
+Límites, riesgos o pendientes:
+- Archivos, chat y nota sin probar entre dos PC reales.
+- Android no tiene todavía archivos ni chat (los botones se ocultan cuando el otro extremo es Android).
+- Reiniciar el relay corta las sesiones en curso, que se reconectan solas.
+
+Próximo paso: el propietario prueba la 0.6.0 y asigna dueño a los clientes existentes. Después, la etapa B.
+

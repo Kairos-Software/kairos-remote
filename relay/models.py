@@ -34,6 +34,7 @@ class Sesion(models.Model):
     solicitada = models.DateTimeField('solicitada')
     aceptada = models.DateTimeField('aceptada', null=True, blank=True)
     finalizada = models.DateTimeField('finalizada', null=True, blank=True)
+    nota = models.TextField(blank=True)
     fin_por = models.CharField('terminó', max_length=8, choices=LADOS, blank=True)
     ip_tecnico = models.GenericIPAddressField('IP del técnico', null=True, blank=True)
     ip_receptor = models.GenericIPAddressField('IP del equipo asistido', null=True, blank=True)

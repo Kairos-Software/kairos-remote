@@ -37,6 +37,9 @@ class UpgradeTests(TestCase):
             state.get_model('dispositivos', 'Equipo').objects.update(cuenta=user)
             MigrationExecutor(connection).migrate([('dispositivos', '0011_sesion_cuenta')])
             self.assertEqual(list(Equipo.objects.values_list('cuenta_id', 'sesion_cuenta_id')), [(None, user.pk)])
+            # Entrada 051: los clientes existentes quedan sin dueño (solo los ven los administradores).
+            MigrationExecutor(connection).migrate([('dispositivos', '0013_cliente_propietario')])
+            self.assertFalse(Cliente.objects.filter(propietario__isnull=False).exists())
             client = Equipo.objects.get().cliente
             # Incluso una reserva residual ya no debe impedir el alta.
             cursor.execute('INSERT INTO dispositivos_codigos_retirados VALUES (321123457)')

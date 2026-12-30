@@ -27,7 +27,9 @@ App de Django que hace de **intermediario** entre los dos equipos de una sesión
    - El relay reenvía al equipo asistido la prueba de la contraseña (`access_proof`) sin mirarla ni registrarla.
    - El equipo asistido la compara y acepta solo, o responde «contraseña incorrecta» (motivo 6), que el relay pasa al técnico.
 
-Un equipo participa de una sola sesión por vez. Todo queda en la tabla `Sesion`: técnico, equipo asistido (o el ID pedido), permisos pedidos y concedidos, estado, horarios, quién terminó y las IP.
+8. **Herramientas de Windows 0.6.0 (051)**. El relay negocia las funciones 2 (archivos) y 4 (chat) igual que la 1 (flujo). Reenvía CHAT y FILE en ambas direcciones solo en la sesión activa y con la función común. Para FILE también exige el permiso 8. Los archivos y el chat no se guardan en el historial. Véase [el protocolo](../motor/PROTOCOLO.md).
+
+Un equipo participa de una sola sesión por vez. Todo queda en la tabla `Sesion`: técnico, equipo asistido (o el ID pedido), permisos pedidos y concedidos, estado, horarios, quién terminó, las IP y la nota opcional del técnico. La migración `0005_sesion_nota` agrega el campo. El panel muestra el texto escapado en un desplegable de Sesiones.
 
 ## Límites contra abusos
 
@@ -37,8 +39,9 @@ Un equipo participa de una sola sesión por vez. Todo queda en la tabla `Sesion`
 | Fallos de presentación por IP | 20 por minuto; después esa IP no se atiende durante un minuto |
 | Solicitudes por equipo | 10 por minuto |
 | Tramas de control | 4 KiB; portapapeles hasta 256 KiB de texto; video hasta 4 MiB |
+| Chat y archivos | CHAT hasta 8064 bytes. FILE hasta 32832 bytes. Si el bloque excedería la cola de 768 KiB se espera el vaciado del transporte |
 | Mouse y teclado | 400 tramas `INPUT` por segundo por conexión; más corta la conexión |
-| Técnico lento | Con más de 3 MiB pendientes se descartan cuadros hasta el próximo cuadro clave; con 16 MiB se corta |
+| Técnico lento | Con más de 768 KiB pendientes se descartan cuadros hasta el próximo cuadro clave; con 16 MiB se corta |
 | Conexiones simultáneas | 5000 |
 
 ## Archivos
@@ -93,5 +96,4 @@ Después: `manage.py relay --puerto 7444 --certificado relay.pem --clave relay.k
 
 - **Cifrado de punta a punta:** hoy el TLS termina en el relay, así que el servidor podría ver la imagen. Se prevé X25519 con libsodium entre los dos equipos (DECISION-TECNOLOGIA.md).
 - Conexión directa entre equipos cuando la red lo permita; hoy todo pasa por el relay.
-- Control de teclado y mouse, portapapeles y archivos (los permisos ya existen en el protocolo, pero nunca se conceden).
 - Medir CPU, memoria y tráfico con 5 y 10 sesiones en la VPS.

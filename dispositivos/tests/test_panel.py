@@ -39,6 +39,9 @@ class PanelTests(TestCase):
         cls.supervisor = usuario('supervisor', 'Supervisor')
         cls.admin = usuario('administrador', 'Administrador')
         cls.sin_rol = usuario('sinrol')
+        # Entrada 051: quien no es administrador ve solo los equipos de su cuenta y los clientes que creó.
+        Equipo.objects.update(cuenta=cls.tecnico)
+        Cliente.objects.update(propietario=cls.tecnico)
 
     def listar(self, **filtros):
         self.client.force_login(self.tecnico)
@@ -121,11 +124,16 @@ class PanelTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, 200)
         self.assertEqual(self.client.post(url, {'alias': 'X', 'cliente': self.cliente.pk}).status_code, 403)
         self.client.force_login(self.supervisor)
-        r = self.client.post(url, {'alias': 'Servidor central', 'cliente': self.cliente.pk, 'codigo': '111111111'})
+        self.assertEqual(self.client.get(url).status_code, 404)  # no está en su cuenta
+        Equipo.objects.filter(pk=self.server.pk).update(cuenta=self.supervisor)
+        propio = Cliente.objects.create(nombre='Cliente del supervisor', propietario=self.supervisor)
+        r = self.client.post(url, {'alias': 'Servidor central', 'cliente': self.cliente.pk})
+        self.assertEqual(r.status_code, 200)  # un cliente ajeno no se puede elegir
+        r = self.client.post(url, {'alias': 'Servidor central', 'cliente': propio.pk, 'codigo': '111111111'})
         self.assertRedirects(r, url)
         self.server.refresh_from_db()
         self.assertEqual((self.server.alias, self.server.cliente, self.server.codigo),
-                         ('Servidor central', self.cliente, 987654321))
+                         ('Servidor central', propio, 987654321))
 
     def test_baja_y_reactivacion(self):
         url = reverse('cambiar_baja', args=[self.viejo.pk])

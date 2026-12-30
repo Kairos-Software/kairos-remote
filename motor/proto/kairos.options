@@ -15,3 +15,7 @@ kairos.v1.Clipboard.session_id          max_size:16 fixed_length:true
 kairos.v1.Clipboard.text                type:FT_CALLBACK
 kairos.v1.VideoAck.session_id           max_size:16 fixed_length:true
 kairos.v1.Cursor.session_id             max_size:16 fixed_length:true
+kairos.v1.Chat.session_id               max_size:16 fixed_length:true
+kairos.v1.Chat.text                     type:FT_CALLBACK
+kairos.v1.FileTransfer.session_id       max_size:16 fixed_length:true
+kairos.v1.FileTransfer.data             type:FT_CALLBACK

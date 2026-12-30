@@ -169,6 +169,8 @@ void invalidarImagen(HWND hwnd) {
 
 // ---- Aviso ---------------------------------------------------------------------------------
 
+#include "session_tools.inc"
+
 void dibujarAviso(HDC hdc, REAL W, REAL H) {
     const EstadoSesion s = leer_sesion();
     const REAL u = escalaDe(g_aviso);
@@ -182,6 +184,7 @@ void dibujarAviso(HDC hdc, REAL W, REAL H) {
     const wchar_t* f = L"Segoe UI";
     const REAL m = 18.f * u;
     avisoSi = avisoNo = avisoVer = avisoOcultar = RectF();
+    shareFiles = shareChat = allowFiles = RectF();
     if (modoAviso == 2 && avisoChico) {
         // Pastilla: sigue indicando que hay una sesión; un clic la vuelve a abrir.
         const REAL d = 9.f * u, cy = H / 2;
@@ -208,6 +211,11 @@ void dibujarAviso(HDC hdc, REAL W, REAL H) {
               RectF(m, y + 26.f * u, W - m * 2, 22.f * u), StringAlignmentNear);
         texto(g, (s.permisos & KR_PERM_CLIPBOARD) ? L"Al aceptar también compartís el texto del portapapeles." : L"Podés finalizar en cualquier momento.", f, FontStyleRegular, 12.f * u, kTenue,
               RectF(m, y + 50.f * u, W - m * 2, 20.f * u), StringAlignmentNear);
+        if (s.permisos & KR_PERM_FILES) {
+            allowFiles = RectF(m, y + 74.f * u, W - m * 2, 32.f * u);
+            botonMarca(g, allowFiles, grantFiles ? L"Transferir archivos · Sí" : L"Transferir archivos · No",
+                       grantFiles ? IcoCheck : IcoCandado, grantFiles, hoverAviso == 5, 13.f * u);
+        }
         const REAL hb = 42.f * u, bw = (W - m * 2 - 24.f * u) / 3, yb = H - m - hb;
         avisoNo = RectF(m, yb, bw, hb);
         avisoVer = RectF(m + bw + 12.f * u, yb, bw, hb);
@@ -225,7 +233,17 @@ void dibujarAviso(HDC hdc, REAL W, REAL H) {
         const REAL bw = 112.f * u, hb = H - 22.f * u;
         avisoSi = RectF(W - m - bw, (H - hb) / 2, bw, hb);
         avisoOcultar = RectF(avisoSi.X - bw - 8.f * u, avisoSi.Y, bw, hb);
-        const REAL textoFin = avisoOcultar.X;
+        REAL textoFin = avisoOcultar.X;
+        if (chat_allowed(s)) {
+            textoFin -= 90.f * u;
+            shareChat = RectF(textoFin, avisoSi.Y, 82.f * u, hb);
+            botonMarca(g, shareChat, L"Chat", IcoDar, false, hoverAviso == 6, 13.f * u);
+        }
+        if (files_allowed(s)) {
+            textoFin -= 150.f * u;
+            shareFiles = RectF(textoFin, avisoSi.Y, 142.f * u, hb);
+            botonMarca(g, shareFiles, L"Enviar archivo", IcoCopiar, false, hoverAviso == 7, 13.f * u);
+        }
         const REAL tx = m + d + 12.f * u;
         texto(g, (s.permisos & KR_PERM_CONTROL) ? L"Controlando este equipo" : L"Compartiendo tu pantalla con", f, FontStyleRegular, 11.5f * u, kTenue,
               RectF(tx, cy - 19.f * u, textoFin - tx - 8.f * u, 18.f * u), StringAlignmentNear);
@@ -241,7 +259,7 @@ void tamanoAviso(HWND hwnd, bool chico) {
     RECT area;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
     const REAL u = escalaDe(g_principal);
-    const int w = static_cast<int>((chico ? 200.f : 600.f) * u), h = static_cast<int>((chico ? 30.f : 66.f) * u);
+    const int w = std::min<int>(area.right - area.left, static_cast<int>((chico ? 200.f : 790.f) * u)), h = static_cast<int>((chico ? 30.f : 66.f) * u);
     SetWindowPos(hwnd, HWND_TOPMOST, area.left + (area.right - area.left - w) / 2, area.top + static_cast<int>(6 * u), w,
                  h, SWP_NOACTIVATE);
     hoverAviso = 0;
@@ -278,13 +296,15 @@ LRESULT CALLBACK procAviso(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             ScreenToClient(hwnd, &p);
             const REAL x = static_cast<REAL>(p.x), y = static_cast<REAL>(p.y);
             return avisoSi.Contains(x, y) || avisoNo.Contains(x, y) || avisoVer.Contains(x, y) ||
+                   shareChat.Contains(x, y) || shareFiles.Contains(x, y) || allowFiles.Contains(x, y) ||
                    avisoOcultar.Contains(x, y) ? HTCLIENT : HTCAPTION;
         }
         case WM_MOUSEMOVE: {
             const REAL x = static_cast<REAL>(static_cast<short>(LOWORD(lp)));
             const REAL y = static_cast<REAL>(static_cast<short>(HIWORD(lp)));
             const int nuevo = avisoSi.Contains(x, y) ? 1 : avisoNo.Contains(x, y) ? 2 : avisoVer.Contains(x, y) ? 3 :
-                              avisoOcultar.Contains(x, y) ? 4 : 0;
+                              avisoOcultar.Contains(x, y) ? 4 : allowFiles.Contains(x, y) ? 5 :
+                              shareChat.Contains(x, y) ? 6 : shareFiles.Contains(x, y) ? 7 : 0;
             if (nuevo != hoverAviso) {
                 hoverAviso = nuevo;
                 InvalidateRect(hwnd, nullptr, FALSE);
@@ -306,7 +326,14 @@ LRESULT CALLBACK procAviso(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONUP: {
             const REAL x = static_cast<REAL>(static_cast<short>(LOWORD(lp)));
             const REAL y = static_cast<REAL>(static_cast<short>(HIWORD(lp)));
-            if (modoAviso == 1 && avisoSi.Contains(x, y)) responder_solicitud(kSessionPermissions, noticeGeneration);
+            if (modoAviso == 1 && allowFiles.Contains(x, y)) {
+                grantFiles = !grantFiles;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            } else if (modoAviso == 2 && shareChat.Contains(x, y)) showChat(false);
+            else if (modoAviso == 2 && shareFiles.Contains(x, y)) selectFiles(hwnd, noticeGeneration);
+            else if (modoAviso == 1 && avisoSi.Contains(x, y))
+                responder_solicitud(grantFiles ? kSessionPermissions :
+                                     kSessionPermissions & ~static_cast<uint32_t>(KR_PERM_FILES), noticeGeneration);
             else if (modoAviso == 1 && avisoVer.Contains(x, y)) responder_solicitud(KR_PERM_VIEW, noticeGeneration);
             else if (modoAviso == 1 && avisoNo.Contains(x, y)) responder_solicitud(0, noticeGeneration);
             else if (modoAviso == 2 && avisoChico && avisoOcultar.Contains(x, y)) {
@@ -338,6 +365,7 @@ void actualizarAviso(const EstadoSesion& s) {
         DestroyWindow(g_aviso);
         g_aviso = nullptr;
     }
+    grantFiles = false;
     noticeGeneration = s.generation;
     modoAviso = modo;
     hoverAviso = 0;
@@ -346,8 +374,8 @@ void actualizarAviso(const EstadoSesion& s) {
     RECT area;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
     const REAL u = escalaDe(g_principal);
-    const int w = static_cast<int>((modo == 1 ? 500.f : 600.f) * u);
-    const int h = static_cast<int>((modo == 1 ? 262.f : 66.f) * u);
+    const int w = std::min<int>(area.right - area.left, static_cast<int>((modo == 1 ? 500.f : 790.f) * u));
+    const int h = static_cast<int>((modo == 1 ? (s.permisos & KR_PERM_FILES ? 298.f : 262.f) : 66.f) * u);
     const int x = area.left + (area.right - area.left - w) / 2;
     const int y = modo == 1 ? area.top + (area.bottom - area.top - h) / 2 : area.top + static_cast<int>(10 * u);
     g_aviso = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kClaseAviso, L"Kairos Remote", WS_POPUP, x, y, w, h,
@@ -374,6 +402,8 @@ void actualizarAviso(const EstadoSesion& s) {
 uint32_t viewerButton(LPARAM lp) {
     const REAL x = static_cast<REAL>(static_cast<short>(LOWORD(lp)));
     const REAL y = static_cast<REAL>(static_cast<short>(HIWORD(lp)));
+    if (chatButton.Contains(x, y)) return kChat;
+    if (filesButton.Contains(x, y)) return kFiles;
     if (visorFin.Contains(x, y)) return kFinish;
     if (visorPantalla.Contains(x, y)) return kFullscreen;
     if (androidControl) {
@@ -444,7 +474,9 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
     }
     [&](const std::vector<uint8_t>& bgra, uint32_t fw, uint32_t fh) {
         if (fw == 0 || fh == 0 || bgra.size() < static_cast<size_t>(fw) * fh * 4) return;
-        imageRect = viewer_image_rect(W, H, reservada, fw, fh);
+        const REAL available = W - static_cast<REAL>(chatWidth(static_cast<int>(W)));
+        if (available <= 0) return;
+        imageRect = viewer_image_rect(available, H, reservada, fw, fh);
         const int dx = imageRect.left, dy = imageRect.top;
         const int dw = imageRect.right - dx, dh = imageRect.bottom - dy;
         if (dw <= 0 || dh <= 0) return;
@@ -459,7 +491,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
         // Entrada 044: siempre HALFTONE al achicar. El escalado rápido (COLORONCOLOR) dejaba el texto
         // serruchado y, con una animación en la pantalla remota, nunca se volvía a suavizar. El costo
         // queda acotado: se escala una vez por cuadro nuevo (caché «escalada»).
-        const bool achica = W < fw || H - barra < fh;
+        const bool achica = available < fw || H - barra < fh;
         const bool suave = achica;
         if (!escalada.valida || escalada.w != dw || escalada.h != dh || escalada.sequence != visible.sequence ||
             escalada.suave != suave) {
@@ -526,6 +558,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
         texto(g, L"Esperando la imagen del otro equipo…", L"Segoe UI", FontStyleRegular, 16.f * u, kTenue,
               RectF(0, reservada, W, H - reservada), StringAlignmentCenter);
     }
+    chatButton = filesButton = RectF();
     if (pantallaCompleta && !mostrarBarra) {
         visorFin = visorPantalla = RectF();
         for (auto& button : navigation) button.bounds = RectF();
@@ -538,13 +571,25 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
     const REAL m = 16.f * u;
     const REAL ic = 30.f * u;
     const bool android = s.platform == KR_PLATFORM_ANDROID;
-    const bool compact = androidControl && W < 500.f * u;
-    const bool iconsOnly = androidControl && W < 300.f * u;
+    const bool compact = (androidControl || chat_allowed(s) || files_allowed(s)) && W < 620.f * u;
+    const bool iconsOnly = (androidControl || chat_allowed(s) || files_allowed(s)) && W < 420.f * u;
     const REAL bw = iconsOnly ? 36.f * u : 124.f * u, hb = barra - 16.f * u;
     visorFin = RectF(W - m - bw, (barra - hb) / 2, bw, hb);
     const REAL fsw = iconsOnly || compact ? 36.f * u : 170.f * u;
     visorPantalla = RectF(visorFin.X - fsw - 8.f * u, visorFin.Y, fsw, hb);
     REAL left = visorPantalla.X;
+    if (chat_allowed(s)) {
+        const REAL width = (iconsOnly ? 36.f : 84.f) * u;
+        left -= width + 8.f * u;
+        chatButton = RectF(left, visorFin.Y, width, hb);
+        botonMarca(g, chatButton, iconsOnly ? L"" : L"Chat", IcoDar, false, hoverVisor == kChat, 13.f * u);
+    }
+    if (files_allowed(s)) {
+        const REAL width = (iconsOnly ? 36.f : 114.f) * u;
+        left -= width + 8.f * u;
+        filesButton = RectF(left, visorFin.Y, width, hb);
+        botonMarca(g, filesButton, iconsOnly ? L"" : L"Archivos", IcoCopiar, false, hoverVisor == kFiles, 13.f * u);
+    }
     if (androidControl) {
         const REAL gap = 8.f * u;
         const REAL width = compact ? std::clamp((left - m) / 3 - gap, 1.f, 40.f * u) : 106.f * u;
@@ -558,22 +603,23 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
         }
     }
     const REAL tx = m + ic + 12.f * u;
-    const REAL titleWidth = left - tx - 150.f * u;
-    if (!android || titleWidth >= 110.f * u) {
+    const bool stats = medicion.lista && !android && left >= 492.f * u;
+    const REAL titleWidth = left - tx - (stats ? 422.f : 150.f) * u;
+    if (titleWidth >= 110.f * u) {
         cajaIcono(g, RectF(m, (barra - ic) / 2, ic, ic), IcoEquipo, accent());
-        const std::wstring title = android && titleWidth < 300.f * u ? L"" : L"Viendo la pantalla de ";
+        const std::wstring title = titleWidth < 300.f * u ? L"" : L"Viendo la pantalla de ";
         texto(g, title + formatear_codigo(s.otro), L"Segoe UI", FontStyleBold, 15.f * u, kTexto,
               RectF(tx, 0, std::max(10.f, titleWidth), barra), StringAlignmentNear);
     }
     // Entrada 048: lo que llega de verdad, para saber si es la red o el equipo.
-    if (medicion.lista && !android && titleWidth >= 560.f * u) {
+    if (stats) {
         wchar_t dato[96];
         swprintf(dato, 96, L"%u×%u · %u,%u Mbps · %u FPS", medicion.ancho, medicion.alto, medicion.kbps / 1000,
                  medicion.kbps % 1000 / 100, medicion.fps);
         texto(g, dato, L"Segoe UI", FontStyleRegular, 12.f * u, kTenue,
               RectF(left - 132.f * u - 280.f * u, 0, 266.f * u, barra), StringAlignmentFar);
     }
-    if (!android || left >= 148.f * u) {
+    if (left >= 148.f * u) {
         const RectF chip(left - 132.f * u, (barra - 26.f * u) / 2, 118.f * u, 26.f * u);
         GraphicsPath path;
         redondeado(path, chip.X, chip.Y, chip.Width, chip.Height, chip.Height / 2);
@@ -636,6 +682,7 @@ void viewerMouse(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         m.wheel = std::clamp<int>(GET_WHEEL_DELTA_WPARAM(wp), -1200, 1200);
     } else {
         const bool down = msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN;
+        if (down && GetFocus() != hwnd) SetFocus(hwnd);
         m.kind = down ? KR_INPUT_MOUSE_DOWN : KR_INPUT_MOUSE_UP;
         m.button = msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP ? 1 :
                    msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP ? 2 : 3;
@@ -712,7 +759,11 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             break;
         }
+        case WM_DROPFILES:
+            droppedFiles(hwnd, reinterpret_cast<HDROP>(wp));
+            return 0;
         case WM_SIZE:
+            positionChat();
             if (wp == SIZE_MINIMIZED) releaseViewer(hwnd);
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
@@ -775,6 +826,10 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             const uint32_t button = sent.buttons[1] ? 0 : viewerButton(lp);
             if (button == kFinish) {
                 terminar_sesion();
+            } else if (button == kFiles) {
+                selectFiles(hwnd, viewerGeneration);
+            } else if (button == kChat) {
+                showChat(false);
             } else if (button == kFullscreen) {
                 alternarPantallaCompleta(hwnd);
             } else if (button) {
@@ -809,9 +864,10 @@ void actualizarVisor(const EstadoSesion& s) {
         wchar_t titulo[96];
         swprintf(titulo, 96, L"Kairos Remote · %ls%ls", s.platform == KR_PLATFORM_ANDROID ? L"Android · " : L"",
                  formatear_codigo(s.otro).c_str());
-        g_visor = CreateWindowExW(0, kClaseVisor, titulo, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1100, 720,
+        g_visor = CreateWindowExW(0, kClaseVisor, titulo, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1100, 720,
                                   nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!g_visor) { terminar_sesion(); return; }
+        DragAcceptFiles(g_visor, files_allowed(s));
         ShowWindow(g_visor, SW_SHOWMAXIMIZED);  // requisito: toda la pantalla
         SetForegroundWindow(g_visor);
     } else if (s.rol != Rol::Viendo && g_visor != nullptr) {
@@ -824,6 +880,15 @@ void actualizarVisor(const EstadoSesion& s) {
 
 // Lo llama la ventana principal al recibir WM_APP_SESION.
 void alCambiarSesion(HWND principal, WPARAM fotograma) {
+    if (fotograma == 4) {
+        std::wstring incoming;
+        while (take_chat(incoming, toolsGeneration)) {
+            showChat(true);
+            if (chatWindow) appendChat(chatWindow, L"Remoto · " + incoming);
+        }
+        return;
+    }
+    if (fotograma == 5) { updateProgress(); return; }
     if (fotograma == 2) {
         receiveClipboard(principal);
         return;
@@ -856,6 +921,7 @@ void alCambiarSesion(HWND principal, WPARAM fotograma) {
     } else if (s.rol == Rol::Viendo) {
         feedback = L"Sesión en curso con " + formatear_codigo(s.otro) + L".";
     }
+    resetTools(s);
     actualizarAviso(s);
     if (s.rol == Rol::Preparando) {
         if (g_aviso && IsWindowVisible(g_aviso)) start_sharing(s.generation);
@@ -863,6 +929,7 @@ void alCambiarSesion(HWND principal, WPARAM fotograma) {
     }
     watchClipboard(principal, leer_sesion());
     actualizarVisor(s);
+    promptNotes();
     InvalidateRect(principal, nullptr, FALSE);
 }
 

@@ -21,10 +21,15 @@ MAX_PORTAPAPELES = 262144
 PERM_VER = 1
 PERM_CONTROL = 2
 PERM_PORTAPAPELES = 4
+PERM_ARCHIVOS = 8
 PERM_TODOS = 31
 
 FUNCION_FLUJO = 1
-FUNCIONES_CONOCIDAS = FUNCION_FLUJO
+FUNCION_ARCHIVOS = 2
+FUNCION_CHAT = 4
+FUNCIONES_CONOCIDAS = FUNCION_FLUJO | FUNCION_ARCHIVOS | FUNCION_CHAT
+MAX_CHAT = 8000
+MAX_BLOQUE = 32768
 
 
 class Tipo(enum.IntEnum):
@@ -40,6 +45,8 @@ class Tipo(enum.IntEnum):
     CLIPBOARD = 10
     VIDEO_ACK = 11
     CURSOR = 12
+    CHAT = 13
+    FILE = 14
 
 
 class Rechazo(enum.IntEnum):
@@ -100,7 +107,7 @@ def leer_cabecera(datos: bytes):
     if datos[2] != VERSION:
         raise ErrorProtocolo('versión no soportada')
     tipo = datos[3]
-    if not Tipo.HELLO <= tipo <= Tipo.CURSOR:
+    if not Tipo.HELLO <= tipo <= Tipo.FILE:
         raise ErrorProtocolo('tipo de trama desconocido')
     longitud = struct.unpack('>I', datos[4:8])[0]
     if longitud > MAX_CARGA:
@@ -412,3 +419,21 @@ def leer_portapapeles(carga: bytes):
 
 def portapapeles(sesion: bytes, texto: str) -> bytes:
     return codificar((1, sesion), (2, texto))
+
+
+def leer_chat(carga: bytes):
+    c = campos(carga)
+    texto = _texto(c, 2, MAX_CHAT)
+    if not 1 <= len(texto) <= 2000 or '\0' in texto:
+        raise ErrorProtocolo('mensaje de chat inválido')
+    return _sesion(c), texto
+
+
+def leer_archivo(carga: bytes):
+    """El relay solo comprueba el sobre. La app valida los nombres, el orden y el SHA."""
+    c = campos(carga, enteros=(2, 3, 4, 6))
+    if not _entero(c, 2) or not 1 <= _entero(c, 3) <= 7 or len(_bytes(c, 5)) > MAX_BLOQUE:
+        raise ErrorProtocolo('mensaje de archivo inválido')
+    _entero(c, 4, 1 << 31)
+    _entero(c, 6)
+    return _sesion(c)

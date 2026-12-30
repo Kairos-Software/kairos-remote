@@ -1,6 +1,6 @@
 # api/ · API de las apps
 
-App de Django sin modelos propios (usa los de `dispositivos`). La consumen las apps de Windows y Android.
+App de Django sin modelos propios (usa los de `dispositivos` y `relay`). La consumen las apps de Windows y Android.
 
 | Ruta | Para qué |
 |---|---|
@@ -13,6 +13,7 @@ App de Django sin modelos propios (usa los de `dispositivos`). La consumen las a
 | `POST /api/v1/equipos/vincular` | Vincula un equipo a la cuenta o lo desvincula (entrada 044) |
 | `POST /api/v1/actualizacion` | Versión disponible de Windows o Android, SHA-256 y tamaño |
 | `POST /api/v1/actualizacion/descargar` | Paquete de la arquitectura solicitada |
+| `POST /api/v1/sesiones/nota` | Guarda la nota del técnico en una sesión aceptada |
 | `GET /salud/` | Estado del servicio |
 
 - `views.py` valida tamaño, JSON, campos, token y límites por IP o equipo.
@@ -74,3 +75,9 @@ Las dos rutas requieren un equipo activo vinculado a una cuenta activa. Comparte
   - Toma el `.exe` de Windows o `KairosRemote-android.apk` de Descargas. Para Android se requieren `KairosRemote-android.sha256` y `KairosRemote-android.version` junto al APK principal. Si falta el paquete, el hash no coincide o falta la versión, devuelve `404 sin_paquete`. El complemento `android-control` queda fuera de esta ruta.
   - Límite: 10 solicitudes por hora por equipo entre consulta y descarga, sumando las arquitecturas.
 - `POST /api/v1/actualizacion/descargar` recibe el mismo JSON y devuelve el binario con `X-Kairos-Sha256` y `X-Kairos-Version`. No depende de que Descargas esté habilitada para el público.
+
+## Nota de la sesión (051)
+
+`POST /api/v1/sesiones/nota` con el Bearer del equipo técnico recibe `{"sesion":"01020304-0506-0708-090a-0b0c0d0e0f10","nota":"Se revisó la impresora."}`. Solo se admiten esos dos campos. El UUID se escribe con guiones. La nota es texto plano de hasta 2000 caracteres, sin NUL, con al menos un carácter que no sea espacio en blanco. El cuerpo admite 16 KiB.
+
+Devuelve `200 {"codigo":123456789}` con el ID del técnico al guardar o reemplazar la nota. Exige que la sesión se haya aceptado, incluso si el relay todavía está procesando el cierre. Devuelve 404 para sesiones ajenas, inexistentes o sin aceptar, 401 por token inválido, 403 por equipo de baja, 400 por formato o texto inválido, 413 por tamaño del cuerpo y 503 si falla la base. Requiere `relay.0005_sesion_nota`.

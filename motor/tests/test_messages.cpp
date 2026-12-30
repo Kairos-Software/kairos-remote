@@ -387,7 +387,7 @@ void test_flow() {  // entrada 041: funciones negociadas, VIDEO_ACK y CURSOR
     rq.permissions = KR_PERM_VIEW;
     rq.features = 0xFFFFFFFFu;  // bits desconocidos: se descartan
     CHECK(kr_msg_encode_session_request(&rq, buf, sizeof buf, &n) == KR_OK);
-    CHECK(kr_msg_decode_session_request(buf, n, &rq2) == KR_OK && rq2.features == KR_FEATURE_FLOW);
+    CHECK(kr_msg_decode_session_request(buf, n, &rq2) == KR_OK && rq2.features == KR_FEATURES_KNOWN);
     rq.features = 0;  // una app vieja no escribe el campo
     CHECK(kr_msg_encode_session_request(&rq, buf, sizeof buf, &n) == KR_OK);
     rq2.features = 7;
@@ -400,7 +400,7 @@ void test_flow() {  // entrada 041: funciones negociadas, VIDEO_ACK y CURSOR
     CHECK(kr_msg_encode_session_accept(&ac, buf, sizeof buf, &n) == KR_OK);
     CHECK(kr_msg_decode_session_accept(buf, n, &ac2) == KR_OK && ac2.features == KR_FEATURE_FLOW);
     const uint8_t extra[] = {0x0a, 0x10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0x10, 1, 0x20, 0x7f};
-    CHECK(kr_msg_decode_session_accept(extra, sizeof extra, &ac2) == KR_OK && ac2.features == KR_FEATURE_FLOW);
+    CHECK(kr_msg_decode_session_accept(extra, sizeof extra, &ac2) == KR_OK && ac2.features == KR_FEATURES_KNOWN);
 
     kr_msg_video_ack a{}, a2{};
     fill(a.session_id, KR_SESSION_ID_SIZE, 5);
@@ -482,8 +482,55 @@ void test_flow() {  // entrada 041: funciones negociadas, VIDEO_ACK y CURSOR
     CHECK(kr_frame_decode_header(ack_hdr, sizeof ack_hdr, &h) == KR_OK && h.type == KR_FRAME_VIDEO_ACK);
     const uint8_t cur_hdr[] = {'K', 'R', 1, KR_FRAME_CURSOR, 0, 0, 0, 4};
     CHECK(kr_frame_decode_header(cur_hdr, sizeof cur_hdr, &h) == KR_OK && h.type == KR_FRAME_CURSOR);
-    const uint8_t t13[] = {'K', 'R', 1, 13, 0, 0, 0, 4};
-    CHECK(kr_frame_decode_header(t13, sizeof t13, &h) == KR_ERR_TYPE);
+    const uint8_t t15[] = {'K', 'R', 1, 15, 0, 0, 0, 4};
+    CHECK(kr_frame_decode_header(t15, sizeof t15, &h) == KR_ERR_TYPE);
+}
+
+void test_tools() {
+    uint8_t buffer[KR_MAX_FILE_PAYLOAD];
+    size_t n = 0;
+    kr_msg_chat chat{}, decoded{};
+    std::memset(chat.session_id, 'x', 16);
+    std::string text;
+    for (int i = 0; i < 2000; ++i) text += "😀";
+    chat.text = reinterpret_cast<const uint8_t*>(text.data());
+    chat.size = text.size();
+    CHECK(kr_msg_encode_chat(&chat, buffer, sizeof buffer, &n) == KR_OK);
+    CHECK(kr_msg_decode_chat(buffer, n, &decoded) == KR_OK && decoded.size == 8000);
+    for (const std::string& bad : {std::string(2001, 'a'), std::string(), std::string("\xFF"), std::string("a\0", 2)}) {
+        chat.text = reinterpret_cast<const uint8_t*>(bad.data());
+        chat.size = bad.size();
+        CHECK(kr_msg_encode_chat(&chat, buffer, sizeof buffer, &n) == KR_ERR_ARGUMENT);
+        if (kr_msg_encode_clipboard(&chat, buffer, sizeof buffer, &n) == KR_OK)
+            CHECK(kr_msg_decode_chat(buffer, n, &decoded) == KR_ERR_ARGUMENT);
+    }
+    kr_msg_file file{}, parsed{};
+    std::memset(file.session_id, 'x', 16);
+    file.id = 1;
+    file.op = KR_FILE_DATA;
+    file.offset = 32;
+    file.data = reinterpret_cast<const uint8_t*>("abc");
+    file.size = 3;
+    CHECK(kr_msg_encode_file(&file, buffer, sizeof buffer, &n) == KR_OK);
+    const uint8_t tail[] = {16, 1, 24, 3, 32, 32, 42, 3, 'a', 'b', 'c'};
+    CHECK(n == 18 + sizeof tail && !std::memcmp(buffer + 18, tail, sizeof tail));
+    CHECK(kr_msg_decode_file(buffer, n, &parsed) == KR_OK && parsed.offset == 32 && parsed.id == 1 &&
+          parsed.size == 3 && !std::memcmp(parsed.data, "abc", 3));
+    CHECK(kr_msg_decode_file(buffer, n - 1, &parsed) != KR_OK);
+    file.size = KR_FILE_BLOCK + 1;
+    CHECK(kr_msg_encode_file(&file, buffer, sizeof buffer, &n) == KR_ERR_ARGUMENT);
+    file.size = 3;
+    file.op = KR_FILE_BEGIN;
+    file.offset = KR_FILE_LIMIT;
+    CHECK(kr_msg_encode_file(&file, buffer, sizeof buffer, &n) == KR_OK);
+    ++file.offset;
+    CHECK(kr_msg_encode_file(&file, buffer, sizeof buffer, &n) == KR_ERR_ARGUMENT);
+    file.offset = 0;
+    file.op = KR_FILE_END;
+    CHECK(kr_msg_encode_file(&file, buffer, sizeof buffer, &n) == KR_ERR_ARGUMENT);
+    file.id = 0;
+    file.op = KR_FILE_DIR;
+    CHECK(kr_msg_encode_file(&file, buffer, sizeof buffer, &n) == KR_ERR_ARGUMENT);
 }
 
 void test_arguments() {
@@ -511,6 +558,7 @@ int main() {
     test_frame_with_message();
     test_random_input();
     test_flow();
+    test_tools();
     test_arguments();
     if (failures == 0) std::printf("OK: todas las pruebas de mensajes\n");
     return failures == 0 ? 0 : 1;

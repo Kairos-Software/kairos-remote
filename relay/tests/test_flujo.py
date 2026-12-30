@@ -16,7 +16,7 @@ class FlujoRelayTests(BaseRelay):
         tipo, carga = await caja.recibir()
         self.assertEqual(tipo, Tipo.SESSION_REQUEST)
         # Verificar los bits en la red antes de que el lector descarte los desconocidos.
-        self.assertEqual(p.campos(carga).get(6, (0, 0)), (0, pedidas & 1))
+        self.assertEqual(p.campos(carga).get(6, (0, 0)), (0, pedidas & p.FUNCIONES_CONOCIDAS))
         self.assertEqual(self.relay.sesiones[sesion].funciones, 0)
         return tecnico, caja, sesion
 

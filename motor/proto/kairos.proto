@@ -49,6 +49,8 @@ enum Feature {
   // VIDEO_ACK del técnico y CURSOR del receptor: el receptor envía como mucho unos pocos
   // fotogramas sin acuse y el puntero viaja aparte de la imagen.
   FEATURE_FLOW = 1;
+  FEATURE_FILES = 2;
+  FEATURE_CHAT = 4;
 }
 
 // Sistema del equipo que acepta (entrada 038): el técnico adapta el teclado y los botones.
@@ -150,4 +152,20 @@ message Cursor {
   uint32 x = 3;              // 0 a 65535 sobre el ancho de la imagen
   uint32 y = 4;              // 0 a 65535 sobre el alto
   bool visible = 5;
+}
+
+// Trama 13. Mismo formato que Clipboard, validación y límites independientes.
+message Chat {
+  bytes session_id = 1;
+  bytes text = 2; // UTF-8
+}
+
+// Trama 14. Se envía un componente por vez, nunca una ruta del emisor.
+message FileTransfer {
+  bytes session_id = 1;
+  uint32 id = 2;      // impar si lo inicia el técnico, par si lo inicia el asistido
+  uint32 op = 3;      // 1 carpeta, 2 inicio, 3 bloque, 4 SHA, 5 acuse, 6 confirmado, 7 cancelar
+  uint32 offset = 4;  // tamaño al iniciar, desplazamiento en bloque y acuse
+  bytes data = 5;     // nombre UTF-8, bloque o SHA-256
+  uint32 parent = 6;  // id de carpeta previa o 0 para la raíz
 }

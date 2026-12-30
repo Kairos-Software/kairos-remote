@@ -22,6 +22,8 @@
 #include <windows.h>
 #include <objidl.h>
 #include <shellapi.h>
+#include <commdlg.h>
+#include "transfer.h"
 
 #include <algorithm>
 namespace Gdiplus {
@@ -60,6 +62,7 @@ bool background = false, uninstallRequested = false, standardLaunch = true;
 // Entrada 042: la copia instalada se actualizó mientras estaba abierta.
 UINT g_msgActualizado = 0;
 constexpr UINT_PTR kTimerReinicio = 42;
+bool noteOpen = false;
 bool relanzar = false, relanzarVisible = true;
 
 // "0.5.0.0" -> "0.5.0"
@@ -70,7 +73,7 @@ std::wstring versionCorta(const std::wstring& v) {
 // Se reinicia en la versión nueva solo cuando no hay una sesión en curso: así se puede
 // actualizar a distancia sin perder el control.
 bool reiniciarSiLibre(HWND hwnd) {
-    if (leer_sesion().rol != Rol::Ninguno) return false;
+    if (leer_sesion().rol != Rol::Ninguno || noteOpen) return false;
     KillTimer(hwnd, kTimerReinicio);
     relanzar = true;
     relanzarVisible = IsWindowVisible(hwnd) != FALSE;
@@ -630,6 +633,10 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     WritePrivateProfileStringW(L"Kairos", L"trayNotice", L"1", preferences.c_str());
                 return 0;
             }
+            if (leer_sesion().rol == Rol::Viendo) {
+                terminar_sesion();
+                alCambiarSesion(hwnd, 0);
+            }
             DestroyWindow(hwnd);
             return 0;
         case WM_CLIPBOARDUPDATE:
@@ -1140,6 +1147,8 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+        if (chatWindow && IsDialogMessageW(chatWindow, &m)) continue;
+        if (progressWindow && IsDialogMessageW(progressWindow, &m)) continue;
         if (m.hwnd == destinationPassword && m.message == WM_KEYDOWN &&
             (m.wParam == VK_RETURN || m.wParam == VK_TAB || m.wParam == VK_ESCAPE || m.wParam == VK_F2)) {
             SetFocus(hwnd);

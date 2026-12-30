@@ -63,3 +63,7 @@ struct DeviceResult {
 bool requestDevices(DeviceAction action, uint32_t code = 0, const char* password = nullptr);
 std::unique_ptr<DeviceResult> takeDeviceResult();
 void cancelDevices();
+
+bool save_note(const uint8_t* session, std::string text);
+enum class NoteResult { Pending, Saved, Failed };
+NoteResult note_result();

@@ -7,8 +7,8 @@
 1 RT_MANIFEST "KairosRemote.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,5,8,0
- PRODUCTVERSION 0,5,8,0
+ FILEVERSION 0,6,0,0
+ PRODUCTVERSION 0,6,0,0
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -17,9 +17,9 @@ BEGIN
         BLOCK "2C0A04B0"
         BEGIN
             VALUE "FileDescription", "Kairos Remote"
-            VALUE "FileVersion", "0.5.8.0"
+            VALUE "FileVersion", "0.6.0.0"
             VALUE "ProductName", "Kairos Remote"
-            VALUE "ProductVersion", "0.5.8"
+            VALUE "ProductVersion", "0.6.0"
         END
     END
     BLOCK "VarFileInfo"
@@ -39,4 +39,39 @@ BEGIN
     CONTROL "Mostrar confirmación", 105, "Button", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 1, 1
     CONTROL "Guardar", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 1, 1
     CONTROL "Cancelar", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 1, 1
+END
+
+200 DIALOGEX 0, 0, 228, 212
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Chat de la sesión"
+FONT 10, "Segoe UI"
+BEGIN
+    EDITTEXT 201, 8, 8, 212, 146, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL
+    EDITTEXT 202, 8, 160, 212, 20, ES_AUTOHSCROLL
+    PUSHBUTTON "Ocultar", IDCANCEL, 82, 185, 66, 20
+    DEFPUSHBUTTON "Enviar", IDOK, 154, 185, 66, 20
+END
+
+210 DIALOGEX 0, 0, 310, 122
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Transferencia de archivos"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "", 211, 10, 9, 218, 33, SS_NOPREFIX | SS_ENDELLIPSIS
+    PUSHBUTTON "Cancelar", 212, 235, 12, 65, 20
+    LTEXT "", 213, 10, 49, 218, 33, SS_NOPREFIX | SS_ENDELLIPSIS
+    PUSHBUTTON "Cancelar", 214, 235, 52, 65, 20
+    PUSHBUTTON "Abrir carpeta", 215, 10, 92, 93, 20
+    PUSHBUTTON "Cerrar", IDCANCEL, 235, 92, 65, 20
+END
+
+220 DIALOGEX 0, 0, 295, 162
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Nota de la sesión"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "¿Qué se hizo? La nota es opcional y se guarda en el historial.", 221, 10, 9, 275, 20
+    EDITTEXT 222, 10, 31, 275, 92, ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | WS_VSCROLL
+    PUSHBUTTON "Omitir", IDCANCEL, 137, 132, 70, 20
+    DEFPUSHBUTTON "Guardar", IDOK, 215, 132, 70, 20
 END

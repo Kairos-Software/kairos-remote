@@ -16,6 +16,7 @@ from django.views.decorators.http import require_POST, require_safe
 
 from proyecto.panel import section_required
 
+from . import alcance
 from .forms import ClientForm
 from .models import ReleaseDraft, Cliente, Equipo, ServerConfig
 from .vistas import selected_ids
@@ -30,22 +31,24 @@ ANDROID_FILES = {'android': 'KairosRemote-android.apk', 'android-control': 'Kair
 
 @section_required('clientes')
 def clients(request, pk=None):
-    instance = get_object_or_404(Cliente, pk=pk) if pk is not None else None
+    instance = get_object_or_404(alcance.clientes(request.user), pk=pk) if pk is not None else None
     can_edit = request.user.has_perm('dispositivos.change_cliente' if instance else 'dispositivos.add_cliente')
     if not can_edit and (instance or request.method == 'POST'):
         raise PermissionDenied
-    form = ClientForm(request.POST if request.method == 'POST' else None, instance=instance)
+    form = ClientForm(request.POST if request.method == 'POST' else None, instance=instance, editor=request.user)
     if request.method == 'POST' and form.is_valid():
         form.save()
         messages.success(request, 'Cliente guardado.')
         return redirect('clients')
     page = client_page(request)
     return render(request, 'dispositivos/clients.html', dict(seccion='clientes', form=form,
-        clients=page, editing=pk, can_edit=can_edit))
+        clients=page, editing=pk, can_edit=can_edit, ver_duenos=alcance.es_admin(request.user)))
 
 
 def client_page(request):
-    matches = Cliente.objects.annotate(total=Count('equipos'))
+    # Entrada 051: cada usuario ve sus clientes y, de cada uno, solo los equipos de su cuenta.
+    equipos = Q() if alcance.es_admin(request.user) else Q(equipos__cuenta_id=request.user.pk)
+    matches = alcance.clientes(request.user).select_related('propietario').annotate(total=Count('equipos', filter=equipos))
     query = request.GET.get('q', '').strip()
     if query:
         matches = matches.filter(Q(apellido__icontains=query) | Q(nombre__icontains=query)
@@ -64,7 +67,7 @@ def client_action(request):
     else:
         ids = selected_ids(request, client_page(request))
         if ids:
-            clients = Cliente.objects.filter(pk__in=ids)
+            clients = alcance.clientes(request.user).filter(pk__in=ids)
             if len(list(clients.order_by('pk').select_for_update())) == len(ids):
                 clients.delete()
                 messages.success(request, f'Clientes eliminados · {len(ids)}. Sus equipos quedaron sin asignar.')
@@ -77,7 +80,7 @@ def client_action(request):
 @permission_required('dispositivos.delete_cliente', raise_exception=True)
 @require_POST
 def client_delete(request, pk):
-    client = get_object_or_404(Cliente, pk=pk)
+    client = get_object_or_404(alcance.clientes(request.user), pk=pk)
     if request.POST.get('confirmo') != 'si':
         messages.error(request, f'Confirmá la eliminación de «{client}» para continuar.')
     else:
@@ -225,7 +228,7 @@ def versions(request):
     if allowed:
         rows = ReleaseDraft.objects.defer('payload').order_by('-created', '-pk')
         drafts = Paginator(rows, 20).get_page(request.GET.get('pagina'))
-    versions = Equipo.objects.activos().values('version_kairos', 'arquitectura').annotate(
+    versions = alcance.equipos(request.user, Equipo.objects.activos()).values('version_kairos', 'arquitectura').annotate(
         total=Count('pk')).order_by('version_kairos', 'arquitectura')
     return render(request, 'dispositivos/versions.html', dict(seccion='versiones', versions=versions, form=form if allowed else None, drafts=drafts))
 

@@ -6,6 +6,7 @@
 
 #include <windows.h>
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,7 @@ struct EstadoSesion {
     std::wstring quien;       // equipo asistido: "111 222 333 · NOMBRE", verificado por el relay
     uint32_t permisos = 0;    // pedidos (Preguntado) o concedidos (Viendo, Compartiendo)
     uint32_t platform = KR_PLATFORM_UNSPECIFIED;  // sistema remoto al recibir SESSION_ACCEPT
+    uint32_t features = 0;
     bool flujo = false;       // entrada 041: KR_FEATURE_FLOW negociado (acuse de video y puntero aparte)
     std::wstring aviso;       // resultado para mostrar (rechazo, fin, corte)
     uint32_t avisos = 0;      // aumenta con cada aviso nuevo
@@ -52,7 +54,7 @@ void detener_sesiones(DWORD espera_ms);
 EstadoSesion leer_sesion();
 
 // Acciones de la interfaz.
-constexpr uint32_t kSessionPermissions = KR_PERM_VIEW | KR_PERM_CONTROL | KR_PERM_CLIPBOARD;
+constexpr uint32_t kSessionPermissions = KR_PERM_VIEW | KR_PERM_CONTROL | KR_PERM_CLIPBOARD | KR_PERM_FILES;
 bool pedir_sesion(uint32_t codigo, const char* password, size_t size);
 void responder_solicitud(uint32_t permissions, uint32_t generation);
 void start_sharing(uint32_t generation);
@@ -78,3 +80,21 @@ void video_shown(uint64_t sequence, uint32_t generation);
 // Entrada 041 (técnico): último puntero recibido del otro equipo. false si no hay.
 bool remote_cursor(kr_msg_cursor& cursor, uint32_t generation);
 void latest_frame(ViewerFrame& visible, uint32_t generation);
+
+using SessionId = std::array<uint8_t, KR_SESSION_ID_SIZE>;
+bool take_finished(SessionId& id);
+inline bool active_session(const EstadoSesion& state) {
+    return state.rol == Rol::Viendo || state.rol == Rol::Compartiendo;
+}
+inline bool files_allowed(const EstadoSesion& state) {
+    return active_session(state) && (state.features & KR_FEATURE_FILES) && (state.permisos & KR_PERM_FILES);
+}
+inline bool chat_allowed(const EstadoSesion& state) {
+    return active_session(state) && (state.features & KR_FEATURE_CHAT);
+}
+bool send_chat(const std::string& text, uint32_t generation);
+bool take_chat(std::wstring& text, uint32_t generation);
+bool send_files(std::vector<std::wstring> paths, uint32_t generation);
+void cancel_file(bool sending, uint32_t id, uint32_t generation);
+namespace transfer { struct Progress; }
+bool file_progress(transfer::Progress& sending, transfer::Progress& receiving, uint32_t generation);

@@ -20,14 +20,15 @@ from django.views.decorators.http import require_POST
 from proyecto.panel import section_required
 from relay.models import Sesion
 
+from . import alcance
 from .forms import EquipoForm, FiltroEquiposForm, active_accounts
-from .models import Cliente, Equipo, online_cutoff
+from .models import Equipo, online_cutoff
 from .secretos import audit_password, cipher
 
 
 @section_required('equipos')
 def equipos(request):
-    activos = Equipo.objects.activos().select_related('cliente')
+    activos = alcance.equipos(request.user, Equipo.objects.activos().select_related('cliente'))
     contadores = {
         'registrados': activos.count(),
         'en_linea': activos.en_linea().count(),
@@ -44,17 +45,18 @@ def equipos(request):
 
 
 def equipment_page(request):
-    filtro = FiltroEquiposForm(request.GET or None)
+    filtro = FiltroEquiposForm(request.GET or None, user=request.user)
     # El listado no necesita discos, cuentas del sistema ni secretos de la ficha.
     base = Equipo.objects.select_related('cliente', 'cuenta').only(
         'alias', 'nombre_equipo', 'codigo', 'baja', 'sistema', 'version_sistema', 'arquitectura',
         'ultima_senal', 'en_linea_desde', 'bateria', 'cargando',
         'cliente__apellido', 'cliente__nombre', 'cliente__numero', 'cuenta__username', 'cuenta__is_superuser')
+    base = alcance.equipos(request.user, base)  # entrada 051: solo un administrador ve los de todos
     lista = base.activos()
     if filtro.is_valid():
         if filtro.cleaned_data['estado'] == 'baja':
             lista = base.filter(baja__isnull=False)
-        if filtro.cleaned_data['mis_equipos']:
+        if filtro.cleaned_data.get('mis_equipos'):
             lista = lista.filter(cuenta=request.user)
         q = filtro.cleaned_data['q'].strip()
         if q:
@@ -116,7 +118,7 @@ def graficos(activos, contadores):
 @section_required('equipos')
 @sensitive_post_parameters('clave_usuario', 'clave_remoto')
 def ficha(request, pk):
-    equipo = get_object_or_404(Equipo.objects.select_related('cliente', 'cuenta', 'sesion_cuenta'), pk=pk)
+    equipo = get_object_or_404(alcance.equipos(request.user, Equipo.objects.select_related('cliente', 'cuenta', 'sesion_cuenta')), pk=pk)
     puede_editar = request.user.has_perm('dispositivos.change_equipo')
     if request.method == 'POST':
         if not puede_editar:
@@ -141,7 +143,7 @@ def ficha(request, pk):
 @permission_required('dispositivos.dar_baja_equipo', raise_exception=True)
 @require_POST
 def cambiar_baja(request, pk):
-    equipo = get_object_or_404(Equipo, pk=pk)
+    equipo = get_object_or_404(alcance.equipos(request.user), pk=pk)
     if request.POST.get('confirmo') != 'si':
         messages.error(request, 'Marcá la confirmación para continuar.')
     elif equipo.baja is None:
@@ -164,7 +166,7 @@ def reveal(request, pk):
     key = request.POST.get('tipo')
     if key not in ('usuario', 'remoto'):
         return JsonResponse({'error': 'tipo_invalido'}, status=400)
-    obj = get_object_or_404(Equipo, pk=pk)
+    obj = get_object_or_404(alcance.equipos(request.user), pk=pk)
     token = getattr(obj, key + '_cifrado')
     if not token:
         return JsonResponse({'error': 'sin_contrasena'}, status=404)
@@ -204,7 +206,7 @@ def _delete_equipment(request, rows):
 @require_POST
 @transaction.atomic
 def equipment_delete(request, pk):
-    rows = Equipo.objects.filter(pk=pk)
+    rows = alcance.equipos(request.user).filter(pk=pk)
     get_object_or_404(rows.select_for_update().only('pk'))
     _delete_equipment(request, rows)
     return redirect('equipos')
@@ -233,7 +235,7 @@ def equipment_action(request):
         if value == '':
             client = None
         elif value and re.fullmatch('[1-9][0-9]{0,18}', value) and int(value) < 2**63:
-            client = Cliente.objects.select_for_update().filter(pk=value).first()
+            client = alcance.clientes(request.user).select_for_update().filter(pk=value).first()
             if not client:
                 messages.error(request, 'El cliente ya no existe.')
                 return back

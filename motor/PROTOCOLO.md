@@ -33,6 +33,8 @@ Reglas del decodificador (`kr_frame_decode_header`):
 | 10 | CLIPBOARD | Texto del portapapeles en cualquier sentido (`Clipboard`). Solo con el permiso de portapapeles (entrada 037) |
 | 11 | VIDEO_ACK | El técnico confirma el último VIDEO que mostró (`VideoAck`). Solo con `FEATURE_FLOW` negociado (entrada 041) |
 | 12 | CURSOR | Forma y posición del puntero del receptor (`Cursor`). Solo con `FEATURE_FLOW` negociado (entrada 041) |
+| 13 | CHAT | Texto plano UTF-8 en ambos sentidos con `FEATURE_CHAT` |
+| 14 | FILE | Transferencia en ambos sentidos con `FEATURE_FILES` y `PERMISSION_FILES` |
 
 Motivos de rechazo (`SessionReject.reason`): 0 sin motivo, 1 rechazada, 2 sin respuesta, 3 ocupado, 4 bloqueado, 5 **no conectado** (agregado en la entrada 031; el relay no distingue «no existe» de «no está conectado») y 6 **contraseña incorrecta** (entrada 037).
 
@@ -54,7 +56,7 @@ Conocer el ID público no autoriza nada. Toda sesión requiere SESSION_ACCEPT ex
 
 Decisión del propietario (entrada 037): además de ver, el técnico puede **controlar** el equipo con mouse y teclado, compartir el **portapapeles** y entrar **sin confirmación** si conoce la contraseña de acceso que se configuró en ese equipo.
 
-**Permisos.** El técnico pide `VIEW | CONTROL | CLIPBOARD` (7). Con «Aceptar» el receptor concede lo pedido; con «Solo ver», solo VIEW. El relay recorta lo concedido a lo pedido y guarda ambos en el historial.
+**Permisos.** Hasta Windows 0.5.x el técnico pide `VIEW | CONTROL | CLIPBOARD` (7). Con «Aceptar» el receptor concede lo pedido; con «Solo ver», solo VIEW. El relay recorta lo concedido a lo pedido y guarda ambos en el historial.
 
 **INPUT (9)**, del técnico al receptor:
 - El relay solo lo reenvía con la sesión activa, desde el técnico y con CONTROL concedido. El receptor lo vuelve a comprobar y descarta lo demás.
@@ -108,7 +110,7 @@ Vectores de prueba (PBKDF2, 100000 iteraciones, 32 bytes):
 
 ## Fluidez: acuse de video y puntero aparte (entrada 041)
 
-**Negociación.** `SessionRequest.features` (campo 6) dice qué funciones nuevas entiende el técnico y `SessionAccept.features` (campo 4) cuáles acepta el receptor. Hoy hay una sola: `FEATURE_FLOW = 1`. Los bits desconocidos se descartan y no son error. El relay reenvía la solicitud con `pedidas & conocidas` y la aceptación con `pedidas & aceptadas & conocidas`, y guarda ese valor en la sesión. **Nunca** reenvía VIDEO_ACK ni CURSOR en una sesión sin `FEATURE_FLOW`: las apps 0.4.x (Windows y Android) cortan la conexión ante un tipo de trama que no conocen.
+**Negociación.** `SessionRequest.features` (campo 6) dice qué funciones nuevas entiende el técnico y `SessionAccept.features` (campo 4) cuáles acepta el receptor. Desde la entrada 051 se conocen `FEATURE_FLOW = 1`, `FEATURE_FILES = 2` y `FEATURE_CHAT = 4`. Los bits desconocidos se descartan y no son error. El relay reenvía la solicitud con `pedidas & conocidas` y la aceptación con `pedidas & aceptadas & conocidas`, y guarda ese valor en la sesión. **Nunca** reenvía VIDEO_ACK ni CURSOR en una sesión sin `FEATURE_FLOW`: las apps 0.4.x (Windows y Android) cortan la conexión ante un tipo de trama que no conocen.
 
 **Android 0.5.0 (entrada 050).** Negocia el mismo bit en ambos sentidos. La app identifica la salida de MediaCodec por la marca de tiempo presentada en la textura del visor y recién ahí confirma la secuencia, incluido el cero inicial de Windows. El cursor se redibuja independientemente con el mismo encuadre y zoom. El teléfono táctil asistido envía un CURSOR oculto al aceptar porque MediaProjection no ofrece coordenadas globales del puntero. Sin negociación no hay mensajes 11 ni 12 y se conserva la clave periódica de 3 s.
 
@@ -140,6 +142,28 @@ Vectores de prueba (PBKDF2, 100000 iteraciones, 32 bytes):
 Los valores 14 y 15 están reservados. Un valor mayor que 15, o una coordenada mayor que 65535, invalida el mensaje.
 
 **Cola del relay.** El relay descarta los VIDEO no clave cuando el técnico tiene más de **768 KiB** pendientes (antes 3 MiB, unos 6 s a 4 Mb/s). Lo hace hasta el próximo fotograma clave; con el flujo, ese descarte casi nunca hace falta. Un CURSOR se descarta si el técnico tiene más de 256 KiB pendientes. Más de 240 VIDEO_ACK o 240 CURSOR por segundo de una conexión cortan la conexión.
+
+## Herramientas de sesión en Windows 0.6.0 (051)
+
+Windows pide permisos 15 y funciones 7. En la aceptación manual, «Transferir archivos» empieza desactivado. «Solo ver» deja únicamente el permiso VIEW. Una contraseña válida concede lo pedido y compatible. FILE exige, además de VIEW, el permiso 8 y la función 2 en la intersección de ambos extremos. CHAT exige VIEW y la función 4. Ambos equipos validan el identificador y la sesión activa. Windows 0.5.x y Android 0.5.0 entienden la máscara de permisos, ignoran las funciones nuevas y nunca reciben 13 ni 14.
+
+**CHAT** usa `Chat` con `session_id` de 16 bytes y `text` de 1 a 2000 puntos de código UTF-8, hasta 8000 bytes, sin NUL ni interpretación HTML. La carga completa admite 8064 bytes.
+
+**FILE** usa `FileTransfer`. Campos protobuf 1 a 6 en orden de definición: `session_id`, `id`, `op`, `offset`, `data` y `parent`. Carga máxima de 32832 bytes. El emisor elige identificadores crecientes, impares para el técnico y pares para el asistido. Un objeto en curso por sentido. El identificador de cada respuesta es el del objeto original.
+
+| op | Significado | Campos y transición |
+|---|---|---|
+| 1 | DIR | `data` es un nombre. Crea una carpeta nueva y responde DONE. |
+| 2 | BEGIN | `data` es un nombre y `offset` el tamaño en bytes, de 0 a 2 GiB inclusive. Responde ACK 0. |
+| 3 | DATA | `offset` debe coincidir con lo ya escrito. `data` contiene de 1 a 32768 bytes sin exceder el tamaño declarado. Responde ACK con el próximo desplazamiento. |
+| 4 | END | `data` contiene 32 bytes de SHA-256. Solo confirma si la longitud y el resumen coinciden y el archivo quedó guardado. |
+| 5 | ACK | Autoriza el siguiente bloque o END. Un único bloque en tránsito por sentido. |
+| 6 | DONE | Objeto guardado. Habilita el siguiente elemento del lote. |
+| 7 | CANCEL | Error o cancelación de cualquiera de las partes. Descarta el parcial y detiene el lote. |
+
+Solo DIR y BEGIN llevan `parent`, con cero para la raíz o el identificador de una carpeta ya creada por ese emisor. Se valida cada nombre UTF-8 como un componente de Windows. Se rechazan rutas, nombres reservados, puntos de reanálisis y entradas fuera de orden. Por sesión y sentido se admiten 4 GiB declarados y 4096 elementos. La app cancela tras 30 segundos sin avance. El hilo de archivos usa la misma conexión que el video, sin esperar el disco en el hilo de red. El relay comprueba la sesión, las capacidades y los tamaños, y conserva el contenido de la trama. TLS termina en el relay. El SHA comprueba integridad de la copia y no autentica al intermediario.
+
+**Nota**. El UUID del historial es `UUID(bytes=session_id)` en el mismo orden de bytes. Tras una sesión aceptada, el técnico puede enviar `POST /api/v1/sesiones/nota` por HTTPS con su token. No hace falta otra trama del relay.
 
 ## Conexión con el panel web (HTTP)
 

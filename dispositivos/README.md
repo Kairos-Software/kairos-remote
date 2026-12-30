@@ -5,6 +5,7 @@ App de Django con los datos centrales del panel.
 | Archivo | Qué hace |
 |---|---|
 | `models.py` | `Equipo` (cada instalación, con su ID de 9 cifras inmutable hasta la eliminación definitiva), `Cliente`, `ServerConfig`, `ReleaseDraft` y `LimiteSolicitudes` |
+| `alcance.py` | Entrada 051: qué ve cada usuario. Un administrador (superusuario o rol Administrador) ve todo; los demás, solo los equipos agregados a su cuenta, los clientes que crearon (`Cliente.propietario`) y las sesiones de sus equipos. Lo ajeno responde 404 |
 | `servicios.py` | Lógica del alta automática y de la señal: ID atómico, reintento ante colisiones y límites por IP |
 | `vistas.py` | Tablero de Equipos (indicadores, gráficos, búsqueda y filtros), ficha, acciones por lote y consulta auditada de contraseñas |
 | `management_views.py` | Clientes, Versiones (borradores privados), Descargas y Configuración |

@@ -121,8 +121,9 @@ class PanelActionTests(TestCase):
         self.client.force_login(self.tech)
         for data in (dict(add, cuenta=self.tech.pk), remove):
             self.assertEqual(self.client.post(url, data).status_code, 403)
-        self.assertEqual(self.client.post(self.sheet, {'cuenta': self.tech.pk}).status_code, 403)
-        self.assertNotContains(self.client.get(self.sheet), 'name="cuenta"')
+        self.assertEqual(self.client.post(self.sheet, {'cuenta': self.tech.pk}).status_code, 404)  # no es suyo (051)
+        Equipo.objects.filter(pk=self.pc.pk).update(cuenta=self.tech)
+        self.assertNotContains(self.client.get(self.sheet), 'name="cuenta"')  # sin permiso de edición
 
     def test_clients_delete_unlinks_and_zero_does_not_create(self):
         self.assertEqual(self.client.post('/clientes/0/', {'nombre': 'Otro'}).status_code, 404)

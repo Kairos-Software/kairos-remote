@@ -65,6 +65,11 @@
         <td data-rotulo="Permisos" class="suave">{{ s.permisos_texto }}</td>
         <td data-rotulo="Duración" class="suave">{% if s.duracion_texto %}{{ s.duracion_texto }}{% if s.estado == 'activa' %} (en curso){% endif %}{% else %}—{% endif %}</td>
       </tr>
+      {% if s.nota %}
+      <tr><td colspan="6" data-rotulo="Nota" class="suave">
+        <details><summary class="tenue">Nota de la sesión</summary>{{ s.nota|linebreaksbr }}</details>
+      </td></tr>
+      {% endif %}
     {% empty %}
       <tr><td colspan="6"><div class="vacio">
         <div class="icono-caja"><svg class="ico"><use href="#i-reloj"/></svg></div>

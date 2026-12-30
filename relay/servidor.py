@@ -32,8 +32,9 @@ from .protocolo import Cierre, ErrorProtocolo, Rechazo, Tipo
 
 log = logging.getLogger('kairos.relay')
 
-MAX_CONTROL = 4096                  # carga máxima de una trama que no es VIDEO ni CLIPBOARD
-MAX_PORTAPAPELES = p.MAX_PORTAPAPELES + 64
+MAX_CONTROL = 4096
+MAX_ESPECIAL = {Tipo.CLIPBOARD: p.MAX_PORTAPAPELES + 64, Tipo.CHAT: p.MAX_CHAT + 64,
+                Tipo.FILE: p.MAX_BLOQUE + 64}
 MAX_INPUT_POR_SEGUNDO = 400
 MAX_FLUJO_POR_SEGUNDO = 240         # por conexión y por tipo (VIDEO_ACK y CURSOR)
 LIMITE_COLA = 16 * 1024 * 1024      # pendiente de envío a partir del cual se corta la conexión
@@ -91,6 +92,7 @@ class SesionViva:
         self.terminada = False
         self.temporizador = None
         self.descartando = False
+        self.archivos = {}  # destino -> cola de bloques y acuses demorados por el transporte
 
     def otro(self, conexion):
         return self.receptor if conexion is self.tecnico else self.tecnico
@@ -146,10 +148,10 @@ class Relay:
     async def _leer(self, c: Conexion, espera: float):
         cabecera = await asyncio.wait_for(c.reader.readexactly(p.CABECERA), espera)
         tipo, longitud = p.leer_cabecera(cabecera)
-        maximo = MAX_PORTAPAPELES if tipo == Tipo.CLIPBOARD else MAX_CONTROL
+        maximo = MAX_ESPECIAL.get(tipo, MAX_CONTROL)
         if tipo != Tipo.VIDEO and longitud > maximo:
             raise ErrorProtocolo('trama de control demasiado grande')
-        if tipo in (Tipo.VIDEO, Tipo.CLIPBOARD) and c.equipo is None:
+        if (tipo == Tipo.VIDEO or tipo in MAX_ESPECIAL) and c.equipo is None:
             raise ErrorProtocolo('trama grande antes de presentarse')
         carga = await asyncio.wait_for(c.reader.readexactly(longitud), espera) if longitud else b''
         return tipo, carga
@@ -222,6 +224,8 @@ class Relay:
                 self._input(c, carga)
             elif tipo == Tipo.CLIPBOARD:
                 self._portapapeles(c, carga)
+            elif tipo in (Tipo.CHAT, Tipo.FILE):
+                self._herramientas(c, tipo, carga)
             elif tipo in manejadores:
                 await manejadores[tipo](c, carga)
             else:
@@ -248,6 +252,9 @@ class Relay:
 
     def _liberar(self, sv: SesionViva):
         sv.terminada = True
+        for _, tarea in sv.archivos.values():
+            tarea.cancel()
+        sv.archivos.clear()
         if sv.temporizador is not None:
             sv.temporizador.cancel()
         if self.sesiones.get(sv.id) is sv:
@@ -339,8 +346,10 @@ class Relay:
                                  tecnico=(Tipo.SESSION_REJECT, p.rechazo(sesion, Rechazo.RECHAZADA)))
             return
         sv.activa = True
-        sv.concedidos = concedidos
         sv.funciones = sv.funciones_pedidas & funciones
+        if not sv.funciones & p.FUNCION_ARCHIVOS:
+            concedidos &= ~p.PERM_ARCHIVOS
+        sv.concedidos = concedidos
         if sv.temporizador is not None:
             sv.temporizador.cancel()
         sv.tecnico.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, concedidos, plataforma, sv.funciones))
@@ -370,6 +379,48 @@ class Relay:
         else:
             await self._terminar(sv, 'rechazada', 'receptor',
                                  tecnico=(Tipo.SESSION_REJECT, p.rechazo(sesion, Rechazo.RECHAZADA)))
+
+    def _herramientas(self, c, tipo, carga):
+        chat = tipo == Tipo.CHAT
+        sesion = p.leer_chat(carga)[0] if chat else p.leer_archivo(carga)
+        sv = self._sesion_de(c, sesion)
+        if not sv or not sv.activa or not sv.concedidos & p.PERM_VER:
+            return
+        if chat:
+            if not sv.funciones & p.FUNCION_CHAT:
+                return
+        elif not (sv.funciones & p.FUNCION_ARCHIVOS and sv.concedidos & p.PERM_ARCHIVOS):
+            return
+        destino = sv.otro(c)
+        if chat or (destino not in sv.archivos and destino.pendiente() + len(carga) + p.CABECERA <= LIMITE_COLA_VIDEO):
+            destino.enviar(tipo, carga)
+            return
+        # Nunca detener la lectura del video, INPUT o PING detrás de un archivo.
+        # Con un bloque por sentido pueden cruzarse también su acuse y una cancelación.
+        if destino not in sv.archivos:
+            cola = collections.deque()
+            tarea = asyncio.create_task(self._vaciar_archivos(sv, destino, cola))
+            self.tareas.add(tarea)
+            tarea.add_done_callback(self.tareas.discard)
+            sv.archivos[destino] = cola, tarea
+        cola, _ = sv.archivos[destino]
+        if len(cola) >= 4:
+            raise ErrorProtocolo('demasiados bloques pendientes')
+        cola.append(carga)
+
+    async def _vaciar_archivos(self, sv, destino, cola):
+        try:
+            while cola and not sv.terminada and destino.sesion is sv:
+                if destino.pendiente() + len(cola[0]) + p.CABECERA <= LIMITE_COLA_VIDEO:
+                    if not destino.enviar(Tipo.FILE, cola.popleft()):
+                        return
+                else:
+                    await asyncio.wait_for(destino.writer.drain(), 5)
+                    await asyncio.sleep(0.01)
+        except (ConnectionError, asyncio.TimeoutError, OSError):
+            pass  # sin acuse, la app cancela la transferencia
+        finally:
+            sv.archivos.pop(destino, None)
 
     def _video(self, c: Conexion, carga: bytes):
         sesion, clave = p.leer_video(carga)

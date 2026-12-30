@@ -65,7 +65,9 @@ typedef enum kr_frame_type {
     KR_FRAME_CLIPBOARD = 10,
     KR_FRAME_VIDEO_ACK = 11, /* entrada 041: solo con KR_FEATURE_FLOW negociado */
     KR_FRAME_CURSOR = 12,    /* entrada 041: solo con KR_FEATURE_FLOW negociado */
-    KR_FRAME_TYPE_MAX = KR_FRAME_CURSOR
+    KR_FRAME_CHAT = 13,
+    KR_FRAME_FILE = 14,
+    KR_FRAME_TYPE_MAX = KR_FRAME_FILE
 } kr_frame_type;
 
 typedef struct kr_frame_header {
@@ -166,7 +168,9 @@ typedef struct kr_msg_session_request {
 
 /* Funciones negociadas por sesión (entrada 041). */
 #define KR_FEATURE_FLOW 1u
-#define KR_FEATURES_KNOWN KR_FEATURE_FLOW
+#define KR_FEATURE_FILES 2u
+#define KR_FEATURE_CHAT 4u
+#define KR_FEATURES_KNOWN (KR_FEATURE_FLOW | KR_FEATURE_FILES | KR_FEATURE_CHAT)
 
 KR_API kr_status kr_access_proof(const char* password_utf8, size_t size, uint32_t target_code, uint8_t out[32]);
 
@@ -192,6 +196,26 @@ typedef struct kr_msg_clipboard {
     const uint8_t* text;              /* apunta al búfer original, puede ser NULL si size == 0 */
     size_t size;
 } kr_msg_clipboard;
+
+/* Entrada 051. Al decodificar, text y data apuntan a la carga del llamador. */
+#define KR_MAX_CHAT_PAYLOAD 8064u
+#define KR_FILE_BLOCK 32768u
+#define KR_MAX_FILE_PAYLOAD (KR_FILE_BLOCK + 64u)
+#define KR_FILE_LIMIT 2147483648u
+typedef kr_msg_clipboard kr_msg_chat;
+enum { KR_FILE_DIR = 1, KR_FILE_BEGIN, KR_FILE_DATA, KR_FILE_END, KR_FILE_ACK, KR_FILE_DONE, KR_FILE_CANCEL };
+typedef struct kr_msg_file {
+    uint8_t session_id[KR_SESSION_ID_SIZE];
+    uint32_t id, op, offset, parent;
+    const uint8_t* data;
+    size_t size;
+} kr_msg_file;
+KR_API kr_status kr_msg_encode_chat(const kr_msg_chat* m, uint8_t* out, size_t out_size, size_t* written);
+KR_API kr_status kr_msg_decode_chat(const uint8_t* data, size_t size, kr_msg_chat* m);
+KR_API kr_status kr_msg_encode_file(const kr_msg_file* m, uint8_t* out, size_t out_size, size_t* written);
+KR_API kr_status kr_msg_decode_file(const uint8_t* data, size_t size, kr_msg_file* m);
+KR_API kr_status kr_panel_build_note_request(const char* host, const uint8_t* token, const uint8_t* session,
+                                             const char* note, char* out, size_t out_size, size_t* written);
 
 KR_API kr_status kr_msg_encode_input(const kr_msg_input* m, uint8_t* out, size_t out_size, size_t* written);
 KR_API kr_status kr_msg_decode_input(const uint8_t* data, size_t size, kr_msg_input* m);

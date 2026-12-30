@@ -28,6 +28,18 @@ class SesionesPanelTests(TestCase):
         cls.usuario = User.objects.create_user('tecnico', password='clave-de-prueba-123')
         cls.usuario.groups.add(Group.objects.get(name='Técnico'))
         cls.sin_rol = User.objects.create_user('sinrol', password='clave-de-prueba-123')
+        # Entrada 051: ve las sesiones de los equipos de su cuenta (acá, el técnico).
+        Equipo.objects.filter(pk=cls.tecnico_eq.pk).update(cuenta=cls.usuario)
+
+    def test_solo_sesiones_de_sus_equipos(self):
+        otro = User.objects.create_user('otro', password='clave-de-prueba-123')
+        otro.groups.add(Group.objects.get(name='Técnico'))
+        self.client.force_login(otro)
+        r = self.client.get(reverse('sesiones'))
+        self.assertEqual(r.context['pagina'].paginator.count, 0)
+        self.assertEqual(r.context['contadores'], {'activas': 0, 'hoy': 0, 'aceptadas': 0, 'rechazadas': 0})
+        Equipo.objects.filter(pk=self.caja.pk).update(cuenta=otro)  # el equipo asistido es suyo: ve esas dos
+        self.assertEqual(self.client.get(reverse('sesiones')).context['pagina'].paginator.count, 2)
 
     def test_roles_iniciales_ven_sesiones(self):
         for rol in ['Técnico', 'Supervisor', 'Administrador']:

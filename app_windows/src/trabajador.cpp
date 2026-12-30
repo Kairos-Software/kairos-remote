@@ -29,7 +29,10 @@ struct Compartido {
     UINT mensaje = 0;
     HANDLE parar = nullptr;
     HANDLE hilo = nullptr, accountEvent = nullptr;
-    HANDLE deviceEvent = nullptr;
+    HANDLE deviceEvent = nullptr, noteEvent = nullptr;
+    uint8_t session[KR_SESSION_ID_SIZE]{};
+    std::string note;
+    NoteResult result = NoteResult::Failed;
     HANDLE updateEvent = nullptr;     // entrada 047
     bool updateManual = false, autoUpdate = true;
     unsigned generation = 0;
@@ -343,6 +346,23 @@ std::string sha256Hex(const uint8_t* data, size_t size) {
     return hex;
 }
 
+void processNote(const Identidad& id) {
+    char request[KR_PANEL_MAX_REQUEST]{};
+    size_t length = 0;
+    kr_panel_reply reply{};
+    std::vector<uint8_t> response;
+    const bool ok = kr_panel_build_note_request(g->config.url.host_header.c_str(), id.token, g->session,
+        g->note.c_str(), request, sizeof request, &length) == KR_OK &&
+        httpsExchange(request, length, KR_PANEL_MAX_RESPONSE, response,
+            [&](const uint8_t* d, size_t n, int closed) { return kr_panel_parse_response(d, n, closed, &reply); }) &&
+        reply.http_status == 200 && reply.code == id.codigo;
+    SecureZeroMemory(request, sizeof request);
+    EnterCriticalSection(&g->cs);
+    g->note.clear();
+    g->result = ok ? NoteResult::Saved : NoteResult::Failed;
+    LeaveCriticalSection(&g->cs);
+}
+
 void processUpdate(const Identidad& id, bool manual) {
     const char* arch = sizeof(void*) == 8 ? "x64" : "x86";
     char request[KR_PANEL_MAX_REQUEST]{};
@@ -544,14 +564,15 @@ unsigned __stdcall hilo_principal(void*) {
             if (automatica) processUpdate(id, false);
         }
         const ULONGLONG deadline = GetTickCount64() + siguiente * 1000;
-        HANDLE signals[] = {g->parar, g->accountEvent, g->deviceEvent, g->updateEvent};
+        HANDLE signals[] = {g->parar, g->accountEvent, g->deviceEvent, g->updateEvent, g->noteEvent};
         for (;;) {
             const ULONGLONG now = GetTickCount64();
             if (now >= deadline) break;
-            const DWORD event = WaitForMultipleObjects(4, signals, FALSE, static_cast<DWORD>(deadline - now));
+            const DWORD event = WaitForMultipleObjects(5, signals, FALSE, static_cast<DWORD>(deadline - now));
             if (event == WAIT_OBJECT_0 + 1) process_account(id);
             else if (event == WAIT_OBJECT_0 + 2) processDevices(id);
             else if (event == WAIT_OBJECT_0 + 3) processUpdate(id, true);
+            else if (event == WAIT_OBJECT_0 + 4) processNote(id);
             else break;
         }
     }
@@ -572,7 +593,8 @@ bool iniciar_trabajador(const Configuracion& config, HWND ventana, UINT mensaje)
     g->accountEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g->deviceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g->updateEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (!g->parar || !g->accountEvent || !g->deviceEvent || !g->updateEvent) return false;
+    g->noteEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g->noteEvent || !g->parar || !g->accountEvent || !g->deviceEvent || !g->updateEvent) return false;
     g->hilo = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, hilo_principal, nullptr, 0, nullptr));
     return g->hilo != nullptr;
 }
@@ -590,6 +612,7 @@ void detener_trabajador(DWORD espera_ms) {
     SecureZeroMemory(g->password, sizeof g->password);
     if (g->accountEvent) CloseHandle(g->accountEvent);
     if (g->deviceEvent) CloseHandle(g->deviceEvent);
+    if (g->noteEvent) CloseHandle(g->noteEvent);
     if (g->updateEvent) CloseHandle(g->updateEvent);
     if (g->parar != nullptr) CloseHandle(g->parar);
     DeleteCriticalSection(&g->cs);
@@ -685,4 +708,26 @@ Vista leer_vista() {
     v = g->vista;
     LeaveCriticalSection(&g->cs);
     return v;
+}
+
+bool save_note(const uint8_t* session, std::string text) {
+    if (!g || !session || text.empty() || !g->config.url.https) return false;
+    EnterCriticalSection(&g->cs);
+    const bool ready = g->result != NoteResult::Pending;
+    if (ready) {
+        std::memcpy(g->session, session, sizeof g->session);
+        g->note = std::move(text);
+        g->result = NoteResult::Pending;
+        SetEvent(g->noteEvent);
+    }
+    LeaveCriticalSection(&g->cs);
+    return ready;
+}
+
+NoteResult note_result() {
+    if (!g) return NoteResult::Failed;
+    EnterCriticalSection(&g->cs);
+    const NoteResult result = g->result;
+    LeaveCriticalSection(&g->cs);
+    return result;
 }

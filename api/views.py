@@ -18,6 +18,7 @@ Cuerpo: objeto JSON de hasta 16 KiB. El inventario ignora campos desconocidos.
 import hmac
 import ipaddress
 import json
+from uuid import UUID
 import re
 
 from cryptography.fernet import InvalidToken
@@ -31,6 +32,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_GET, require_POST
 
+from relay.models import Sesion
 from dispositivos import servicios
 from dispositivos.models import Equipo, ServerConfig, online_cutoff
 from dispositivos.management_views import PLATFORMS, package, package_version
@@ -492,3 +494,41 @@ def salud(request):
     except DatabaseError:
         return _respuesta(503, estado='sin_base')
     return _respuesta(200, estado='ok')
+
+
+@csrf_exempt
+@require_POST
+@sensitive_variables()
+def session_note(request):
+    """El token identifica al equipo que abrió la sesión, incluso si aún se procesa CLOSE."""
+    token = _token(request)
+    if token is None:
+        return _error(401, 'token_invalido')
+    body = request.read(MAX_CUERPO + 1)
+    if len(body) > MAX_CUERPO:
+        return _error(413, 'cuerpo_demasiado_grande')
+    try:
+        data = json.loads(body.decode('utf-8'))
+        if not isinstance(data, dict) or set(data) != {'sesion', 'nota'}:
+            raise ValueError
+        note = data['nota']
+        if (not isinstance(data['sesion'], str) or not isinstance(note, str)
+                or len(note) > 2000 or '\0' in note or not note.strip()):
+            raise ValueError
+        note.encode('utf-8')  # rechaza sustitutos Unicode aislados
+        session = UUID(data['sesion'])
+        if str(session) != data['sesion'].lower():
+            raise ValueError
+    except (ValueError, RecursionError):
+        return _error(400, 'json_invalido')
+    try:
+        device = servicios.buscar_por_token(token)
+        if device is None:
+            return _error(401, 'token_invalido')
+        if device.baja:
+            return _error(403, 'equipo_dado_de_baja')
+        if not Sesion.objects.filter(pk=session, tecnico=device, aceptada__isnull=False).update(nota=note):
+            return _error(404, 'sesion_no_encontrada')
+        return _respuesta(200, codigo=device.codigo)
+    except DatabaseError:
+        return _error(503, 'servicio_no_disponible')

@@ -22,7 +22,9 @@ public:
         kr_frame_header h{};
         const kr_status st = kr_frame_decode_header(bytes, n, &h);
         if (st == KR_NEED_MORE) return false;
-        return st != KR_OK || (h.type == KR_FRAME_INPUT && h.payload_length > KR_MAX_INPUT_PAYLOAD) ||
+        return st != KR_OK || (h.type == KR_FRAME_CHAT && h.payload_length > KR_MAX_CHAT_PAYLOAD) ||
+               (h.type == KR_FRAME_FILE && h.payload_length > KR_MAX_FILE_PAYLOAD) ||
+               (h.type == KR_FRAME_INPUT && h.payload_length > KR_MAX_INPUT_PAYLOAD) ||
                (h.type == KR_FRAME_CLIPBOARD && h.payload_length > KR_MAX_CLIPBOARD_PAYLOAD);
     }
 

@@ -10,6 +10,7 @@
 #include "identidad.h"
 #include "control.h"
 #include "tramas.h"
+#include "transfer.h"
 #include "trabajador.h"
 #include "escala.h"
 #include "flujo.h"
@@ -68,6 +69,15 @@ struct Compartido {
     int videos = 0;
     AccessAttempts attempts;
     Pressed injected;
+    std::deque<SessionId> finished;
+    std::deque<std::wstring> chat;
+    HANDLE fileThread = nullptr, fileEvent = nullptr;
+    std::deque<std::vector<uint8_t>> incoming;
+    std::vector<std::wstring> paths;
+    transfer::Progress progress[2];
+    uint32_t cancel[2]{};
+    bool progressPending = false;
+    DWORD lastProgress[2]{};
     std::string clipboard;
     bool clipboardPending = false, writingClipboard = false;
     std::deque<kr_msg_input> deferredInput;
@@ -124,6 +134,10 @@ void encolar(std::vector<uint8_t> datos, bool video = false) {
     // Conservar el orden de INPUT y de los mensajes de sesión. Una trama a medio
     // escribir nunca se interrumpe (el transporte es un flujo).
     auto pos = g->cola.end();
+    if (datos[3] == KR_FRAME_INPUT || datos[3] == KR_FRAME_VIDEO_ACK || video || datos[3] == KR_FRAME_CURSOR) {
+        // VIDEO, acuses y control pasan delante del bloque que aún no empezó a escribirse.
+        while (pos != g->cola.begin() && (pos - 1)->datos[3] == KR_FRAME_FILE) --pos;
+    }
     if (datos[3] == KR_FRAME_INPUT) {
         // Un pegado debe seguir al texto que acaba de copiarse.
         while (pos != g->cola.begin() && (pos - 1)->video) --pos;
@@ -190,11 +204,24 @@ void reset_session() {
     for (auto it = g->cola.begin(); it != g->cola.end();) {
         const uint8_t type = it->datos[3];
         if (it->video || type == KR_FRAME_INPUT || type == KR_FRAME_CLIPBOARD || type == KR_FRAME_VIDEO_ACK ||
-            type == KR_FRAME_CURSOR) {
+            type == KR_FRAME_CURSOR || type == KR_FRAME_CHAT || type == KR_FRAME_FILE) {
             if (it->video) --g->videos;
             it = g->cola.erase(it);
         } else ++it;
     }
+    if (g->vista.rol == Rol::Viendo) {
+        SessionId id{};
+        std::memcpy(id.data(), g->sesion, id.size());
+        g->finished.push_back(id);
+    }
+    g->chat.clear();
+    g->incoming.clear();
+    g->paths.clear();
+    g->cancel[0] = g->cancel[1] = 0;
+    g->progress[0] = g->progress[1] = {};
+    g->progressPending = false;
+    g->vista.features = 0;
+    SetEvent(g->fileEvent);
     g->vista.rol = Rol::Ninguno;
     g->vista.permisos = 0;
     g->vista.platform = KR_PLATFORM_UNSPECIFIED;
@@ -224,7 +251,7 @@ void prepare_request() {
         generation = g->vista.generation;
         m.target_code = g->vista.otro;
         m.permissions = kSessionPermissions;
-        m.features = KR_FEATURE_FLOW;
+        m.features = KR_FEATURES_KNOWN;
         std::memcpy(m.session_id, g->sesion, sizeof m.session_id);
         size = g->passwordSize;
         std::memcpy(password, g->password, size);
@@ -651,7 +678,8 @@ struct Procesador {
                 g->vista.rol = m.access_proof_size ? Rol::Preparando : Rol::Preguntado;
                 g->vista.quien = ancho(m.technician_name);
                 g->vista.permisos = m.permissions & kSessionPermissions;
-                g->flujoPedido = m.features & KR_FEATURE_FLOW;
+                g->flujoPedido = m.features;
+                if (!(m.features & KR_FEATURE_FILES)) g->vista.permisos &= ~static_cast<uint32_t>(KR_PERM_FILES);
                 avisar();
                 return true;
             }
@@ -664,6 +692,8 @@ struct Procesador {
                         (m.granted_permissions & ~kSessionPermissions)) return false;
                     g->vista.rol = Rol::Viendo;
                     g->vista.permisos = m.granted_permissions;
+                    g->vista.features = m.features;
+                    if (!(m.features & KR_FEATURE_FILES)) g->vista.permisos &= ~static_cast<uint32_t>(KR_PERM_FILES);
                     g->vista.platform = m.platform;
                     g->vista.flujo = (m.features & KR_FEATURE_FLOW) != 0;
                     avisar();
@@ -693,6 +723,27 @@ struct Procesador {
                         g->deferredInput.push_back(m);
                     } else if (inject(m)) g->injected.record(m);
                 }
+                return true;
+            }
+            case KR_FRAME_CHAT: {
+                kr_msg_chat m{};
+                if (kr_msg_decode_chat(d, c.size(), &m) != KR_OK) return false;
+                Bloqueo lock(&g->cs);
+                if (!chat_allowed(g->vista) || !es_mia(m.session_id)) return true;
+                if (g->chat.size() >= 64) return false;
+                const std::string text(reinterpret_cast<const char*>(m.text), m.size);
+                g->chat.push_back(ancho(text.c_str()));
+                if (g->chat.size() == 1) PostMessageW(g->ventana, g->mensaje, 4, 0);
+                return true;
+            }
+            case KR_FRAME_FILE: {
+                kr_msg_file m{};
+                if (kr_msg_decode_file(d, c.size(), &m) != KR_OK) return false;
+                Bloqueo lock(&g->cs);
+                if (!files_allowed(g->vista) || !es_mia(m.session_id)) return true;
+                if (g->incoming.size() >= 8) return false;
+                g->incoming.push_back(c);
+                SetEvent(g->fileEvent);
                 return true;
             }
             case KR_FRAME_CLIPBOARD: {
@@ -884,6 +935,8 @@ bool conexion(const Identidad& id) {
     return proc.bienvenido;
 }
 
+#include "transfer_worker.inc"
+
 unsigned __stdcall hilo_relay(void*) {
     // El relay solo acepta equipos dados de alta: se espera a que el panel confirme el ID.
     Identidad id;
@@ -921,7 +974,10 @@ bool iniciar_sesiones(const ConfigSesiones& config, HWND ventana, UINT mensaje_a
     g->mensaje = mensaje_aviso;
     g->parar = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     g->hay_salida = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (g->parar == nullptr || g->hay_salida == nullptr) return false;
+    g->fileEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g->parar || !g->hay_salida || !g->fileEvent) return false;
+    g->fileThread = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, file_worker, nullptr, 0, nullptr));
+    if (!g->fileThread) return false;
     g->hilo = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, hilo_relay, nullptr, 0, nullptr));
     return g->hilo != nullptr;
 }
@@ -935,7 +991,10 @@ void detener_sesiones(DWORD espera_ms) {
     InterlockedExchange(&g->capturando, 0);
     if (g->hilo != nullptr && WaitForSingleObject(g->hilo, espera_ms) != WAIT_OBJECT_0) return;
     esperar_captura();
-    if (g->hilo != nullptr) CloseHandle(g->hilo);
+    if (g->fileThread && WaitForSingleObject(g->fileThread, espera_ms) != WAIT_OBJECT_0) return;
+    if (g->fileThread) CloseHandle(g->fileThread);
+    if (g->hilo) CloseHandle(g->hilo);
+    CloseHandle(g->fileEvent);
     CloseHandle(g->parar);
     CloseHandle(g->hay_salida);
     DeleteCriticalSection(&g->cs_foto);
@@ -996,6 +1055,7 @@ void start_sharing(uint32_t generation) {
         m.platform = KR_PLATFORM_WINDOWS;
         m.features = g->flujoPedido;  // esta versión entiende todo lo que conoce el motor
         g->vista.flujo = (m.features & KR_FEATURE_FLOW) != 0;
+        g->vista.features = m.features;
         g->hayAcuse = false;
         encolar(mensaje(KR_FRAME_SESSION_ACCEPT, m, kr_msg_encode_session_accept));
         g->vista.rol = Rol::Compartiendo;
@@ -1116,4 +1176,66 @@ void latest_frame(ViewerFrame& visible, uint32_t generation) {
     if (g->vista.rol != Rol::Viendo || generation != g->vista.generation) { visible = {}; return; }
     Bloqueo frame(&g->cs_foto);
     if (InterlockedExchange(&g->foto_avisada, 0)) std::swap(visible, g->latest);
+}
+
+bool take_finished(SessionId& id) {
+    if (!g) return false;
+    Bloqueo lock(&g->cs);
+    if (g->finished.empty()) return false;
+    id = g->finished.front();
+    g->finished.pop_front();
+    return true;
+}
+
+bool send_chat(const std::string& text, uint32_t generation) {
+    if (!g) return false;
+    Bloqueo lock(&g->cs);
+    if (generation != g->vista.generation || !chat_allowed(g->vista) || g->cola.size() >= 512) return false;
+    kr_msg_chat m{};
+    std::memcpy(m.session_id, g->sesion, sizeof m.session_id);
+    m.text = reinterpret_cast<const uint8_t*>(text.data());
+    m.size = text.size();
+    uint8_t buf[KR_MAX_CHAT_PAYLOAD];
+    size_t n = 0;
+    if (kr_msg_encode_chat(&m, buf, sizeof buf, &n) != KR_OK) return false;
+    encolar(armar_trama(KR_FRAME_CHAT, buf, n));
+    return true;
+}
+
+bool take_chat(std::wstring& text, uint32_t generation) {
+    if (!g) return false;
+    Bloqueo lock(&g->cs);
+    if (generation != g->vista.generation || !chat_allowed(g->vista) || g->chat.empty()) return false;
+    text.swap(g->chat.front());
+    g->chat.pop_front();
+    return true;
+}
+
+bool send_files(std::vector<std::wstring> paths, uint32_t generation) {
+    if (!g || paths.empty() || paths.size() > transfer::maxEntries) return false;
+    Bloqueo lock(&g->cs);
+    if (generation != g->vista.generation || !files_allowed(g->vista) || g->progress[1].id) return false;
+    g->paths = std::move(paths);
+    g->progress[1] = {L"", L"Preparando envío", 0, 0, UINT32_MAX, GetTickCount64()};
+    progress_changed();
+    SetEvent(g->fileEvent);
+    return true;
+}
+
+void cancel_file(bool sending, uint32_t id, uint32_t generation) {
+    if (!g || !id) return;
+    Bloqueo lock(&g->cs);
+    if (generation != g->vista.generation || !files_allowed(g->vista) || g->progress[sending].id != id) return;
+    g->cancel[sending] = id;
+    SetEvent(g->fileEvent);
+}
+
+bool file_progress(transfer::Progress& sending, transfer::Progress& receiving, uint32_t generation) {
+    if (!g) return false;
+    Bloqueo lock(&g->cs);
+    if (generation != g->vista.generation || !files_allowed(g->vista)) return false;
+    sending = g->progress[1];
+    receiving = g->progress[0];
+    g->progressPending = false;
+    return true;
 }

@@ -475,3 +475,87 @@ extern "C" kr_status kr_msg_decode_cursor(const uint8_t* data, size_t size, kr_m
     *m = c;
     return KR_OK;
 }
+
+namespace {
+bool valid_chat(const uint8_t* data, size_t size) {
+    if (!size || size > 8000 || !valid_utf8(data, size)) return false;
+    size_t chars = 0;
+    for (size_t i = 0; i < size; ++i) {
+        if (!data[i]) return false;
+        if ((data[i] & 0xc0) != 0x80) ++chars;
+    }
+    return chars <= 2000;
+}
+
+bool valid_file(const kr_msg_file& m) {
+    if (all_zero(m.session_id, KR_SESSION_ID_SIZE) || !m.id || m.offset > KR_FILE_LIMIT ||
+        (m.size && !m.data)) return false;
+    if (m.op == KR_FILE_DIR || m.op == KR_FILE_BEGIN)
+        return (m.op != KR_FILE_DIR || !m.offset) && m.size && m.size <= 1020 &&
+               valid_utf8(m.data, m.size) && !std::memchr(m.data, 0, m.size);
+    if (m.parent) return false;
+    switch (m.op) {
+        case KR_FILE_DATA: return m.size && m.size <= KR_FILE_BLOCK && m.size <= KR_FILE_LIMIT - m.offset;
+        case KR_FILE_END: return !m.offset && m.size == 32;
+        case KR_FILE_ACK: return !m.size;
+        case KR_FILE_DONE: case KR_FILE_CANCEL: return !m.size && !m.offset;
+        default: return false;
+    }
+}
+}  // namespace
+
+extern "C" kr_status kr_msg_encode_chat(const kr_msg_chat* m, uint8_t* out, size_t capacity, size_t* written) {
+    KR_CHECK_ENCODE_ARGS(m, out, written);
+    if (!valid_chat(m->text, m->size)) return KR_ERR_ARGUMENT;
+    return kr_msg_encode_clipboard(m, out, capacity, written);
+}
+
+extern "C" kr_status kr_msg_decode_chat(const uint8_t* data, size_t size, kr_msg_chat* m) {
+    KR_CHECK_DECODE_ARGS(data, size, m);
+    if (size > KR_MAX_CHAT_PAYLOAD) return KR_ERR_TOO_LARGE;
+    kr_msg_chat parsed{};
+    if (kr_msg_decode_clipboard(data, size, &parsed) != KR_OK || !valid_chat(parsed.text, parsed.size))
+        return KR_ERR_ARGUMENT;
+    *m = parsed;
+    return KR_OK;
+}
+
+extern "C" kr_status kr_msg_encode_file(const kr_msg_file* m, uint8_t* out, size_t capacity, size_t* written) {
+    KR_CHECK_ENCODE_ARGS(m, out, written);
+    if (!valid_file(*m)) return KR_ERR_ARGUMENT;
+    kairos_v1_FileTransfer pb = kairos_v1_FileTransfer_init_zero;
+    std::memcpy(pb.session_id, m->session_id, KR_SESSION_ID_SIZE);
+    pb.id = m->id;
+    pb.op = m->op;
+    pb.offset = m->offset;
+    pb.parent = m->parent;
+    Payload payload{m->data, m->size, false};
+    if (m->size) {
+        pb.data.funcs.encode = write_payload;
+        pb.data.arg = &payload;
+    }
+    return encode(kairos_v1_FileTransfer_fields, &pb, out, capacity, written);
+}
+
+extern "C" kr_status kr_msg_decode_file(const uint8_t* data, size_t size, kr_msg_file* m) {
+    KR_CHECK_DECODE_ARGS(data, size, m);
+    if (size > KR_MAX_FILE_PAYLOAD) return KR_ERR_TOO_LARGE;
+    kairos_v1_FileTransfer pb = kairos_v1_FileTransfer_init_zero;
+    Payload payload;
+    payload.source = data;
+    payload.length = size;
+    pb.data.funcs.decode = read_payload;
+    pb.data.arg = &payload;
+    if (decode(kairos_v1_FileTransfer_fields, &pb, data, size) != KR_OK) return KR_ERR_ARGUMENT;
+    kr_msg_file parsed{};
+    std::memcpy(parsed.session_id, pb.session_id, KR_SESSION_ID_SIZE);
+    parsed.id = pb.id;
+    parsed.op = pb.op;
+    parsed.offset = pb.offset;
+    parsed.parent = pb.parent;
+    parsed.data = payload.data;
+    parsed.size = payload.size;
+    if (!valid_file(parsed)) return KR_ERR_ARGUMENT;
+    *m = parsed;
+    return KR_OK;
+}

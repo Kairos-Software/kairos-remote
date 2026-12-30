@@ -26,6 +26,9 @@ class Cliente(models.Model):
     correo = models.EmailField(blank=True)
     notas = models.TextField('notas', blank=True)
     creado = models.DateTimeField('creado', auto_now_add=True)
+    # Entrada 051: quien lo creó. Solo él y los administradores lo ven. Vacío: solo los administradores.
+    propietario = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name='usuario', null=True, blank=True,
+                                    on_delete=models.SET_NULL, related_name='clientes')
 
     class Meta:
         ordering = ['apellido', 'nombre', 'numero']

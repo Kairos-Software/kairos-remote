@@ -25,7 +25,7 @@
         <div class="cab">
           {% if perms.dispositivos.delete_cliente %}<input type="checkbox" name="ids" value="{{ c.pk }}" aria-label="Seleccionar cliente {{ c.numero }}">{% endif %}
           <span class="avatar {% cycle '' 'c1' 'c2' 'c4' %}">{{ c.nombre_completo|slice:":1"|upper }}</span>
-          <div><b>{{ c.nombre_completo }}</b><small class="mono">N.º {{ c.numero }}</small></div>
+          <div><b>{{ c.nombre_completo }}</b><small class="mono">N.º {{ c.numero }}{% if ver_duenos %} · {{ c.propietario.username|default:"sin dueño" }}{% endif %}</small></div>
         </div>
         <div class="contacto suave">
           {% if c.familia %}<div>Familia {{ c.familia }}</div>{% endif %}

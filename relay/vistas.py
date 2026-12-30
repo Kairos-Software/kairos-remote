@@ -7,6 +7,7 @@ from django.db.models import Exists, F, OuterRef, Q
 from django.shortcuts import redirect, render
 from django.utils import timezone
 
+from dispositivos import alcance
 from dispositivos.models import Equipo, ServerConfig
 from proyecto.panel import section_required
 
@@ -15,7 +16,8 @@ from .models import Sesion
 
 @section_required('sesiones')
 def sesiones(request):
-    todas = Sesion.objects.select_related('tecnico', 'receptor')
+    # Entrada 051: quien no es administrador ve solo las sesiones de los equipos de su cuenta.
+    todas = alcance.sesiones(request.user, Sesion.objects.select_related('tecnico', 'receptor'))
     inicio_dia = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
     hoy = todas.filter(solicitada__gte=inicio_dia)
     contadores = {
@@ -64,7 +66,7 @@ def gestor(request):
     relay_en_linea = bool(config.relay_senal and ahora - config.relay_senal <= timezone.timedelta(seconds=90))
 
     abiertas = Sesion.objects.filter(estado__in=['solicitada', 'activa'])
-    equipos = Equipo.objects.select_related('cliente').annotate(
+    equipos = alcance.equipos(request.user, Equipo.objects.select_related('cliente')).annotate(
         en_sesion=Exists(abiertas.filter(Q(tecnico=OuterRef('pk')) | Q(receptor=OuterRef('pk')))))
     activos = equipos.filter(baja__isnull=True)
     contadores = {

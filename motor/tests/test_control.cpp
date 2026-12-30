@@ -1,6 +1,7 @@
 // Pruebas Win32 sin tocar el escritorio ni el perfil real. Solo el servidor de prueba
 // escucha en 127.0.0.1. La autorización se comprueba antes de arrancar la captura.
 #include "sesion.h"
+#include "transfer.h"
 #include "installation.h"
 #include "control.h"
 #include "escala.h"
@@ -113,6 +114,8 @@ HANDLE fakeGetClipboardData(UINT) { return clipboardBlock; }
 namespace {
 void test_events() {
     for (const kr_frame_header& h : {kr_frame_header{KR_FRAME_INPUT, KR_MAX_INPUT_PAYLOAD + 1},
+                                    kr_frame_header{KR_FRAME_CHAT, KR_MAX_CHAT_PAYLOAD + 1},
+                                    kr_frame_header{KR_FRAME_FILE, KR_MAX_FILE_PAYLOAD + 1},
                                     kr_frame_header{KR_FRAME_CLIPBOARD, KR_MAX_CLIPBOARD_PAYLOAD + 1}}) {
         uint8_t header[KR_FRAME_HEADER_SIZE];
         LectorTramas reader;
@@ -368,6 +371,58 @@ bool read_frame(DWORD timeout_ms, uint8_t& type, std::vector<uint8_t>& body) {
     return true;
 }
 
+// El hilo real envía el temporal por la conexión de prueba. El técnico confirma video
+// con el bloque pendiente, sin esperar la respuesta del par a la transferencia.
+void test_file_worker() {
+    CHECK(pedir_sesion(123456789, nullptr, 0));
+    kr_msg_session_request request{};
+    expect(KR_FRAME_SESSION_REQUEST, request, kr_msg_decode_session_request);
+    kr_msg_session_accept reply{};
+    std::memcpy(reply.session_id, request.session_id, 16);
+    reply.granted_permissions = 15;
+    reply.features = KR_FEATURES_KNOWN;
+    transmit(KR_FRAME_SESSION_ACCEPT, reply, kr_msg_encode_session_accept);
+    wait_until([] { return files_allowed(leer_sesion()); });
+    const uint32_t generation = leer_sesion().generation;
+    wchar_t tmp[MAX_PATH]{}, path[MAX_PATH]{};
+    CHECK(GetTempPathW(MAX_PATH, tmp) && GetTempFileNameW(tmp, L"k51", 0, path));
+    HANDLE h = CreateFileW(path, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    DWORD n = 0;
+    CHECK(h != INVALID_HANDLE_VALUE && WriteFile(h, "abc", 3, &n, nullptr) && n == 3);
+    CloseHandle(h);
+    CHECK(!send_files({path}, generation - 1));
+    CHECK(send_files({path}, generation));
+    kr_msg_file msg{};
+    expect(KR_FRAME_FILE, msg, kr_msg_decode_file);
+    CHECK(msg.op == KR_FILE_BEGIN && msg.offset == 3 && msg.id == 1);
+    kr_msg_file ack{};
+    std::memcpy(ack.session_id, reply.session_id, 16);
+    ack.op = KR_FILE_ACK;
+    ack.id = 1;
+    transmit(KR_FRAME_FILE, ack, kr_msg_encode_file);
+    expect(KR_FRAME_FILE, msg, kr_msg_decode_file);
+    CHECK(msg.op == KR_FILE_DATA && !msg.offset && msg.size == 3);
+    video_shown(91, generation);
+    kr_msg_video_ack video{};
+    expect(KR_FRAME_VIDEO_ACK, video, kr_msg_decode_video_ack);
+    CHECK(video.sequence == 91);
+    ack.offset = 3;
+    transmit(KR_FRAME_FILE, ack, kr_msg_encode_file);
+    expect(KR_FRAME_FILE, msg, kr_msg_decode_file);
+    CHECK(msg.op == KR_FILE_END && msg.size == 32);
+    ack.op = KR_FILE_DONE;
+    ack.offset = 0;
+    transmit(KR_FRAME_FILE, ack, kr_msg_encode_file);
+    transfer::Progress sending, receiving;
+    wait_until([&] { return file_progress(sending, receiving, generation) && sending.complete; });
+    CHECK(DeleteFileW(path));
+    terminar_sesion();
+    kr_msg_close close{};
+    expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
+    SessionId ended{};
+    CHECK(take_finished(ended));
+}
+
 // Entrada 048: con poca tasa elegida la resolución ya no baja (en la 046 pasaba al 50 % y el texto quedaba
 // ilegible): siempre la completa en pantallas normales.
 void test_flow_scaling(kr_msg_session_request request) {
@@ -589,14 +644,14 @@ void test_sessions() {
         CHECK(pedir_sesion(123456789, nullptr, 0));
         kr_msg_session_request request{};
         expect(KR_FRAME_SESSION_REQUEST, request, kr_msg_decode_session_request);
-        CHECK(request.permissions == 7 && !request.access_proof_size && request.features == KR_FEATURE_FLOW);
+        CHECK(request.permissions == 15 && !request.access_proof_size && request.features == KR_FEATURES_KNOWN);
         kr_msg_session_accept reply{};
         std::memcpy(reply.session_id, request.session_id, 16);
         reply.granted_permissions = permissions;
         reply.platform = session.platform;
         // Entrada 041: el último caso simula un equipo asistido nuevo, que acepta el flujo.
         const bool flujo = session.platform == KR_PLATFORM_WINDOWS;
-        if (flujo) reply.features = KR_FEATURE_FLOW;
+        if (flujo) reply.features = KR_FEATURES_KNOWN;
         transmit(KR_FRAME_SESSION_ACCEPT, reply, kr_msg_encode_session_accept);
         wait_until([] { return leer_sesion().rol == Rol::Viendo; });
         CHECK(leer_sesion().platform == reply.platform && leer_sesion().flujo == flujo);
@@ -655,12 +710,29 @@ void test_sessions() {
                 CHECK(event.kind == KR_INPUT_KEY_UP && event.key == VK_BROWSER_BACK);
             } else CHECK(event.kind == KR_INPUT_KEY_DOWN && event.key == 'X');
         }
+        CHECK(!files_allowed(leer_sesion()) && !send_files({L"ignorado"}, generation));
+        CHECK(!send_chat("tarde", generation - 1));
+        CHECK(send_chat("hola", generation) == flujo);
+        if (flujo) {
+            kr_msg_chat msg{};
+            expect(KR_FRAME_CHAT, msg, kr_msg_decode_chat);
+            std::memcpy(msg.session_id, reply.session_id, 16);
+            msg.text = reinterpret_cast<const uint8_t*>("Hola");
+            msg.size = 4;
+            transmit(KR_FRAME_CHAT, msg, kr_msg_encode_chat);
+            std::wstring line;
+            wait_until([&] { return take_chat(line, generation); });
+            CHECK(line == L"Hola");
+        }
         exchange_text(window, reply.session_id, permissions == 7);
         terminar_sesion();
+        SessionId ended{};
+        CHECK(take_finished(ended) && !std::memcmp(ended.data(), reply.session_id, 16) && !take_finished(ended));
         CHECK(leer_sesion().platform == KR_PLATFORM_UNSPECIFIED);
         kr_msg_close close{};
         expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
     }
+    test_file_worker();
     CHECK(pedir_sesion(localCode, testPassword, sizeof testPassword - 1));
     kr_msg_session_request request{};
     expect(KR_FRAME_SESSION_REQUEST, request, kr_msg_decode_session_request);
@@ -673,7 +745,7 @@ void test_sessions() {
     CHECK(leer_sesion().aviso == L"Contraseña incorrecta o bloqueada por intentos fallidos.");
     transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);
     wait_until([] { return leer_sesion().rol == Rol::Preparando; });
-    CHECK(leer_sesion().permisos == 7);
+    CHECK(leer_sesion().permisos == 15);
     terminar_sesion();
     expect(KR_FRAME_SESSION_REJECT, reject, kr_msg_decode_session_reject);
     for (int i = 0; i < 6; ++i) {

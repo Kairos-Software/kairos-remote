@@ -108,11 +108,18 @@ class ManagementTests(TestCase):
         for action in ('asignar', 'eliminar', 'reactivar', 'desactivar'):
             self.assertEqual(self.batch(action).status_code, 403)
         self.assertEqual(self.client.post(reverse('client_action')).status_code, 403)
-        self.assertEqual(self.client.post(self.sheet, {'clave_usuario': 'prueba'}).status_code, 403)
+        # Entrada 051: un equipo de otra cuenta no existe para él; en uno propio, sin permiso de edición, 403.
+        self.assertEqual(self.client.post(self.sheet, {'clave_usuario': 'prueba'}).status_code, 404)
+        Equipo.objects.filter(pk=self.mobile.pk).update(cuenta=User.objects.get(username='Técnico'))
+        propio = reverse('ficha', args=[self.mobile.pk])
+        self.assertEqual(self.client.post(propio, {'clave_usuario': 'prueba'}).status_code, 403)
 
     def test_actions_match_role_and_accept_real_csrf(self):
         secure = Client(enforce_csrf_checks=True)
-        secure.force_login(User.objects.get(username='Supervisor'))
+        supervisor = User.objects.get(username='Supervisor')
+        Equipo.objects.update(cuenta=supervisor)  # entrada 051: ve los equipos de su cuenta y sus clientes
+        Cliente.objects.update(propietario=supervisor)
+        secure.force_login(supervisor)
         page = secure.get('/equipos/')
         self.assertContains(page, 'Asignar cliente')
         self.assertNotContains(page, 'data-eliminar')
@@ -170,7 +177,9 @@ class ManagementTests(TestCase):
         self.assertEqual(Equipo.objects.filter(cliente=None).count(), 2)
 
     def test_encryption_and_reveal(self):
-        self.client.force_login(User.objects.get(username='Supervisor'))
+        supervisor = User.objects.get(username='Supervisor')
+        Equipo.objects.filter(pk=self.pc.pk).update(cuenta=supervisor)  # entrada 051
+        self.client.force_login(supervisor)
         page = self.client.get(self.sheet)
         self.assertContains(page, 'value="Prueba"')
         self.assertContains(page, 'value="Inventario"')

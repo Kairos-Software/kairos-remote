@@ -1,14 +1,13 @@
 from django import forms
 from django.contrib.auth.models import User
 
+from . import alcance
 from .models import Cliente, Equipo
 
 
 def active_accounts(editor):
-    accounts = User.objects.filter(is_active=True).order_by('username')
-    if not editor.is_superuser:
-        accounts = accounts.filter(is_superuser=False)
-    return accounts
+    # Entrada 051: quien no es administrador solo puede agregar equipos a su propia cuenta.
+    return alcance.cuentas(editor)
 
 
 class FiltroEquiposForm(forms.Form):
@@ -20,6 +19,12 @@ class FiltroEquiposForm(forms.Form):
                                      empty_label='Todos los clientes')
     mis_equipos = forms.BooleanField(label='Mis equipos', required=False)
     estado = forms.ChoiceField(label='Estado', choices=ESTADOS, required=False)
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['cliente'].queryset = alcance.clientes(user)
+        if not alcance.es_admin(user):
+            del self.fields['mis_equipos']  # ya ve solo los equipos de su cuenta
 
 
 class EquipoForm(forms.ModelForm):
@@ -50,6 +55,7 @@ class EquipoForm(forms.ModelForm):
         self.fields['cuenta'].choices = [('', 'Sin agregar a ninguna cuenta'), *choices]
         self.initial['cuenta'] = current
         self.fields['cliente'].empty_label = 'Sin asignar'
+        self.fields['cliente'].queryset = alcance.clientes(editor)
         self.fields['tipo'].choices = [('', 'Sin especificar'), *[c for c in self.fields['tipo'].choices if c[0]]]
         self.initial['marca'] = self.instance.marca or self.instance.fabricante
         self.initial['modelo_manual'] = self.instance.modelo_manual or self.instance.modelo
@@ -78,6 +84,27 @@ class ClientForm(forms.ModelForm):
         fields = ['apellido', 'nombre', 'familia', 'direccion', 'provincia', 'pais', 'celular', 'correo', 'notas']
         widgets = {'notas': forms.Textarea(attrs={'rows': 3}),
                    'celular': forms.TextInput(attrs={'type': 'tel', 'placeholder': '+54 9 …'})}
+
+    def __init__(self, *args, editor, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.editor = editor
+        if alcance.es_admin(editor):
+            # Entrada 051: solo un administrador ve y cambia de quién es cada cliente.
+            self.fields['propietario'] = forms.ModelChoiceField(
+                label='Usuario dueño', required=False, queryset=alcance.cuentas(editor),
+                empty_label='Sin dueño (solo administradores)',
+                initial=self.instance.propietario_id if self.instance.pk else editor.pk,
+                help_text='Solo este usuario (y los administradores) ve al cliente.')
+
+    def save(self, commit=True):
+        cliente = super().save(commit=False)
+        if 'propietario' in self.fields and 'propietario' in self.data:
+            cliente.propietario = self.cleaned_data['propietario']
+        elif cliente.pk is None:
+            cliente.propietario = self.editor  # quien lo crea queda como dueño
+        if commit:
+            cliente.save()
+        return cliente
 
     def clean_pais(self):
         return self.cleaned_data['pais'] or 'Argentina'

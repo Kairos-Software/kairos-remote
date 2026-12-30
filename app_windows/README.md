@@ -1,6 +1,6 @@
 # App de Windows · Kairos Remote
 
-Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). La versión 0.4.0 registra el equipo automáticamente y permite asistir por relay a equipos Windows y Android (entrada 039).
+Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). La versión 0.6.0 registra el equipo automáticamente y permite asistir por relay a equipos Windows y Android (entrada 039).
 
 ## Qué hace hoy
 
@@ -18,8 +18,8 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
    - Franja inferior con el estado real del panel, si la conexión es cifrada y los datos del equipo.
    - Resaltado y cursor de mano al pasar el mouse. Recientes y Favoritos muestran su estado vacío; F2 abre Ajustes.
 6. **Sesiones remotas**. Después del alta se conecta al relay por TLS 1.3 en el puerto 8443, envía PING y se reconecta ante cortes.
-   - **Dar asistencia**. Ingresá el ID y, si corresponde, la contraseña. Conectar pide los tres permisos. Podés cancelar mientras esperás. El visor indica «Control» o «Solo ver» y permite finalizar.
-   - **Recibir asistencia**. El aviso identifica al técnico e indica lo que solicita. «Aceptar» concede los permisos solicitados, «Solo ver» concede únicamente la imagen y «Rechazar» o Esc cancela. La barra roja permanece visible durante la sesión y permite finalizarla, también cuando se entró con contraseña.
+   - **Dar asistencia**. Ingresá el ID y, si corresponde, la contraseña. Conectar pide ver, controlar, compartir el portapapeles y transferir archivos. Podés cancelar mientras esperás. El visor indica «Control» o «Solo ver» y permite finalizar.
+   - **Recibir asistencia**. El aviso identifica al técnico e indica lo que solicita. «Aceptar» concede los permisos solicitados salvo archivos si no se activó esa opción, «Solo ver» concede únicamente la imagen y «Rechazar» o Esc cancela. La barra roja permanece visible durante la sesión y permite finalizarla, también cuando se entró con contraseña.
    - **Imagen**. En Windows 8 o posterior se intenta duplicar el monitor principal por DXGI. Si no está disponible, se pierde el acceso o la pantalla está rotada, se usa GDI, también en Vista y 7. El cursor forma parte de la imagen. VP8 usa por defecto 30 cuadros/s y 4000 kbps. Se omiten imágenes idénticas y capturas con un envío pendiente. Tras tres segundos sin un cuadro clave se fuerza uno en el próximo cambio. La red decodifica fuera de la interfaz y el visor toma la última imagen disponible con doble búfer.
    - **Control**. El visor descuenta la barra y las bandas negras al calcular las coordenadas. Envía movimiento, botones izquierdo, derecho y medio, rueda y teclas virtuales. Al perder el foco libera las entradas pendientes. El equipo asistido las libera también al cortar la sesión.
    - **Portapapeles**. Con permiso se comparten los cambios de texto en ambos sentidos durante la sesión, hasta 262144 bytes UTF-8. Esto incluye información sensible que copies mientras está activa. «Solo ver» lo deja desactivado. Copiá el texto después de aceptar. La ventana principal recibe los avisos aunque el visor tenga el foco. Si el registro falla se consulta el número de secuencia. Se reintenta la apertura sin bloquear la interfaz y se difiere el control recibido mientras Windows escribe el texto. No se comparte el contenido previo a la sesión. Android puede impedir la lectura cuando la app está en segundo plano.
@@ -33,6 +33,15 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
 | Dado de baja | El panel respondió 403 al alta. Se vuelve a consultar cada 5 minutos |
 | Rechazado | Otra respuesta inesperada (400, 401...). Se reintenta cada 5 minutos |
 | Error local | No se pudo crear o guardar la identidad |
+
+## Archivos, chat y nota (0.6.0, entrada 051)
+
+- En el aviso de asistencia, activá **Transferir archivos** antes de aceptar si querés permitir envíos en ambos sentidos. Con contraseña se concede automáticamente si se pidió. **Solo ver** impide los envíos. Los botones se ocultan si el otro extremo o el relay no negoció la función.
+- El técnico puede arrastrar archivos y carpetas al visor o usar **Archivos** para elegir uno o varios archivos. El asistido puede expandir la barra roja y elegir **Enviar archivo**. Se conservan las subcarpetas, incluso vacías. Se admiten hasta 4096 elementos, 32 niveles de anidación, 2 GiB por archivo y 4 GiB declarados por sentido en cada sesión. Se rechazan enlaces de sistema de archivos y rutas que superen los límites de Win32.
+- La ventana muestra el progreso por archivo, la velocidad y el tiempo estimado. **Cancelar** detiene el lote en ese sentido y elimina el parcial. Los elementos ya confirmados quedan guardados. El receptor verifica el SHA-256 antes de publicar la copia en `Descargas\Kairos Remote`. Agrega ` (2)`, ` (3)`, etc. si el nombre ya existe. **Abrir carpeta** abre el destino. La app nunca ejecuta lo recibido.
+- **Chat** abre el panel lateral del visor o una ventana en el asistido. Enter envía texto plano. Al llegar un mensaje se muestra el chat y titila el botón de la barra de tareas. El historial del chat es local y se descarta al terminar. La función requiere que ambos equipos la negocien y admite hasta 2000 caracteres por mensaje.
+- Al terminar como técnico, elegí **Omitir** o escribí una **Nota de la sesión** de hasta 2000 caracteres y pulsá **Guardar**. El hilo del panel la envía por HTTPS con el token del equipo. Si el envío falla, el cuadro conserva el texto para reintentar. Solo se guarda la nota en el historial de Sesiones.
+- `kairos_transfer_tests` prueba dos extremos con carpetas temporales. `kairos_control_tests` comprueba permisos y negociación contra un relay de prueba. Para validar con dos PC, ensayá una sesión con y otra sin archivos, un lote con nombres repetidos y carpetas vacías, cancelación durante la copia, chat con el visor a pantalla completa y la nota en el historial.
 
 ## Asistir a un teléfono Android
 

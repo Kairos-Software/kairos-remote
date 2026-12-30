@@ -97,6 +97,8 @@ class GestorIdsTests(TestCase):
         self.assertContains(r, 'Ejecuta la app')
         self.assertContains(r, 'Soporte')
         self.client.force_login(self.tecnico)
+        self.assertEqual(self.client.get(reverse('ficha', args=[self.caja.pk])).status_code, 404)  # entrada 051
+        Equipo.objects.filter(pk=self.caja.pk).update(cuenta=self.tecnico)
         r = self.client.get(reverse('ficha', args=[self.caja.pk]))
         self.assertContains(r, 'Samsung SSD')
         self.assertContains(r, 'Tu cuenta no tiene acceso a los usuarios de este equipo')

@@ -75,7 +75,7 @@
   <div class="campo busqueda"><label for="id_q">{{ filtro.q.label }}</label><svg class="ico s"><use href="#i-buscar"/></svg>{{ filtro.q }}</div>
   <div class="campo"><label for="id_cliente">{{ filtro.cliente.label }}</label>{{ filtro.cliente }}</div>
   <div class="campo"><label for="id_estado">{{ filtro.estado.label }}</label>{{ filtro.estado }}</div>
-  {% include "campo.html" with f=filtro.mis_equipos %}
+  {% if filtro.mis_equipos %}{% include "campo.html" with f=filtro.mis_equipos %}{% endif %}
   <div class="acciones">
     <button class="boton" type="submit"><svg class="ico s"><use href="#i-buscar"/></svg>Buscar</button>
     <a class="boton secundario" href="{% url 'equipos' %}">Limpiar</a>

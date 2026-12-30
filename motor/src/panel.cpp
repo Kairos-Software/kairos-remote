@@ -937,3 +937,40 @@ extern "C" kr_status kr_panel_parse_update_file(const uint8_t* data, size_t size
     *length = len;
     return KR_OK;
 } catch (...) { return KR_ERR_SYSTEM; }
+
+extern "C" kr_status kr_panel_build_note_request(const char* host, const uint8_t* token, const uint8_t* session,
+    const char* note, char* out, size_t capacity, size_t* written) try {
+    if (written) *written = 0;
+    if (!written || !out || !host || !valid_host(host) || !token || !session || !note || !*note)
+        return KR_ERR_ARGUMENT;
+    uint8_t any = 0;
+    for (size_t i = 0; i < KR_DEVICE_TOKEN_SIZE; ++i) any |= token[i];
+    if (!any) return KR_ERR_ARGUMENT;
+    std::string body = "{\"sesion\":\"";
+    constexpr char hex[] = "0123456789abcdef";
+    any = 0;
+    for (size_t i = 0; i < KR_SESSION_ID_SIZE; ++i) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) body += '-';
+        any |= session[i];
+        body += hex[session[i] >> 4];
+        body += hex[session[i] & 15];
+    }
+    const size_t n = std::strlen(note);
+    if (!any || n > 8000 || !valid_utf8(reinterpret_cast<const uint8_t*>(note), n)) return KR_ERR_ARGUMENT;
+    body += "\",\"nota\":\"";
+    size_t chars = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const unsigned char c = static_cast<unsigned char>(note[i]);
+        if ((c & 0xc0) != 0x80 && ++chars > 2000) return KR_ERR_ARGUMENT;
+        if (c == '\n') body += "\\n";
+        else if (c == '\r') body += "\\r";
+        else if (c == '\t') body += "\\t";
+        else {
+            if (c < 32) return KR_ERR_ARGUMENT;
+            if (c == '"' || c == '\\') body += '\\';
+            body += note[i];
+        }
+    }
+    body += "\"}";
+    return request("/api/v1/sesiones/nota", host, token, nullptr, body, out, capacity, written);
+} catch (...) { return KR_ERR_SYSTEM; }

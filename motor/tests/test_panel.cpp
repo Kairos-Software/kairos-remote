@@ -583,6 +583,19 @@ int main() {
         CHECK(kr_panel_build_hardware_request(KR_PANEL_ENROLL, "h", kToken, nullptr, &inv, &hw, request, 200, &count) ==
               KR_ERR_BUFFER);
     }
+    {
+        uint8_t sid[16] = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16};
+        size_t length = 0;
+        CHECK(kr_panel_build_note_request("h", kToken, sid, "Probé \"x\"\r\nOK", request, sizeof request,
+                                          &length) == KR_OK);
+        const std::string wire(request, length);
+        CHECK(wire.find("POST /api/v1/sesiones/nota ") == 0);
+        CHECK(wire.find("01020304-0506-0708-090a-0b0c0d0e0f10") != wire.npos);
+        CHECK(wire.find("Probé \\\"x\\\"\\r\\nOK") != wire.npos);
+        CHECK(kr_panel_build_note_request("h", kToken, sid, std::string(2001, 'a').c_str(),
+                                          request, sizeof request, &length) == KR_ERR_ARGUMENT);
+        CHECK(kr_panel_build_note_request("h", kToken, sid, "\xff", request, sizeof request, &length) == KR_ERR_ARGUMENT);
+    }
     test_build_heartbeat_and_empty();
     test_build_truncates_by_code_points();
     test_build_rejects_invalid();

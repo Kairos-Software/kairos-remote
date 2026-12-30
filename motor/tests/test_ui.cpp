@@ -507,6 +507,23 @@ int main(int argc, char** argv) {
     g_principal = CreateWindowExW(0, wc.lpszClassName, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1366, 715,
                                   nullptr, nullptr, wc.hInstance, nullptr);
     CHECK(g_principal);
+    {
+        HWND chat = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(200), g_principal, chatProc, 0);
+        CHECK(chat && SendDlgItemMessageW(chat, 202, EM_GETLIMITTEXT, 0, 0) == 2000);
+        appendChat(chat, L"Yo · prueba");
+        appendChat(chat, L"Remoto · <hola>");
+        wchar_t history[128]{};
+        GetDlgItemTextW(chat, 201, history, 128);
+        CHECK(std::wstring(history) == L"Yo · prueba\r\nRemoto · <hola>\r\n");
+        DestroyWindow(chat);
+        HWND progress = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(210), g_principal, progressProc, 0);
+        CHECK(progress && GetDlgItem(progress, 215));
+        CHECK(progressText({L"uno", L"Enviando", 200, 100, 1, GetTickCount64()}).find(L"50%") != std::wstring::npos);
+        DestroyWindow(progress);
+        HWND note = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(220), g_principal, noteProc, 0);
+        CHECK(note && SendDlgItemMessageW(note, 222, EM_GETLIMITTEXT, 0, 0) == 2000);
+        DestroyWindow(note);
+    }
     destinationPassword = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_PASSWORD | ES_AUTOHSCROLL,
                                           0, 0, 0, 0, g_principal, nullptr, nullptr, nullptr);
     CHECK(destinationPassword);
