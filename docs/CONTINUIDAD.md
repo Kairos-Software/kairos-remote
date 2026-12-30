@@ -20,7 +20,7 @@
 - **API:** `/api/v1/actualizacion` acepta `{"arquitectura": "android"}`.
 - **Herramientas para probar Android por USB:**
   - `adb`, JDK 17 y Gradle 9.9.4 en el PATH del usuario, para el propietario y para Codex;
-  - `scriptsndroid-usb.ps1` y `scripts\Probar Android por USB.cmd`.
+  - `scripts\android-usb.ps1` y `scripts\Probar Android por USB.cmd`.
 
 
 **Novedad 049 (panel web):**
@@ -2248,3 +2248,9 @@ Límites, riesgos o pendientes:
 
 Próximo paso: el propietario prueba Android por USB y Windows 0.5.7. Después: transferencia de archivos, acceso sin supervisión como servicio de Windows y conexión directa en la misma red.
 
+
+Despliegue (pedido del propietario):
+- Panel 049 en 58b6876: respaldo `20261229-233742` (18 tablas), migración `dispositivos.0012_permisos_eliminar` aplicada. Solo se reinició gunicorn (el relay no cambió). `/salud/` ok.
+- Entrada 050 en c95680e: respaldo `20261230-004734` (18 tablas), sin migraciones. Solo se reinició gunicorn por el cambio de `/api/v1/actualizacion`; el relay no se reinició. `/salud/` ok, y `/api/v1/actualizacion` sin token responde 401.
+- Descargas sirve Windows 0.5.7 (`f0fa7194…` x86 y `fe8bcf21…` x64), Android 0.5.0 (`46b64720…`) y el complemento de control 0.4.1 (`e9e6d6f8…`). Los hashes de lo descargado desde afuera coinciden con los locales.
+- Las PC con 0.5.5 o 0.5.6 deberían pasar solas a la 0.5.7. Los celulares con 0.4.x hay que actualizarlos a mano una vez, porque recién la 0.5.0 trae «Buscar actualizaciones».
