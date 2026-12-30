@@ -65,6 +65,12 @@ function Build-Apk([string]$nombre,[string]$manifiesto,[string[]]$fuentes,[strin
   & "$b/apksigner.bat" verify --print-certs $apk
   Assert-Step
   (Get-FileHash $apk).Hash.ToLowerInvariant() | Set-Content "$out/$nombre.sha256" -Encoding ascii
+  if($nombre -eq 'KairosRemote-android'){
+   $xml=[xml](Get-Content -Raw -Encoding UTF8 -LiteralPath $manifiesto)
+   $version=$xml.manifest.GetAttribute('versionName','http://schemas.android.com/apk/res/android')
+   if($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$'){throw 'versionName invalida'}
+   $version | Set-Content "$out/$nombre.version" -Encoding ascii
+  }
   $apk
  } finally {Pop-Location; Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue}
 }

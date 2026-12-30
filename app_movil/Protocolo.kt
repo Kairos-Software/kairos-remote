@@ -30,6 +30,9 @@ object Protocolo {
     const val PING = 8
     const val INPUT = 9
     const val CLIPBOARD = 10
+    const val VIDEO_ACK = 11
+    const val CURSOR = 12
+    const val FEATURE_FLOW = 1
 
     const val PERM_VER = 1
     const val PERM_CONTROL = 2
@@ -72,7 +75,7 @@ object Protocolo {
     // ---- Tramas --------------------------------------------------------------------------
 
     fun trama(tipo: Int, carga: ByteArray = ByteArray(0)): ByteArray {
-        require(tipo in HELLO..CLIPBOARD && carga.size <= MAX_CARGA) { "trama inválida" }
+        require(tipo in HELLO..CURSOR && carga.size <= MAX_CARGA) { "trama inválida" }
         val n = carga.size
         return byteArrayOf(0x4B, 0x52, VERSION.toByte(), tipo.toByte(),
             (n ushr 24).toByte(), (n ushr 16).toByte(), (n ushr 8).toByte(), n.toByte()) + carga
@@ -127,7 +130,7 @@ object Protocolo {
                 0 -> if (v != 0x4B) throw ErrorProtocolo("marca inválida")
                 1 -> if (v != 0x52) throw ErrorProtocolo("marca inválida")
                 2 -> if (v != VERSION) throw ErrorProtocolo("versión no soportada")
-                3 -> if (v !in HELLO..CLIPBOARD) throw ErrorProtocolo("tipo de trama desconocido")
+                3 -> if (v !in HELLO..CURSOR) throw ErrorProtocolo("tipo de trama desconocido")
                 4 -> if (v != 0) throw ErrorProtocolo("trama demasiado grande")  // 4 MiB = 0x00400000
             }
         }
@@ -185,7 +188,7 @@ object Protocolo {
     }
 
     /** {número: último valor}. Los campos fijos desconocidos se saltean; grupos y números inválidos se rechazan. */
-    private fun campos(d: ByteArray): Map<Int, Campo> {
+    private fun campos(d: ByteArray, vararg enteros: Int): Map<Int, Campo> {
         val r = HashMap<Int, Campo>()
         var i = 0
         while (i < d.size) {
@@ -194,6 +197,7 @@ object Protocolo {
             val numero = clave ushr 3
             val tipo = (clave and 7).toInt()
             if (numero == 0L || numero > 536_870_911L) throw ErrorProtocolo("número de campo inválido")
+            if (tipo != 0 && numero.toInt() in enteros) throw ErrorProtocolo("se esperaba un varint")
             when (tipo) {
                 0 -> { val (v, k) = leerVarint(d, i); i = k; r[numero.toInt()] = Campo(0, v, null) }
                 2 -> {
@@ -245,8 +249,8 @@ object Protocolo {
 
     class Welcome(val codigo: Long, val ping: Int)
     class Solicitud(val sesion: ByteArray, val destino: Long, val permisos: Int, val tecnico: String,
-                    val prueba: ByteArray = ByteArray(0))
-    class Aceptacion(val sesion: ByteArray, val permisos: Int, val plataforma: Int = PLATAFORMA_SIN_INDICAR)
+                    val prueba: ByteArray = ByteArray(0), val funciones: Int = 0)
+    class Aceptacion(val sesion: ByteArray, val permisos: Int, val plataforma: Int = PLATAFORMA_SIN_INDICAR, val funciones: Int = 0)
     class Entrada(val sesion: ByteArray, val tipo: Int, val x: Int, val y: Int, val boton: Int, val rueda: Int,
                   val tecla: Int, val texto: String)
     class Rechazo(val sesion: ByteArray, val motivo: Int)
@@ -258,9 +262,9 @@ object Protocolo {
         return codificar(1 to VERSION, 2 to token, 3 to recortarUtf8(versionApp, 32))
     }
 
-    fun solicitud(sesion: ByteArray, destino: Long, permisos: Int, prueba: ByteArray = ByteArray(0)): ByteArray {
+    fun solicitud(sesion: ByteArray, destino: Long, permisos: Int, prueba: ByteArray = ByteArray(0), funciones: Int = 0): ByteArray {
         require(sesion.size == TAM_SESION && codigoValido(destino) && (prueba.isEmpty() || prueba.size == TAM_PRUEBA))
-        return codificar(1 to sesion, 2 to destino, 3 to permisos, 5 to prueba)
+        return codificar(1 to sesion, 2 to destino, 3 to permisos, 5 to prueba, 6 to (funciones and FEATURE_FLOW))
     }
 
     /** Evento de mouse o teclado (trama INPUT). x e y van de 0 a 65535 sobre la imagen recibida. */
@@ -292,9 +296,33 @@ object Protocolo {
         return Entrada(s, tipo, x.toInt(), y.toInt(), boton.toInt(), rueda, tecla.toInt(), texto)
     }
 
-    fun aceptacion(sesion: ByteArray, permisos: Int, plataforma: Int = PLATAFORMA_ANDROID): ByteArray {
+    fun aceptacion(sesion: ByteArray, permisos: Int, plataforma: Int = PLATAFORMA_ANDROID, funciones: Int = 0): ByteArray {
         require(sesion.size == TAM_SESION && permisos in 1..PERM_TODOS)
-        return codificar(1 to sesion, 2 to permisos, 3 to plataforma)
+        return codificar(1 to sesion, 2 to permisos, 3 to plataforma, 4 to (funciones and FEATURE_FLOW))
+    }
+
+    class Cursor(val sesion: ByteArray, val forma: Int, val x: Int, val y: Int, val visible: Boolean)
+
+    fun videoAck(sesion: ByteArray, secuencia: Long): ByteArray {
+        require(sesion.size == TAM_SESION && sesion.any { it != 0.toByte() } && secuencia >= 0)
+        return codificar(1 to sesion, 2 to secuencia)
+    }
+
+    fun leerVideoAck(carga: ByteArray): Pair<ByteArray, Long> {
+        val c = campos(carga, 2)
+        return sesion(c) to entero(c, 2, Long.MAX_VALUE)
+    }
+
+    fun cursor(sesion: ByteArray, forma: Int, x: Int, y: Int, visible: Boolean): ByteArray {
+        require(sesion.size == TAM_SESION && sesion.any { it != 0.toByte() })
+        require(forma in 0..15 && x in 0..65535 && y in 0..65535)
+        return codificar(1 to sesion, 2 to forma, 3 to x, 4 to y, 5 to visible)
+    }
+
+    fun leerCursor(carga: ByteArray): Cursor {
+        val c = campos(carga, 2, 3, 4, 5)
+        return Cursor(sesion(c), entero(c, 2, 15).toInt(), entero(c, 3, 65535).toInt(),
+            entero(c, 4, 65535).toInt(), entero(c, 5, 1) == 1L)
     }
 
     /** Fotograma VP8 que manda el teléfono asistido. */
@@ -345,7 +373,7 @@ object Protocolo {
     }
 
     fun leerSolicitud(carga: ByteArray): Solicitud {
-        val c = campos(carga)
+        val c = campos(carga, 6)
         val s = sesion(c)
         val destino = entero(c, 2)
         val permisos = entero(c, 3)
@@ -353,16 +381,17 @@ object Protocolo {
         if (permisos == 0L || permisos and PERM_TODOS.toLong().inv() != 0L) throw ErrorProtocolo("permisos inválidos")
         val prueba = bytes(c, 5)
         if (prueba.isNotEmpty() && prueba.size != TAM_PRUEBA) throw ErrorProtocolo("prueba de acceso inválida")
-        return Solicitud(s, destino, permisos.toInt(), texto(c, 4, 64), prueba)
+        return Solicitud(s, destino, permisos.toInt(), texto(c, 4, 64), prueba, entero(c, 6).toInt() and FEATURE_FLOW)
     }
 
     fun leerAceptacion(carga: ByteArray): Aceptacion {
-        val c = campos(carga)
+        val c = campos(carga, 4)
         val s = sesion(c)
         val permisos = entero(c, 2)
         if (permisos == 0L || permisos and PERM_TODOS.toLong().inv() != 0L) throw ErrorProtocolo("permisos inválidos")
         val plataforma = entero(c, 3, Long.MAX_VALUE)
-        return Aceptacion(s, permisos.toInt(), if (plataforma <= PLATAFORMA_ANDROID) plataforma.toInt() else PLATAFORMA_SIN_INDICAR)
+        return Aceptacion(s, permisos.toInt(), if (plataforma <= PLATAFORMA_ANDROID) plataforma.toInt() else PLATAFORMA_SIN_INDICAR,
+            entero(c, 4).toInt() and FEATURE_FLOW)
     }
 
     fun leerRechazo(carga: ByteArray): Rechazo {

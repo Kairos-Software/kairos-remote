@@ -42,9 +42,15 @@ class Ajustes : Activity() {
     private lateinit var access: TextView
     private lateinit var configure: Button
     private lateinit var remove: Button
+    private lateinit var updateButton: Button
+    private lateinit var updateState: TextView
+    private var visible = false
+    private var checking = false
+    private var waitingPermission = false
     private lateinit var deviceId: TextView
     private lateinit var accountState: TextView
     private lateinit var accountForm: LinearLayout
+    private lateinit var devices: Button
     private lateinit var accountLogout: Button
     private var dialog: AlertDialog? = null
 
@@ -110,6 +116,7 @@ class Ajustes : Activity() {
     @Suppress("DEPRECATION")
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        waitingPermission = state?.getBoolean("permiso_apk") == true
         // El ancho se calcula con el espacio disponible, incluso en pantalla dividida.
         val root = object : LinearLayout(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -152,6 +159,7 @@ class Ajustes : Activity() {
         root.performance()
         root.card("Privacidad").toggle("Ocultar ID e impedir la copia", prefs.ocultarId) {
             prefs.ocultarId = it
+            ServicioRemoto.actualizar(this@Ajustes)
             showId()
         }
         with(root.card("Acerca de")) {
@@ -159,22 +167,89 @@ class Ajustes : Activity() {
             line("Versión $VERSION_APP")
             deviceId = line("", 16, Color.WHITE)
             line("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            updateState = line("Buscamos actualizaciones cada 6 horas. Android siempre pide confirmación para instalar.")
+            updateButton = action("Buscar actualizaciones") { checkUpdate() }
+            action("Salir", false) { ServicioRemoto.salir(this@Ajustes) }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("permiso_apk", waitingPermission)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
         super.onResume()
+        visible = true
+        if (intent.action == Actualizaciones.ACCION || waitingPermission) {
+            intent.action = null
+            val autorizada = !waitingPermission || Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()
+            waitingPermission = false
+            if (autorizada) checkUpdate()
+            else updateState.text = "Android necesita permiso para instalar desde Kairos Remote."
+        }
         refreshPermissions()
         refreshAccess()
         refreshAccount()
         showId()
     }
 
+    override fun onPause() {
+        visible = false
+        super.onPause()
+    }
+
+    private fun checkUpdate() {
+        if (checking) return
+        checking = true
+        updateButton.isEnabled = false
+        updateState.text = "Buscando y verificando la actualización…"
+        Thread {
+            val result = runCatching { Actualizaciones.buscar(applicationContext) }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                checking = false
+                updateButton.isEnabled = true
+                val paquete = result.getOrNull()
+                updateState.text = when {
+                    result.isFailure -> (result.exceptionOrNull() as? Actualizaciones.Error)?.message
+                        ?: "No se pudo obtener o verificar el paquete. Probá de nuevo."
+                    paquete == null -> "Ya tenés la última versión."
+                    !visible -> "Versión ${paquete.version} verificada. Volvé a buscar para instalar."
+                    Sesiones.rol != ClienteRelay.Rol.NINGUNO -> "Terminá la sesión y volvé a buscar para instalar."
+                    else -> {
+                        ofrecer(paquete)
+                        "Versión ${paquete.version} verificada. Android te pedirá confirmación."
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun ofrecer(paquete: Paquete) {
+        val falta = Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()
+        AlertDialog.Builder(this).setTitle("Actualizar a ${paquete.version}")
+            .setMessage(if (falta) "Permití instalar desde Kairos Remote y volvé a la app. Android te pedirá confirmación."
+                else "Android te pedirá confirmación para instalar la actualización.")
+            .setNegativeButton("Más tarde", null)
+            .setPositiveButton(if (falta) "Abrir ajustes" else "Continuar") { _, _ ->
+                runCatching {
+                    if (falta) {
+                        waitingPermission = true
+                        startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                    } else Actualizaciones.instalar(this, paquete)
+                }.onFailure {
+                    waitingPermission = false
+                    updateState.text = "No se pudo abrir el instalador. Revisá los permisos y que no haya una sesión activa."
+                }
+            }.show()
+    }
+
     // ---- Cuenta del panel (entrada 039) ----------------------------------------------------
 
     private fun LinearLayout.account() = with(card("Cuenta")) {
         accountState = line("", 15, Color.WHITE)
-        line("Iniciá sesión con tu usuario del panel web para que este dispositivo quede en tu cuenta. " +
+        line("Iniciar sesión no agrega este teléfono a tu cuenta. Podés agregarlo en Mis equipos. " +
             "La contraseña no se guarda en el teléfono.")
         accountForm = LinearLayout(this@Ajustes).apply { orientation = LinearLayout.VERTICAL }
         addView(accountForm, MATCH_PARENT, WRAP_CONTENT)
@@ -210,6 +285,7 @@ class Ajustes : Activity() {
                 }
             }.start()
         }
+        devices = action("Mis equipos") { startActivity(Intent(this@Ajustes, MisEquipos::class.java)) }
         accountLogout = action("Cerrar sesión", false) {
             accountLogout.isEnabled = false
             Thread {
@@ -228,11 +304,12 @@ class Ajustes : Activity() {
     private fun refreshAccount() {
         val vinculado = prefs.cuenta.isNotEmpty()
         accountState.text = if (vinculado)
-            "●  Vinculado a " + (if (prefs.cuentaNombre.isNotEmpty()) "${prefs.cuentaNombre} (${prefs.cuenta})" else prefs.cuenta)
-            else "Sin cuenta vinculada"
+            "●  Sesión iniciada con " + (if (prefs.cuentaNombre.isNotEmpty()) "${prefs.cuentaNombre} (${prefs.cuenta})" else prefs.cuenta)
+            else "Sin sesión iniciada"
         accountState.setTextColor(if (vinculado) accent else secondary)
         accountForm.visibility = if (vinculado) View.GONE else View.VISIBLE
         accountLogout.visibility = if (vinculado) View.VISIBLE else View.GONE
+        devices.visibility = accountLogout.visibility
     }
 
     private fun showId() {
@@ -242,7 +319,7 @@ class Ajustes : Activity() {
     }
 
     private fun LinearLayout.assistance() = with(card("Recibir asistencia")) {
-        toggle("Aceptar solicitudes", prefs.aceptarSolicitudes) { prefs.aceptarSolicitudes = it }
+        toggle("Aceptar solicitudes", prefs.aceptarSolicitudes) { prefs.aceptarSolicitudes = it; ServicioRemoto.actualizar(this@Ajustes) }
         line("Si lo desactivás, el teléfono responde «no acepta solicitudes».")
         toggle("Permitir control (toques y teclado)", prefs.permitirControl) { prefs.permitirControl = it }
         toggle("Compartir portapapeles", prefs.permitirPortapapeles) { prefs.permitirPortapapeles = it }

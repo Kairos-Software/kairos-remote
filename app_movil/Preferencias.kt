@@ -35,7 +35,7 @@ class Preferencias(contexto: Context) {
 
     /** Seguir conectado al servicio de sesiones con la app cerrada (notificación fija). */
     var segundoPlano: Boolean
-        get() = p.getBoolean("segundo_plano", false)
+        get() = p.getBoolean("segundo_plano", true)
         set(v) = p.edit().putBoolean("segundo_plano", v).apply()
 
     /** Conectarse solo al encender el teléfono (requiere segundoPlano). */
@@ -57,7 +57,7 @@ class Preferencias(contexto: Context) {
         get() = p.getBoolean("hide", false)
         set(v) = p.edit().putBoolean("hide", v).apply()
 
-    /** Cuenta del panel a la que está vinculado el dispositivo (entrada 039); vacío si ninguna. */
+    /** Cuenta con sesión iniciada en la app (entrada 039); vacío si ninguna. */
     var cuenta: String
         get() = p.getString("cuenta", "") ?: ""
         set(v) = p.edit().putString("cuenta", v).apply()

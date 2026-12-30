@@ -50,3 +50,44 @@ class UpdateTests(TestCase):
         self.assertEqual(self.client.get(self.info).status_code, 405)
         Equipo.objects.filter(pk=self.device.pk).update(baja='2026-01-01T00:00:00Z')
         self.assertEqual(self.post(self.info, {'arquitectura': 'x64'}).status_code, 403)
+
+    def test_android_solo_apk_principal_con_hash_y_version(self):
+        data = {'arquitectura': 'android'}
+        with TemporaryDirectory() as d, override_settings(BASE_DIR=Path(d) / 'codigo', PRODUCCION=True):
+            folder = Path(d) / 'paquetes'
+            folder.mkdir()
+            apk = folder / 'KairosRemote-android.apk'
+            contenido = b'apk-de-prueba'
+            digest = sha256(contenido).hexdigest()
+
+            def ausente(path):
+                r = self.post(path, data)
+                self.assertEqual((r.status_code, r.json()), (404, {'error': 'sin_paquete'}))
+
+            ausente(self.info)
+            apk.write_bytes(contenido)
+            ausente(self.download)
+            apk.with_suffix('.sha256').write_text(digest)
+            ausente(self.info)
+            apk.with_suffix('.version').write_text('0.5.0')
+            self.assertEqual(self.post(self.info, data).json(),
+                             {'version': '0.5.0', 'sha256': digest, 'tamano': len(contenido)})
+            r = self.post(self.download, data)
+            self.assertEqual((r.status_code, r.content), (200, contenido))
+            self.assertEqual((r['X-Kairos-Version'], r['X-Kairos-Sha256']), ('0.5.0', digest))
+            self.assertEqual(r['Cache-Control'], 'no-store')
+            apk.write_bytes(b'alterado')
+            ausente(self.info)
+            ausente(self.download)
+
+    def test_android_token_arquitectura_y_limite_compartido(self):
+        data = {'arquitectura': 'android'}
+        self.assertEqual(self.post(self.download, data, token='ab' * 32).status_code, 401)
+        for valor in ('android-control', '../android', ['android'], None):
+            self.assertEqual(self.post(self.info, {'arquitectura': valor}).status_code, 400)
+        with TemporaryDirectory() as d, override_settings(BASE_DIR=Path(d) / 'codigo', PRODUCCION=True):
+            for _ in range(5):
+                self.assertEqual(self.post(self.info, data).status_code, 404)
+                self.assertEqual(self.post(self.download, data).status_code, 404)
+            self.assertEqual(self.post(self.info, data).status_code, 429)
+            self.assertEqual(self.post(self.download, {'arquitectura': 'x86'}).status_code, 429)

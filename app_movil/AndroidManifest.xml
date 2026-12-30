@@ -1,6 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ar.com.grupokairos.remote" android:versionCode="7" android:versionName="0.4.3">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ar.com.grupokairos.remote" android:versionCode="8" android:versionName="0.5.0">
  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36"/>
  <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+ <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
  <!-- Entrada 038: compartir la pantalla (servicio en primer plano), avisos de solicitudes y espera en segundo plano. -->
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
@@ -24,9 +26,13 @@
    </intent-filter>
   </activity>
   <activity android:name=".Visor" android:exported="false" android:launchMode="singleTop" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"/>
+  <activity android:name=".MisEquipos" android:exported="false"/>
   <activity android:name=".Ajustes" android:exported="false"/>
   <activity android:name=".Compartir" android:exported="false" android:launchMode="singleTop" android:excludeFromRecents="true" android:taskAffinity="ar.com.grupokairos.remote.solicitud" android:theme="@android:style/Theme.Material.NoActionBar"/>
-  <service android:name=".ServicioRemoto" android:exported="false" android:foregroundServiceType="mediaProjection|specialUse">
+  <provider android:name=".ArchivoApk" android:authorities="ar.com.grupokairos.remote.apk"
+      android:exported="false" android:grantUriPermissions="true"/>
+  <service android:name=".BuscarActualizacion" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE"/>
+  <service android:name=".ServicioRemoto" android:stopWithTask="false" android:exported="false" android:foregroundServiceType="mediaProjection|specialUse">
    <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Mantener la conexión con el servicio de sesiones de Kairos Remote para recibir solicitudes de asistencia remota que la persona acepta en el teléfono."/>
   </service>
   <receiver android:name=".Arranque" android:exported="true">

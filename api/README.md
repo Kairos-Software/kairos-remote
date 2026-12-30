@@ -11,6 +11,8 @@ App de Django sin modelos propios (usa los de `dispositivos`). La consumen las a
 | `POST /api/v1/equipos` | Lista los equipos agregados a la cuenta con sesión iniciada |
 | `POST /api/v1/equipos/clave` | Consulta, guarda o borra la contraseña remota de la ficha |
 | `POST /api/v1/equipos/vincular` | Vincula un equipo a la cuenta o lo desvincula (entrada 044) |
+| `POST /api/v1/actualizacion` | Versión disponible de Windows o Android, SHA-256 y tamaño |
+| `POST /api/v1/actualizacion/descargar` | Paquete de la arquitectura solicitada |
 | `GET /salud/` | Estado del servicio |
 
 - `views.py` valida tamaño, JSON, campos, token y límites por IP o equipo.
@@ -66,9 +68,9 @@ Las dos rutas requieren un equipo activo vinculado a una cuenta activa. Comparte
 - **Vincular por ID:** requiere `change_equipo`. Un equipo sin cuenta se puede agregar. Uno de otra cuenta, solo un administrador; si no, `409 vinculado_a_otra_cuenta`.
 - **Contraseña de un equipo ajeno:** solo un administrador.
 
-## Actualización de la app (entrada 047)
+## Actualización de la app (entradas 047 y 050)
 
-- `POST /api/v1/actualizacion` con `{"arquitectura": "x86"|"x64"}` y el token del equipo devuelve `200 {"version", "sha256", "tamano"}`.
-  - Toma el `.exe` publicado en Descargas, que tiene que tener su `.sha256` correcto y su `.version`; si falta algo, `404 sin_paquete`.
-  - Límite: 10 consultas por hora por equipo.
-- `POST /api/v1/actualizacion/descargar` devuelve el `.exe`, con `X-Kairos-Sha256` y `X-Kairos-Version`. No depende de que Descargas esté habilitada para el público.
+- `POST /api/v1/actualizacion` con `{"arquitectura": "x86"|"x64"|"android"}` y el token del equipo devuelve `200 {"version", "sha256", "tamano"}`.
+  - Toma el `.exe` de Windows o `KairosRemote-android.apk` de Descargas. Para Android se requieren `KairosRemote-android.sha256` y `KairosRemote-android.version` junto al APK principal. Si falta el paquete, el hash no coincide o falta la versión, devuelve `404 sin_paquete`. El complemento `android-control` queda fuera de esta ruta.
+  - Límite: 10 solicitudes por hora por equipo entre consulta y descarga, sumando las arquitecturas.
+- `POST /api/v1/actualizacion/descargar` recibe el mismo JSON y devuelve el binario con `X-Kairos-Sha256` y `X-Kairos-Version`. No depende de que Descargas esté habilitada para el público.

@@ -6,16 +6,8 @@ import android.view.*
 import android.widget.*
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.security.keystore.*
-import java.security.KeyStore
-import javax.crypto.*
-import java.net.URL
-import javax.net.ssl.HttpsURLConnection
-import org.json.JSONArray
-import org.json.JSONObject
-import android.app.ActivityManager
 
-const val VERSION_APP="0.4.3"
+const val VERSION_APP="0.5.0"
 
 class Main: Activity() {
     private val prefs by lazy { getSharedPreferences("local",0) }
@@ -25,14 +17,11 @@ class Main: Activity() {
     private lateinit var campo: EditText
     private lateinit var clave: EditText
     private var enviando=false
+    private var visible=false
     private val alCambiar: ()->Unit = { mostrarSesion() }
-    private val timer=Handler(Looper.getMainLooper())
     private lateinit var status: TextView
     private lateinit var id: TextView
-    private var active=false
-    private var busy=false
     private var enrolled=false
-    private val sync=Runnable { refresh() }
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
     private fun color(hex:String)=Color.parseColor("#"+hex)
     private fun shape(tone:String)=GradientDrawable().apply {
@@ -60,6 +49,7 @@ class Main: Activity() {
         })
         return section
     }
+    @Suppress("DEPRECATION")
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         val root=LinearLayout(this).apply {
@@ -111,7 +101,7 @@ class Main: Activity() {
         with(root.card("Ajustes")){
             line("Recibir asistencia, permisos del teléfono, contraseña de acceso, calidad de la pantalla compartida y privacidad.",14)
             action("Abrir ajustes"){ startActivity(Intent(this@Main,Ajustes::class.java)) }
-            action("Reintentar registro"){refresh()}
+            action("Reintentar registro"){Registro.refresh()}
         }
         // Android 13+: las solicitudes de asistencia llegan por notificación. Se pide una sola vez;
         // después se maneja desde Ajustes.
@@ -153,7 +143,10 @@ class Main: Activity() {
     private fun mostrarSesion(){
         if(!::conectar.isInitialized)return
         val rol=Sesiones.rol
-        if(rol==ClienteRelay.Rol.VIENDO){ startActivity(Intent(this,Visor::class.java)); return }
+        if(rol==ClienteRelay.Rol.VIENDO){
+            if(visible) startActivity(Intent(this,Visor::class.java))
+            return
+        }
         conectar.text=when(rol){
             ClienteRelay.Rol.PIDIENDO -> "Cancelar solicitud"
             ClienteRelay.Rol.ASISTIDO -> "Finalizar sesión"
@@ -178,6 +171,8 @@ class Main: Activity() {
             Sesiones.pendiente!=null -> "●  Solicitud de asistencia: tocá acá para responder."
             !Sesiones.disponible -> "Recibir asistencia requiere Android 10 o posterior."
             !p.aceptarSolicitudes -> "Las solicitudes están desactivadas (Ajustes)."
+            p.segundoPlano&&!getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled() ->
+                "Activá las notificaciones en Ajustes para ver las solicitudes con la app cerrada."
             p.permitirControl&&!Complemento.activo(this) -> "Pueden ver este teléfono. Para que también lo controlen, instalá y activá el complemento de control (Ajustes)."
             p.segundoPlano -> "Listo para recibir asistencia, también con la app cerrada."
             else -> "Listo para recibir asistencia mientras la app está abierta."
@@ -187,93 +182,34 @@ class Main: Activity() {
         id.text=if(prefs.getBoolean("hide",false))"••• ••• •••"
             else prefs.getString("id","")!!.chunked(3).joinToString(" ").ifEmpty{"—"}
     }
-    override fun onStart(){super.onStart();Sesiones.usar();Sesiones.escuchar(alCambiar);mostrarSesion()}
-    override fun onStop(){Sesiones.dejar(alCambiar);Sesiones.soltar();super.onStop()}
-    override fun onResume(){super.onResume();active=true;showId();mostrarSesion();refresh()}
-    override fun onPause(){active=false;timer.removeCallbacks(sync);super.onPause()}
-    // Token del dispositivo (Sesiones.kt): en hexadecimal para el panel.
-    private fun token():String=tokenDispositivo().joinToString(""){"%02x".format(it)}
-    // Hardware para el Gestor de IDs (entrada 032). Android no deja a una app común leer los
-    // usuarios del teléfono ni la marca del chip de almacenamiento: no se envían.
-    private fun hardware(json:JSONObject){
-        runCatching {
-            json.put("fabricante",Build.MANUFACTURER.take(64)).put("modelo",Build.MODEL.take(128))
-            val chip=if(Build.VERSION.SDK_INT>=31)"${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE
-            json.put("procesador","${chip.trim()} (${Runtime.getRuntime().availableProcessors()} CPU)".take(128))
-            val memoria=ActivityManager.MemoryInfo()
-            getSystemService(ActivityManager::class.java).getMemoryInfo(memoria)
-            json.put("memoria","${memoria.totalMem/1048576} MiB")
-            val discos=JSONArray()
-            fun disco(nombre:String,ruta:String,path:String){
-                val st=StatFs(path)
-                val total=st.totalBytes
-                val libre=minOf(st.availableBytes,total)
-                discos.put(JSONObject().put("modelo",nombre).put("capacidad",total).put("particiones",
-                    JSONArray().put(JSONObject().put("unidad",ruta).put("etiqueta",nombre).put("total",total).put("libre",libre))))
-            }
-            disco("Almacenamiento interno","/data",Environment.getDataDirectory().path)
-            getExternalFilesDirs(null).filterNotNull().drop(1).take(3).forEachIndexed { i,dir ->
-                if(Environment.isExternalStorageRemovable(dir))disco("Tarjeta SD","sd${i+1}",dir.path)
-            }
-            json.put("discos",discos)
-        }
+    private val registro: (Boolean) -> Unit = {
+        enrolled=it
+        showId()
+        status.text=if(it)"●  En línea" else "Sin conexión al panel · Reintentando"
+        mostrarSesion()
     }
-    // Batería para el panel y «Mis equipos» (entrada 042): porcentaje y si está con el cargador.
-    // El aviso del sistema es «pegajoso»: se lee sin registrar un receptor permanente.
-    private fun bateria(json:JSONObject){
-        runCatching {
-            val estado=registerReceiver(null,android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
-                ?: return
-            val presente=estado.getBooleanExtra(android.os.BatteryManager.EXTRA_PRESENT,true)
-            val nivel=estado.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL,-1)
-            val escala=estado.getIntExtra(android.os.BatteryManager.EXTRA_SCALE,-1)
-            if(!presente||nivel<0||escala<=0){ json.put("bateria",JSONObject.NULL).put("cargando",JSONObject.NULL); return }
-            json.put("bateria",(nivel*100/escala).coerceIn(0,100))
-            json.put("cargando",estado.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED,0)!=0)
-        }
+    override fun onStart(){
+        super.onStart()
+        ServicioRemoto.reabrir()
+        Sesiones.usar()
+        Registro.iniciar(this,registro)
     }
-    private fun refresh(){
-        if(busy||!active)return
-        busy=true
-        val path=if(enrolled)"heartbeat" else "enroll"
-        Thread {
-            val result=runCatching {
-                val connection=URL("https://kairosremote.grupokairosarg.com/api/v1/"+path).openConnection() as HttpsURLConnection
-                try {
-                    connection.apply {
-                        connectTimeout=7000;readTimeout=7000;instanceFollowRedirects=false
-                        requestMethod="POST";doOutput=true
-                        setRequestProperty("Authorization","Bearer "+token())
-                        setRequestProperty("Content-Type","application/json")
-                    }
-                    val body=JSONObject().put("nombre_equipo",Build.MODEL).put("sistema","android")
-                        .put("version_sistema",Build.VERSION.RELEASE).put("version_kairos",VERSION_APP)
-                    hardware(body)
-                    bateria(body)
-                    connection.outputStream.use{it.write(body.toString().toByteArray())}
-                    require(connection.responseCode in 200..201)
-                    val json=JSONObject(connection.inputStream.bufferedReader().use{it.readText()})
-                    val code=json.getString("codigo")
-                    // Cuenta del panel vinculada (entrada 039): el panel la informa en cada señal.
-                    if(json.has("cuenta"))Preferencias(this@Main).cuenta=json.optString("cuenta","").take(150)
-                    require(code.matches(Regex("[1-9][0-9]{8}")))
-                    code to json.optInt("intervalo",30).coerceIn(15,300)
-                } finally {connection.disconnect()}
-            }.getOrNull()
-            timer.post {
-                busy=false
-                if(isDestroyed)return@post
-                enrolled=result!=null
-                if(result!=null){
-                    prefs.edit().putString("id",result.first).apply()
-                    runCatching { Sesiones.arrancar(this,tokenDispositivo(),VERSION_APP) }
-                    runCatching { ServicioRemoto.actualizar(this) }
-                }
-                mostrarSesion()
-                showId();status.text=if(enrolled)"●  En línea" else "Sin conexión al panel · Reintentando"
-                timer.removeCallbacks(sync)
-                if(active)timer.postDelayed(sync,(result?.second?:60)*1000L)
-            }
-        }.start()
+    override fun onStop(){
+        Registro.soltar(registro)
+        Sesiones.soltar()
+        super.onStop()
+    }
+    override fun onPause(){
+        visible=false
+        Sesiones.dejar(alCambiar)
+        super.onPause()
+    }
+    override fun onResume(){
+        super.onResume()
+        visible=true
+        Sesiones.escuchar(alCambiar)
+        ServicioRemoto.actualizar(this)
+        showId()
+        mostrarSesion()
     }
 }

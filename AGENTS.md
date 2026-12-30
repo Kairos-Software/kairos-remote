@@ -61,6 +61,7 @@ Próximo paso: ...
 - **Motor C++:** C++17. La API pública en C lleva el prefijo `kr_` y devuelve `kr_status`. Ninguna excepción cruza la API en C. Advertencias como errores (`/W4 /WX`). Se valida toda entrada que venga de la red.
 - **Windows:** el mínimo se define con `_WIN32_WINNT`, se usa CRT estático y los binarios se verifican con `scripts\verificar-windows.ps1`. No se usan funciones de Windows 7 o posteriores sin cargarlas dinámicamente con alternativa para Vista.
 - **Archivos:** LF, salvo `.cmd` y `.ps1` en CRLF (`.gitattributes`). Los `.ps1` se escriben en ASCII, porque PowerShell 5.1 de Windows 7 no lee bien UTF-8 sin BOM.
+- **Android en un celular:** `adb`, `java` (JDK 17) y `gradle` están en el PATH del usuario. `scripts\android-usb.ps1 -Control -Registro` instala los APK de `app_movil\compilar.ps1` en el celular conectado por USB y muestra su registro (docs/HERRAMIENTAS.md).
 - **Pruebas:** cada función nueva lleva prueba en `motor/tests` (o en `tests/` de la app de Django que corresponda), con casos de entrada inválida.
 
 ## Estructura del repositorio

@@ -2,8 +2,8 @@
 // superficie de entrada de un codificador VP8 de MediaCodec, y cada fotograma codificado sale por
 // el relay (ClienteRelay.enviarVideo). El VP8 es el mismo que decodifica la app de Windows (libvpx).
 //
-// Si la red se atrasa, se descartan fotogramas hasta el próximo cuadro clave (que se pide en el
-// momento), así nunca se decodifica con referencias perdidas. Al girar el teléfono se vuelve a
+// Con flujo se frena la salida sin romper la cadena de referencias VP8. Sin flujo se
+// conserva el descarte hasta la próxima clave. Al girar el teléfono se vuelve a
 // crear el codificador con el nuevo tamaño y se arranca con un cuadro clave.
 package ar.com.grupokairos.remote
 
@@ -27,8 +27,7 @@ class Transmision(
     private val proyeccion: MediaProjection,
     private val calidad: Preferencias.Calidad,
     private val fps: Int,
-    /** (ancho, alto, clave, datos) → false si no se pudo enviar. Se llama desde otro hilo. */
-    private val enviar: (Int, Int, Boolean, ByteArray) -> Boolean,
+    private val cliente: ClienteRelay,
     /** La captura terminó sola (Android la detuvo, o falló el codificador). */
     private val alTerminar: (String?) -> Unit,
 ) {
@@ -37,11 +36,15 @@ class Transmision(
     private val hilo = HandlerThread("kairos-pantalla").apply { start() }
     private val manejador = Handler(hilo.looper)
     private var virtual: VirtualDisplay? = null
-    private var codificador: MediaCodec? = null
+    @Volatile private var codificador: MediaCodec? = null
     private var superficie: Surface? = null
     private var salida: Thread? = null
     @Volatile private var activa = false
     @Volatile private var esperandoClave = true
+    private fun ahora() = android.os.SystemClock.elapsedRealtime()
+    private val flujo = if (cliente.flujo) ControlTasa(calidad.kbps, ahora()) else null
+    fun acuse(numero: Long) { flujo?.acuse(numero, ahora()) }
+
     private var ancho = 0
     private var alto = 0
 
@@ -67,14 +70,18 @@ class Transmision(
         val (w, h0) = medida()
         ancho = w
         alto = h0
-        val c = crearCodificador(w, h0)
+        crearCodificador(w, h0)
         virtual = proyeccion.createVirtualDisplay("Kairos Remote", w, h0, densidad,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, superficie, null, manejador)
-        arrancarSalida(c, w, h0)
+    }
+
+    // No consumir el primer cuadro antes de que salga SESSION_ACCEPT.
+    fun aceptada() {
+        codificador?.let { arrancarSalida(it, ancho, alto) }
         pantallas.registerDisplayListener(alGirar, manejador)
     }
 
-    fun pedirClave() {
+    private fun pedirClave() {
         esperandoClave = true
         runCatching { codificador?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) }
     }
@@ -105,7 +112,7 @@ class Transmision(
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, calidad.kbps * 1000)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 3)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, if (flujo == null) 3 else -1)
             // Con la pantalla quieta igual sale un cuadro cada medio segundo (y así llegan los cuadros clave).
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L)
             if (Build.VERSION.SDK_INT >= 29) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
@@ -133,8 +140,31 @@ class Transmision(
 
     private fun leer(c: MediaCodec, w: Int, h: Int) {
         val info = MediaCodec.BufferInfo()
+        var tasa = calidad.kbps
+        var suspendido = false
         try {
             while (activa && codificador === c) {
+                if (flujo != null) {
+                    val t = ahora()
+                    val paso = flujo.paso(t)
+                    val nueva = flujo.evaluar(t)
+                    if (nueva != tasa) {
+                        runCatching { c.setParameters(Bundle().apply {
+                            putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, nueva * 1000)
+                        }) }
+                        tasa = nueva
+                    }
+                    // Frenar antes de codificar. No descartar deltas ya producidos al llenar la ventana.
+                    val esperar = paso == ControlTasa.Paso.ESPERAR
+                    if (esperar != suspendido) {
+                        runCatching { c.setParameters(Bundle().apply {
+                            putInt(MediaCodec.PARAMETER_KEY_SUSPEND, if (esperar) 1 else 0)
+                        }) }
+                        suspendido = esperar
+                    }
+                    if (esperar) { Thread.sleep(5); continue }
+                    if (paso == ControlTasa.Paso.RECUPERAR) pedirClave()
+                }
                 val i = c.dequeueOutputBuffer(info, 100_000L)
                 if (i < 0) continue
                 val buf = c.getOutputBuffer(i)
@@ -144,16 +174,24 @@ class Transmision(
                     val datos = ByteArray(info.size)
                     buf.position(info.offset)
                     buf.get(datos, 0, info.size)
-                    if (enviar(w, h, clave, datos)) { if (clave) esperandoClave = false }
-                    else pedirClave()
+                    val enviado = cliente.enviarVideo(w, h, clave, datos) { numero ->
+                        flujo?.enviado(numero, ahora(), datos.size)
+                    }
+                    if (enviado) {
+                        if (clave) esperandoClave = false
+                    } else if (flujo == null) pedirClave()
+                    else if (activa && cliente.rol == ClienteRelay.Rol.ASISTIDO) {
+                        // El escritor TCP sigue bloqueado incluso tras el plazo de recuperación.
+                        throw java.io.IOException("No se pudo enviar el video")
+                    }
                 }
                 c.releaseOutputBuffer(i, false)
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
             }
-        } catch (e: IllegalStateException) {
-            // Codificador cerrado al girar o al terminar.
         } catch (e: Exception) {
-            if (activa && codificador === c) manejador.post { detener(); alTerminar("Falló el codificador de video.") }
+            manejador.post {
+                if (activa && codificador === c) { detener(); alTerminar("Falló el codificador de video.") }
+            }
         }
     }
 

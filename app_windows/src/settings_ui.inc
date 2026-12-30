@@ -53,7 +53,9 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dp
     const REAL bar = pending ? std::min(70 * u, room * .22f) : 0;
     const REAL title = std::min(55.f * u, room * .13f);
     const REAL noteHeight = std::min(32 * u, room * .10f);
-    const int rows = selected == General ? 4 : 3;
+    int rows = 0;  // entrada 050: Seguridad también tiene cuatro opciones
+    for (const auto& field : groups[selected].fields) rows += field.key != nullptr;
+    rows = std::max(rows, 3);
     const REAL line = std::min(102.f * u, (room - title - bar - noteHeight) / rows);
     label(RectF(x + 3, y, width - 6, title), groups[selected].name, 22 * u, kTexto, true);
     for (int i = 0; i < 4; ++i) {

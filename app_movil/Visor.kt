@@ -51,6 +51,27 @@ import java.util.concurrent.TimeUnit
 
 class Visor : Activity() {
     private lateinit var lienzo: TextureView
+    private lateinit var puntero: View
+    private lateinit var datos: TextView
+    private var desde = 0L
+    private var bytes = 0L
+    private var cuadros = 0
+    private val medir = object : Runnable {
+        override fun run() {
+            val ahora = SystemClock.elapsedRealtime()
+            val periodo = maxOf(1L, ahora - desde)
+            if (videoAncho > 0) {
+                val mbps = (bytes * 80 + periodo * 500) / (periodo * 1000)
+                val fps = (cuadros * 1000L + periodo / 2) / periodo
+                datos.text = "${videoAncho}×$videoAlto · ${mbps / 10},${mbps % 10} Mbps · $fps FPS"
+            }
+            desde = ahora
+            bytes = 0
+            cuadros = 0
+            principal.postDelayed(this, 1000)
+        }
+    }
+
     private lateinit var barra: LinearLayout
     private lateinit var titulo: TextView
     private lateinit var especiales: HorizontalScrollView
@@ -83,9 +104,47 @@ class Visor : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { finalizar() }
+        }
         val raiz = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         lienzo = TextureView(this)
         raiz.addView(lienzo, FrameLayout.LayoutParams(-1, -1))
+        puntero = object : View(this) {
+            private val tinta = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = dp(22).toFloat()
+                textAlign = android.graphics.Paint.Align.CENTER
+                strokeWidth = dp(3).toFloat()
+            }
+            private val flecha = android.graphics.Path().apply {
+                moveTo(0f, 0f); lineTo(1f, 19f); lineTo(5f, 15f); lineTo(9f, 22f)
+                lineTo(13f, 20f); lineTo(9f, 13f); lineTo(16f, 13f); close()
+            }
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                val cursor = Sesiones.cursor?.takeIf { it.visible } ?: return
+                val e = encuadre() ?: return
+                canvas.clipRect(e.izquierda, e.arriba, e.izquierda + e.ancho, e.arriba + e.alto)
+                canvas.translate(e.izquierda + cursor.x * e.ancho / 65535f, e.arriba + cursor.y * e.alto / 65535f)
+                val forma = when (cursor.forma) {
+                    1 -> "Ⅰ"; 2 -> "☝"; 3, 4 -> "◷"; 5 -> "+"; 6 -> "↕"; 7 -> "↔"
+                    8 -> "⤡"; 9 -> "⤢"; 10 -> "✥"; 11 -> "⊘"; 12 -> "?"; 13 -> "↑"
+                    else -> null
+                }
+                if (forma == null) {
+                    val escala = resources.displayMetrics.density
+                    canvas.scale(escala, escala)
+                    tinta.strokeWidth = 2f
+                } else tinta.strokeWidth = dp(3).toFloat()
+                for (borde in listOf(true, false)) {
+                    tinta.color = if (borde) Color.BLACK else Color.WHITE
+                    tinta.style = if (borde) android.graphics.Paint.Style.STROKE else android.graphics.Paint.Style.FILL
+                    if (forma == null) canvas.drawPath(flecha, tinta)
+                    else canvas.drawText(forma, 0f, -(tinta.ascent() + tinta.descent()) / 2, tinta)
+                }
+            }
+        }
+        raiz.addView(puntero, FrameLayout.LayoutParams(-1, -1))
         teclado = Teclado(this)
         raiz.addView(teclado, FrameLayout.LayoutParams(1, 1))
         espera = TextView(this).apply {
@@ -106,6 +165,12 @@ class Visor : Activity() {
         barra.agregar(boton("Ocultar", "#244664") { ocultarBarra(true) })
         barra.agregar(boton("Finalizar", "#E5484D") { finalizar() })
         panel.addView(barra, LinearLayout.LayoutParams(-1, -2))
+        datos = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 13f
+            setBackgroundColor(Color.parseColor("#E6071426"))
+            setPadding(dp(12), 0, dp(12), dp(4))
+        }
+        panel.addView(datos, LinearLayout.LayoutParams(-2, -2))
 
         val fila = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
         for ((texto, vk) in listOf("Esc" to 0x1B, "Tab" to 0x09, "Win" to 0x5B, "Supr" to 0x2E, "Inicio" to 0x24,
@@ -130,7 +195,13 @@ class Visor : Activity() {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = iniciarDecodificador(st)
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = ajustar()
             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { detenerDecodificador(); return true }
-            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                val visto = decodificador?.presentado(st.timestamp) ?: return
+                Sesiones.mostrado(visto.sesion, visto.numero)
+                bytes += visto.bytes
+                cuadros++
+                espera.visibility = View.GONE
+            }
         }
         lienzo.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> ajustar() }
         gestos()
@@ -139,6 +210,11 @@ class Visor : Activity() {
     override fun onStart() {
         super.onStart()
         Sesiones.usar()
+        Sesiones.alMover = { puntero.postInvalidateOnAnimation() }
+        puntero.invalidate()
+        desde = SystemClock.elapsedRealtime()
+        bytes = 0; cuadros = 0
+        principal.postDelayed(medir, 1000)
         Sesiones.escuchar(alCambiar)
         principal.removeCallbacks(cortarEnSegundoPlano)
         if (Sesiones.rol != ClienteRelay.Rol.VIENDO) finish() else actualizarBarra()
@@ -161,6 +237,8 @@ class Visor : Activity() {
 
     override fun onStop() {
         runCatching { getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(alCopiar) }
+        principal.removeCallbacks(medir)
+        Sesiones.alMover = null
         Sesiones.dejar(alCambiar)
         soltarTodo()
         // Fuera de la vista no tiene sentido seguir recibiendo video: un minuto de margen y se corta.
@@ -171,6 +249,7 @@ class Visor : Activity() {
 
     override fun onDestroy() {
         principal.removeCallbacks(cortarEnSegundoPlano)
+        if (isFinishing && Sesiones.rol == ClienteRelay.Rol.VIENDO) Sesiones.terminar()
         detenerDecodificador()
         super.onDestroy()
     }
@@ -191,6 +270,7 @@ class Visor : Activity() {
 
     private fun ocultarBarra(ocultar: Boolean) {
         barra.visibility = if (ocultar) View.GONE else View.VISIBLE
+        datos.visibility = barra.visibility
         mostrar.visibility = if (ocultar) View.VISIBLE else View.GONE
         if (ocultar) especiales.visibility = View.GONE
     }
@@ -222,16 +302,15 @@ class Visor : Activity() {
         val d = Decodificador(Surface(st)) { w, h ->
             principal.post {
                 videoAncho = w; videoAlto = h; zoom = 1f; dx = 0f; dy = 0f
-                espera.visibility = View.GONE
                 ajustar()
             }
         }
         decodificador = d
-        Sesiones.destinoVideo = d::recibir
+        Sesiones.recibirVideo(d::recibir)
     }
 
     private fun detenerDecodificador() {
-        Sesiones.destinoVideo = null
+        Sesiones.recibirVideo(null)
         decodificador?.detener()
         decodificador = null
     }
@@ -257,6 +336,7 @@ class Visor : Activity() {
 
     private fun ajustar() {
         val e = encuadre() ?: return
+        puntero.invalidate()
         lienzo.setTransform(Matrix().apply {
             setScale(e.ancho / lienzo.width, e.alto / lienzo.height)
             postTranslate(e.izquierda, e.arriba)
@@ -556,6 +636,36 @@ object Teclas {
  * fotogramas (red o equipo lentos) descarta hasta el próximo fotograma clave, igual que el relay.
  */
 class Decodificador(private val superficie: Surface, private val alTamano: (Int, Int) -> Unit) {
+    // La textura puede saltar salidas. Correlacionar su timestamp exacto, nunca el último VIDEO recibido.
+    class Cuadro(val sesion: ByteArray, val numero: Long, val bytes: Int)
+    private val enviados = LinkedHashMap<Long, Cuadro>()
+    private val liberados = LinkedHashMap<Long, Cuadro>()
+    private var pts = 0L
+
+    @Synchronized fun presentado(ns: Long): Cuadro? {
+        val cuadro = liberados[ns] ?: return null
+        while (liberados.isNotEmpty() && liberados.keys.first() <= ns) liberados.remove(liberados.keys.first())
+        return cuadro
+    }
+
+    private fun drenar(c: MediaCodec, info: MediaCodec.BufferInfo, espera: Long) {
+        var plazo = espera
+        while (true) {
+            val i = c.dequeueOutputBuffer(info, plazo)
+            if (i == MediaCodec.INFO_TRY_AGAIN_LATER) return
+            plazo = 0
+            if (i < 0) continue
+            val cuadro = enviados.remove(info.presentationTimeUs)
+            if (cuadro == null) { c.releaseOutputBuffer(i, false); continue }
+            val ns = System.nanoTime()
+            synchronized(this) {
+                if (liberados.size >= 32) liberados.remove(liberados.keys.first())
+                liberados[ns] = cuadro
+            }
+            c.releaseOutputBuffer(i, ns)
+        }
+    }
+
     private val cola = LinkedBlockingDeque<Protocolo.Video>()
     @Volatile private var activo = true
     @Volatile private var descarto = false
@@ -585,15 +695,21 @@ class Decodificador(private val superficie: Surface, private val alTamano: (Int,
         val info = MediaCodec.BufferInfo()
         try {
             while (activo) {
-                val v = cola.poll(200, TimeUnit.MILLISECONDS) ?: continue
-                if (descarto) { descarto = false; necesitaClave = true }
-                if (v.ancho != ancho || v.alto != alto) necesitaClave = true
-                if (necesitaClave && !v.clave) continue
+                val v = cola.poll(if (enviados.isEmpty()) 200 else 8, TimeUnit.MILLISECONDS)
                 try {
+                    if (v == null) {
+                        if (enviados.isNotEmpty()) codec?.let { drenar(it, info, 0) }
+                        continue
+                    }
+                    if (descarto) { descarto = false; necesitaClave = true }
+                    if (v.ancho != ancho || v.alto != alto) necesitaClave = true
+                    if (necesitaClave && !v.clave) continue
                     if (codec == null || v.ancho != ancho || v.alto != alto) {
                         codec?.run { runCatching { stop() }; release() }
                         codec = null
+                        enviados.clear()
                         val c = MediaCodec.createDecoderByType(MIME)
+                        codec = c
                         val f = MediaFormat.createVideoFormat(MIME, v.ancho, v.alto).apply {
                             // Menor demora posible: sin reordenar ni esperar (Android 11+ lo respeta).
                             if (android.os.Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
@@ -601,7 +717,6 @@ class Decodificador(private val superficie: Surface, private val alTamano: (Int,
                         }
                         c.configure(f, superficie, null, 0)
                         c.start()
-                        codec = c
                         ancho = v.ancho
                         alto = v.alto
                         alTamano(ancho, alto)
@@ -612,21 +727,19 @@ class Decodificador(private val superficie: Surface, private val alTamano: (Int,
                         val b = c.getInputBuffer(entrada)!!
                         b.clear()
                         b.put(v.datos)
-                        c.queueInputBuffer(entrada, 0, v.datos.size, v.secuencia * 50_000L, 0)
+                        pts += 16_667L
+                        if (enviados.size >= 32) enviados.remove(enviados.keys.first())
+                        enviados[pts] = Cuadro(v.sesion, v.secuencia, v.datos.size)
+                        c.queueInputBuffer(entrada, 0, v.datos.size, pts, 0)
                         necesitaClave = false
                     } else necesitaClave = true  // se perdió este fotograma: los siguientes no se pueden decodificar
                     // Se dibuja apenas sale: sin esperar la hora del fotograma, para la menor demora posible.
-                    while (true) {
-                        val salida = c.dequeueOutputBuffer(info, 5_000)
-                        if (salida >= 0) c.releaseOutputBuffer(salida, true)
-                        @Suppress("DEPRECATION")
-                        if (salida < 0 && salida != MediaCodec.INFO_OUTPUT_FORMAT_CHANGED &&
-                            salida != MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) break
-                    }
+                    drenar(c, info, 5_000)
                 } catch (e: Exception) {
                     // Decodificador en mal estado o tamaño no soportado: se rearma con el próximo clave.
                     codec?.run { runCatching { stop() }; runCatching { release() } }
                     codec = null
+                    enviados.clear()
                     ancho = 0
                     alto = 0
                     necesitaClave = true

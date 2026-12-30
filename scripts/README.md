@@ -20,3 +20,14 @@ Los `.ps1` se escriben en ASCII y con fin de línea CRLF, para que funcionen en 
 | `verificar_prueba.py` | Comprueba que el panel de prueba responda |
 | `Abrir Panel Kairos.cmd` | Atajo: abre el panel de prueba en el navegador |
 | `Probar Kairos Windows.cmd` | Atajo: abre la app de Windows (vista-x86) apuntando al panel de prueba |
+| `android-usb.ps1` | Instala la app Android (y con `-Control` el complemento) en el celular conectado por USB, verifica el SHA-256 y la abre. `-Compilar` compila antes y `-Registro` muestra el registro de la app (entrada 050) |
+| `Probar Android por USB.cmd` | Atajo: instala la app y el complemento en el celular por USB |
+
+## Android por USB (entrada 050)
+
+1. En el celular, una sola vez: Ajustes → Acerca del teléfono → tocar 7 veces «Número de compilación». Después, Ajustes → Sistema → Opciones de desarrollador → activar «Depuración por USB».
+2. Conectar el cable, desbloquear el celular y aceptar «¿Permitir depuración por USB?» (marcar «Permitir siempre desde esta computadora»).
+3. Doble clic en `scripts\Probar Android por USB.cmd`, o `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\android-usb.ps1 -Control -Registro` para ver también el registro.
+4. Si avisa que la versión del celular está firmada con otra clave, desinstalarla una vez desde el celular y volver a ejecutar.
+
+Los APK salen de `app_movil\compilar.ps1` (los deja en `%LOCALAPPDATA%\KairosRemote\panel\paquetes`). Codex puede usar `adb`, `java` y `gradle` directamente: quedan en el PATH del usuario (docs/HERRAMIENTAS.md).

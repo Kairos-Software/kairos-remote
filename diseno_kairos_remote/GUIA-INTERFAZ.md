@@ -53,3 +53,9 @@ Pedido del propietario: un panel más moderno, elegante, profesional y futurista
 - **Tipografía:** Segoe UI Variable (Display en títulos, Text en el resto). Rótulos, cabeceras de tabla y datos técnicos en Cascadia Mono, en mayúsculas espaciadas.
 - **Peligro:** clases `zona-peligro` y `boton peligro` en rojo, para eliminar.
 - **Validado:** 1440×900 y 375×812 (Equipos, ficha, Clientes, Roles, Usuarios, Gestor de IDs, Descargas e Ingresar).
+
+## 050 · Android
+- El aviso de espera ofrece Abrir y Salir. Ocultar ID también afecta al aviso. Durante la captura se identifica al técnico y se conserva Finalizar.
+- En Ajustes → Cuenta, separar el inicio de sesión de la acción de agregar el teléfono. Mis equipos muestra nombre, ID, estado en texto y batería. El buscador admite un ID para agregar otro equipo.
+- La barra del visor muestra resolución, Mbps con coma decimal y FPS. El puntero acompaña al zoom y al desplazamiento.
+- Acerca de explica la confirmación de Android e incluye Buscar actualizaciones y Salir.

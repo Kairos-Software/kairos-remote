@@ -38,7 +38,7 @@ import javax.net.ssl.SSLSocketFactory
  * Los 32 bytes del token del dispositivo: el panel los recibe en hexadecimal (Bearer) y el relay
  * tal cual (HELLO). Salen de una clave HMAC que nunca deja el almacén de claves de Android.
  */
-fun tokenDispositivo(): ByteArray {
+@Synchronized fun tokenDispositivo(): ByteArray {
     val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     val key = store.getKey("device", null) ?: KeyGenerator.getInstance("HmacSHA256", "AndroidKeyStore").run {
         init(KeyGenParameterSpec.Builder("device", KeyProperties.PURPOSE_SIGN).build()); generateKey()
@@ -56,13 +56,24 @@ object Sesiones : ClienteRelay.Oyente {
 
     private val principal = Handler(Looper.getMainLooper())
     private var app: Context? = null
-    private var cliente: ClienteRelay? = null
+    @Volatile private var cliente: ClienteRelay? = null
     private var pantallas = 0
     private val oyentes = LinkedHashSet<() -> Unit>()
     private val apagar = Runnable { if (pantallas == 0) cliente?.run { terminar(); detener() } }
 
     /** Recibe cada fotograma de la sesión (desde el hilo de red). */
-    @Volatile var destinoVideo: ((Protocolo.Video) -> Unit)? = null
+    private val inicioVideo = ArrayDeque<Protocolo.Video>()
+    private var destinoVideo: ((Protocolo.Video) -> Unit)? = null
+    @Volatile var cursor: Protocolo.Cursor? = null
+        private set
+    @Volatile var alMover: (() -> Unit)? = null
+
+    @Synchronized fun recibirVideo(destino: ((Protocolo.Video) -> Unit)?) {
+        destinoVideo = destino
+        if (destino != null) while (inicioVideo.isNotEmpty()) destino(inicioVideo.removeFirst())
+    }
+
+    fun mostrado(sesion: ByteArray, numero: Long) { cliente?.mostrado(sesion, numero) }
 
     val conectado get() = cliente?.conectado == true
     val rol get() = cliente?.rol ?: ClienteRelay.Rol.NINGUNO
@@ -82,12 +93,12 @@ object Sesiones : ClienteRelay.Oyente {
     val asistido get() = rol == ClienteRelay.Rol.ASISTIDO
     private val intentos = Acceso.Intentos()
     private val traductor = Traductor()
-    private var transmision: Transmision? = null
+    @Volatile private var transmision: Transmision? = null
 
     /** Se llama cuando el panel confirmó el alta: el relay solo acepta equipos registrados. */
     fun arrancar(contexto: Context, token: ByteArray, version: String) {
         app = contexto.applicationContext
-        if (!disponible) return
+        if (!disponible) { token.fill(0); return }
         val c = cliente ?: ClienteRelay(::abrirTls, token, version, this).also { cliente = it }
         token.fill(0)
         if (pantallas > 0) c.iniciar()
@@ -112,10 +123,11 @@ object Sesiones : ClienteRelay.Oyente {
      * recibe en el hilo principal si se pudo enviar la solicitud.
      */
     fun pedir(codigo: Long, clave: String, alTerminar: (Boolean) -> Unit) {
+        val actual = cliente
         Thread {
             val prueba = if (clave.isEmpty()) ByteArray(0)
                 else runCatching { Protocolo.pruebaAcceso(clave, codigo) }.getOrNull()
-            val ok = prueba != null && cliente?.pedir(codigo, prueba) == true
+            val ok = prueba != null && actual === cliente && actual?.pedir(codigo, prueba) == true
             prueba?.fill(0)
             principal.post { alTerminar(ok); cambio() }
         }.start()
@@ -134,8 +146,24 @@ object Sesiones : ClienteRelay.Oyente {
         enviarPortapapeles(texto)
     }
 
+    fun salir() {
+        principal.removeCallbacks(apagar)
+        cliente?.terminar()
+        cliente?.detener()
+        cliente = null
+        synchronized(this) {
+            inicioVideo.clear()
+            destinoVideo = null
+            cursor = null
+        }
+        pendiente = null
+        dejarDeCompartir()
+        cancelarAviso()
+    }
+
     fun terminar() {
         cliente?.terminar()
+        synchronized(this) { inicioVideo.clear(); cursor = null }
         pendiente = null
         principal.post { if (transmision != null) { dejarDeCompartir(); ServicioRemoto.instancia?.finCompartir() } }
         avisarCambio()
@@ -162,7 +190,7 @@ object Sesiones : ClienteRelay.Oyente {
         }
         val prefs = Preferencias(contexto)
         val t = Transmision(contexto, proyeccion, Preferencias.CALIDADES[prefs.calidad], prefs.fps,
-            enviar = { w, h, clave, datos -> cliente?.enviarVideo(w, h, clave, datos) == true },
+            cliente = c,
             alTerminar = { error ->
                 principal.post {
                     if (transmision != null) {
@@ -188,7 +216,7 @@ object Sesiones : ClienteRelay.Oyente {
             return "La solicitud venció o el técnico la canceló."
         }
         transmision = t
-        t.pedirClave()
+        t.aceptada()
         if (permisos and Protocolo.PERM_CONTROL != 0) Complemento.conectar(contexto)
         avisarCambio()
         return null
@@ -227,6 +255,7 @@ object Sesiones : ClienteRelay.Oyente {
     private fun preguntar(a: Context, s: Protocolo.Solicitud, conClave: Boolean) {
         pendiente = Pendiente(s.tecnico, s.permisos, conClave, System.currentTimeMillis())
         principal.post {
+            if (cliente?.rol != ClienteRelay.Rol.PREGUNTANDO || pendiente == null) return@post
             val abrir = Intent(a, Compartir::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             // Android 10+ solo deja abrir pantallas desde segundo plano en algunos casos (por ejemplo,
             // con el servicio de accesibilidad activo): por las dudas, también va una notificación.
@@ -265,11 +294,28 @@ object Sesiones : ClienteRelay.Oyente {
 
     // La pantalla principal abre el visor al enterarse (o cuando vuelve a la vista, si estaba oculta:
     // Android no deja abrir pantallas desde segundo plano).
-    override fun aceptada(permisos: Int) = avisarCambio()
+    @Synchronized override fun aceptada(permisos: Int) {
+        inicioVideo.clear()
+        cursor = null
+        avisarCambio()
+    }
 
     override fun rechazada(motivo: Int) = aviso(ClienteRelay.textoRechazo(motivo))
 
-    override fun video(v: Protocolo.Video) { destinoVideo?.invoke(v) }
+    override fun acuse(secuencia: Long) { transmision?.acuse(secuencia) }
+
+    override fun cursor(c: Protocolo.Cursor) {
+        cursor = c
+        alMover?.invoke()
+    }
+
+    @Synchronized override fun video(v: Protocolo.Video) {
+        val destino = destinoVideo
+        if (destino != null) { destino(v); return }
+        // SESSION_ACCEPT puede llegar en la misma lectura que la primera clave, antes de la Surface.
+        if (v.clave || inicioVideo.size >= 8) inicioVideo.clear()
+        if (v.clave || inicioVideo.isNotEmpty()) inicioVideo.addLast(v)
+    }
 
     override fun portapapeles(texto: String) {
         principal.post {
@@ -284,6 +330,7 @@ object Sesiones : ClienteRelay.Oyente {
     }
 
     override fun cerrada(motivo: Int, porCorte: Boolean) {
+        synchronized(this) { inicioVideo.clear(); cursor = null }
         val preguntando = pendiente != null
         pendiente = null
         cancelarAviso()

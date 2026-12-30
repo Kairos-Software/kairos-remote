@@ -439,10 +439,10 @@ def _device_link(source, data):
 @csrf_exempt
 @require_POST
 def actualizacion(request, descargar=False):
-    """Entrada 047: la app pregunta la última versión de Windows y la descarga con su token.
+    """Entrada 047: la app consulta y descarga Windows o Android con su token.
 
-    Cuerpo {"arquitectura": "x86"|"x64"}. Sin descargar: 200 {"version", "sha256", "tamano"}. Al descargar: el
-    .exe tal cual, con su SHA-256 en X-Kairos-Sha256 (la app lo compara con el que pidió antes).
+    Cuerpo {"arquitectura": "x86"|"x64"|"android"}. Sin descargar: 200 {"version", "sha256", "tamano"}. Al descargar: el
+    archivo tal cual, con su SHA-256 en X-Kairos-Sha256 (la app lo compara con el que pidió antes).
     """
     token = _token(request)
     if token is None:
@@ -453,7 +453,8 @@ def actualizacion(request, descargar=False):
         data = json.loads(request.body.decode('utf-8'))
     except (ValueError, RecursionError):
         return _error(400, 'json_invalido')
-    if not isinstance(data, dict) or set(data) != {'arquitectura'} or data['arquitectura'] not in PLATFORMS:
+    if (not isinstance(data, dict) or set(data) != {'arquitectura'}
+            or data['arquitectura'] not in (*PLATFORMS, 'android')):
         return _error(400, 'json_invalido')
     try:
         equipo = servicios.buscar_por_token(token)
@@ -471,7 +472,8 @@ def actualizacion(request, descargar=False):
     except Http404:
         return _error(404, 'sin_paquete')
     version = package_version(name)
-    if not name.endswith('.exe') or not version:
+    esperado = name == 'KairosRemote-android.apk' if arch == 'android' else name.endswith('.exe')
+    if not esperado or not version:
         return _error(404, 'sin_paquete')
     if not descargar:
         return _respuesta(200, version=version, sha256=digest, tamano=len(contenido))

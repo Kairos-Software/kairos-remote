@@ -92,7 +92,7 @@ class ClienteAndroidTests(TestCase):
         tipo, carga = await pc.recibir(espera=10)
         self.assertEqual(tipo, Tipo.SESSION_REQUEST)
         sesion, destino, permisos, tecnico, _, funciones = p.leer_solicitud(carga)
-        self.assertEqual(funciones, 0)  # Android 0.4.x no pide el flujo de la entrada 041
+        self.assertEqual(funciones, p.FUNCION_FLUJO)  # El receptor anterior puede omitirlo al aceptar.
         self.assertEqual((destino, permisos), (960833734, p.PERM_VER | p.PERM_CONTROL | p.PERM_PORTAPAPELES))
         self.assertIn('817 315 785', tecnico)  # el relay pone el ID verificado del celular
         pc.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, p.PERM_VER))
@@ -106,6 +106,45 @@ class ClienteAndroidTests(TestCase):
         self.assertEqual(tipo, Tipo.CLOSE)
         self.assertEqual(p.leer_cierre(carga), (sesion, Cierre.USUARIO))
         self.assertEqual(await self.hasta_el_fin(cel), ['DESCONECTADO', 'FIN'])
+        await self.terminar()
+
+    async def test_flujo_visor_android(self):
+        await self.iniciar()
+        pc = await self.pc()
+        cel = await self.celular('ver', 960833734)
+        await self.renglon(cel)
+        await self.renglon(cel)
+        _, carga = await pc.recibir(espera=10)
+        sesion = p.leer_solicitud(carga)[0]
+        pc.enviar(Tipo.SESSION_ACCEPT, p.aceptacion(sesion, p.PERM_VER, funciones=p.FUNCION_FLUJO))
+        self.assertEqual(await self.renglon(cel), 'ACEPTADA 1')
+        pc.enviar(Tipo.CURSOR, p.cursor(sesion, 2, 0, 65535, True))
+        self.assertEqual(await self.renglon(cel), 'CURSOR 2 0 65535 true')
+        for n in (0, 1):
+            pc.enviar(Tipo.VIDEO, p.video(sesion, n, 800, 600, n == 0, b'video'))
+            self.assertTrue((await self.renglon(cel)).endswith(f'secuencia={n}'))
+            self.assertEqual(await pc.recibir(espera=10), (Tipo.VIDEO_ACK, p.video_ack(sesion, n)))
+        self.assertEqual(await self.renglon(cel), 'TERMINADO NINGUNO')
+        await self.hasta_el_fin(cel)
+        await self.terminar()
+
+    async def test_flujo_asistido_android(self):
+        await self.iniciar()
+        cel = await self.celular('asistido')
+        await self.renglon(cel)
+        pc = await self.pc()
+        sesion = os.urandom(16)
+        pc.enviar(Tipo.SESSION_REQUEST, p.solicitud(sesion, 817315785, 1, '', funciones=p.FUNCION_FLUJO))
+        tipo, carga = await pc.recibir(espera=10)
+        self.assertEqual((tipo, p.leer_aceptacion(carga)),
+                         (Tipo.SESSION_ACCEPT, (sesion, 1, Plataforma.ANDROID, p.FUNCION_FLUJO)))
+        self.assertEqual(await pc.recibir(espera=10), (Tipo.CURSOR, p.cursor(sesion, 0, 0, 0, False)))
+        for _ in range(2):
+            self.assertEqual((await pc.recibir(espera=10))[0], Tipo.VIDEO)
+        pc.enviar(Tipo.VIDEO_ACK, p.video_ack(sesion, 2))
+        self.assertEqual([await self.renglon(cel) for _ in range(5)][-1], 'ACK 2')
+        pc.enviar(Tipo.CLOSE, p.cierre(sesion, Cierre.USUARIO))
+        await self.hasta_el_fin(cel)
         await self.terminar()
 
     async def test_rechazo_y_equipo_no_conectado(self):

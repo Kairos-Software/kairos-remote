@@ -7,6 +7,7 @@
 //   persona ve la sesión y la puede terminar en cualquier momento).
 package ar.com.grupokairos.remote
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -22,6 +23,8 @@ import android.os.IBinder
 import android.widget.Toast
 
 class ServicioRemoto : Service() {
+    private val registro: (Boolean) -> Unit = { actualizarAviso() }
+    private val alCambiar: () -> Unit = { actualizarAviso() }
     private var compartiendo = false
     private var enPrimerPlano = false
 
@@ -31,20 +34,29 @@ class ServicioRemoto : Service() {
         super.onCreate()
         instancia = this
         canales(this)
-        val prefs = Preferencias(this)
-        // Si el sistema arrancó el servicio solo (al encender el teléfono), la app no pasó por Main.
-        if (prefs.id.isNotEmpty()) runCatching { Sesiones.arrancar(this, tokenDispositivo(), VERSION_APP) }
+        if (Preferencias(this).id.isNotEmpty() && !Sesiones.conectado) {
+            // Poder reconectar con el relay aunque el panel tarde en responder al arrancar.
+            runCatching { Sesiones.arrancar(this, tokenDispositivo(), VERSION_APP) }
+        }
         Sesiones.usar()
+        Sesiones.escuchar(alCambiar)
+        Registro.iniciar(this, registro)
     }
 
     override fun onDestroy() {
         if (instancia === this) instancia = null
         Sesiones.dejarDeCompartir()
+        Registro.soltar(registro)
+        Sesiones.dejar(alCambiar)
         Sesiones.soltar()
         super.onDestroy()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == SALIR || saliendo) {
+            salir(this)
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             COMPARTIR -> compartir(intent)
             FINALIZAR -> { Sesiones.terminar(); finCompartir() }
@@ -92,7 +104,7 @@ class ServicioRemoto : Service() {
     fun finCompartir() {
         compartiendo = false
         Sesiones.dejarDeCompartir()
-        if (Preferencias(this).segundoPlano) primerPlano(notificacionEspera(), Tipo.ESPERA) else detenerse()
+        if (!saliendo && Preferencias(this).segundoPlano) primerPlano(notificacionEspera(), Tipo.ESPERA) else detenerse()
     }
 
     private fun detenerse() {
@@ -109,21 +121,44 @@ class ServicioRemoto : Service() {
             Build.VERSION.SDK_INT >= 34 -> startForeground(ID_NOTIFICACION, n,
                 if (tipo == Tipo.PANTALLA) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
                 else ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            Build.VERSION.SDK_INT >= 29 && tipo == Tipo.PANTALLA ->
-                startForeground(ID_NOTIFICACION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            // En Android 10–13 no heredar mediaProjection del manifiesto durante la espera.
+            Build.VERSION.SDK_INT >= 29 -> startForeground(ID_NOTIFICACION, n,
+                if (tipo == Tipo.PANTALLA) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
             else -> startForeground(ID_NOTIFICACION, n)
         }
     }
 
-    private fun abrirApp() = PendingIntent.getActivity(this, 0, Intent(this, Main::class.java),
+    private fun actualizarAviso() {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (enPrimerPlano && !compartiendo && !saliendo && nm.areNotificationsEnabled()) {
+            nm.notify(ID_NOTIFICACION, notificacionEspera())
+        }
+    }
+
+    private fun abrirApp() = PendingIntent.getActivity(this, 0, Intent(this,
+        if (Sesiones.rol == ClienteRelay.Rol.VIENDO) Visor::class.java else Main::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     private fun notificacionEspera(): Notification {
+        val salir = PendingIntent.getService(this, 3, Intent(this, ServicioRemoto::class.java).setAction(SALIR),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val estado = when {
+            Sesiones.rol == ClienteRelay.Rol.VIENDO -> "Sesión en curso"
+            !Preferencias(this).aceptarSolicitudes -> "Solicitudes desactivadas"
+            Sesiones.conectado -> "Listo para recibir asistencia"
+            else -> "Conectando…"
+        }
         val id = Preferencias(this).let { if (it.ocultarId || it.id.isEmpty()) "" else " · ID " + it.id.chunked(3).joinToString(" ") }
         return constructor(this, CANAL_ESTADO)
             .setSmallIcon(R.drawable.icon)
             .setContentTitle("Kairos Remote")
-            .setContentText("Disponible para recibir asistencia$id")
+            .setContentText("$estado$id")
+            .setStyle(Notification.BigTextStyle().bigText("$estado$id"))
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .addAction(Notification.Action.Builder(null, "Abrir", abrirApp()).build())
+            .addAction(Notification.Action.Builder(null, "Salir", salir).build())
             .setContentIntent(abrirApp())
             .setOngoing(true)
             .build()
@@ -145,6 +180,21 @@ class ServicioRemoto : Service() {
     }
 
     companion object {
+        private const val SALIR = "ar.com.grupokairos.remote.SALIR"
+        private var saliendo = false
+        fun reabrir() { saliendo = false }
+
+        fun salir(contexto: Context) {
+            saliendo = true
+            Registro.detener()
+            Actualizaciones.cancelar(contexto)
+            Sesiones.salir()
+            instancia?.detenerse()
+            contexto.stopService(Intent(contexto, ServicioRemoto::class.java))
+            contexto.getSystemService(NotificationManager::class.java).cancelAll()
+            contexto.getSystemService(ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() }
+        }
+
         const val COMPARTIR = "ar.com.grupokairos.remote.COMPARTIR"
         const val FINALIZAR = "ar.com.grupokairos.remote.FINALIZAR"
         const val EXTRA_CODIGO = "codigo"
@@ -161,7 +211,7 @@ class ServicioRemoto : Service() {
         /** Arranca o detiene la espera en segundo plano según los ajustes. */
         fun actualizar(contexto: Context) {
             val prefs = Preferencias(contexto)
-            val quiere = prefs.segundoPlano && Sesiones.disponible && prefs.id.isNotEmpty()
+            val quiere = !saliendo && prefs.segundoPlano && Sesiones.disponible
             val s = instancia
             if (quiere) runCatching { iniciar(contexto, Intent(contexto, ServicioRemoto::class.java)) }
             else if (s != null && !s.compartiendo) s.detenerse()
@@ -198,6 +248,9 @@ class Arranque : BroadcastReceiver() {
     override fun onReceive(contexto: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         val prefs = Preferencias(contexto)
-        if (prefs.segundoPlano && prefs.iniciarConTelefono) ServicioRemoto.actualizar(contexto)
+        if (prefs.segundoPlano && prefs.iniciarConTelefono && prefs.id.isNotEmpty()) {
+            ServicioRemoto.reabrir()
+            ServicioRemoto.actualizar(contexto)
+        }
     }
 }

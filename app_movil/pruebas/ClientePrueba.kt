@@ -66,8 +66,11 @@ fun main(args: Array<String>) {
         override fun rechazada(motivo: Int) { decir("RECHAZADA $motivo"); fin.countDown() }
         override fun video(v: Protocolo.Video) {
             decir("VIDEO ${v.ancho}x${v.alto} clave=${v.clave} bytes=${v.datos.size} secuencia=${v.secuencia}")
+            cliente.mostrado(v.sesion, v.secuencia)
             if (++videos == 2) { cliente.terminar(); decir("TERMINADO ${cliente.rol}"); fin.countDown() }
         }
+        override fun cursor(c: Protocolo.Cursor) { decir("CURSOR "+c.forma+" "+c.x+" "+c.y+" "+c.visible) }
+        override fun acuse(secuencia: Long) { decir("ACK "+secuencia) }
         override fun cerrada(motivo: Int, porCorte: Boolean) { decir("CERRADA $motivo corte=$porCorte"); fin.countDown() }
         override fun portapapeles(texto: String) {
             decir("PORTAPAPELES $texto")

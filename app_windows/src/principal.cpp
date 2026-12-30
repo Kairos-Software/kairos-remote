@@ -80,7 +80,21 @@ bool reiniciarSiLibre(HWND hwnd) {
 bool profileIntegration = false;
 constexpr UINT kTray = WM_APP + 4;
 
-bool tray(HWND window, DWORD action) {
+// Entrada 050: el ícono de la bandeja está siempre, como en AnyDesk o TeamViewer. Cerrar la ventana la oculta y
+// el equipo sigue conectado al relay para recibir asistencia; se sale desde el menú del ícono.
+UINT g_msgBarraTareas = 0;   // «TaskbarCreated»: el Explorador se reinició y hay que volver a poner el ícono
+bool enBandeja = false, saliendo = false;
+uint32_t codigoBandeja = 0;
+enum : UINT { kMenuAbrir = 1, kMenuCopiar, kMenuSalir };
+
+std::wstring textoBandeja(uint32_t codigo) {
+    if (!codigo) return L"Kairos Remote";
+    wchar_t t[64];
+    swprintf_s(t, L"Kairos Remote · ID %03u %03u %03u", codigo / 1000000, codigo / 1000 % 1000, codigo % 1000);
+    return t;
+}
+
+bool tray(HWND window, DWORD action, const wchar_t* aviso = nullptr) {
     NOTIFYICONDATAW info{};
     info.cbSize = NOTIFYICONDATAW_V2_SIZE;
     info.hWnd = window;
@@ -88,7 +102,14 @@ bool tray(HWND window, DWORD action) {
     info.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
     info.uCallbackMessage = kTray;
     info.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
-    wcscpy_s(info.szTip, L"Kairos Remote · Abrir");
+    wcscpy_s(info.szTip, textoBandeja(codigoBandeja).c_str());
+    if (aviso) {
+        info.uFlags |= NIF_INFO;
+        info.dwInfoFlags = NIIF_INFO;
+        info.uTimeout = 8000;
+        wcscpy_s(info.szInfoTitle, L"Kairos Remote sigue disponible");
+        wcscpy_s(info.szInfo, aviso);
+    }
     return Shell_NotifyIconW(action, &info) != FALSE;
 }
 bool copiado = false;
@@ -580,6 +601,10 @@ void togglePreferences(HWND hwnd) {
 }
 
 LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (g_msgBarraTareas && msg == g_msgBarraTareas) {
+        enBandeja = tray(hwnd, NIM_ADD);
+        return 0;
+    }
     if (g_msgActualizado && msg == g_msgActualizado) {
         if (reiniciarSiLibre(hwnd)) return 1;
         SetTimer(hwnd, kTimerReinicio, 3000, nullptr);
@@ -595,6 +620,15 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (profileIntegration && !installation::current() && !installation::installed() &&
                 !GetPrivateProfileIntW(L"Kairos", L"skipInstall", 0, preferences.c_str()))
                 showDialog(DialogMode::Install);
+            if (!saliendo && enBandeja && groups[Security].fields[closeToTrayField].value) {
+                ShowWindow(hwnd, SW_HIDE);
+                // El aviso se muestra una sola vez por usuario.
+                if (!GetPrivateProfileIntW(L"Kairos", L"trayNotice", 0, preferences.c_str()) &&
+                    tray(hwnd, NIM_MODIFY, L"Este equipo puede seguir recibiendo asistencia. Para abrir o salir, "
+                                           L"usá el ícono de Kairos Remote en la bandeja."))
+                    WritePrivateProfileStringW(L"Kairos", L"trayNotice", L"1", preferences.c_str());
+                return 0;
+            }
             DestroyWindow(hwnd);
             return 0;
         case WM_CLIPBOARDUPDATE:
@@ -602,6 +636,10 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             syncClipboard(hwnd);
             return 0;
         case WM_APP_ESTADO:
+            if (enBandeja && leer_vista().codigo != codigoBandeja) {
+                codigoBandeja = leer_vista().codigo;
+                tray(hwnd, NIM_MODIFY);
+            }
             if (deviceUpdate(hwnd)) InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         case WM_APP_SESION:
@@ -829,9 +867,37 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             else if (wp == 'C' && (GetKeyState(VK_CONTROL) & 0x8000) != 0) copiar_codigo(hwnd);
             return 0;
         case kTray:
-            if (lp == WM_LBUTTONUP || lp == WM_RBUTTONUP) {
-                ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+            if (lp == WM_LBUTTONUP || lp == WM_LBUTTONDBLCLK) {
+                if (IsIconic(hwnd) || !IsWindowVisible(hwnd)) ShowWindow(hwnd, SW_SHOWMAXIMIZED);
                 SetForegroundWindow(hwnd);
+            } else if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU) {
+                HMENU menuBandeja = CreatePopupMenu();
+                if (!menuBandeja) return 0;
+                AppendMenuW(menuBandeja, MF_STRING, kMenuAbrir, L"Abrir Kairos Remote");
+                const bool puedeCopiar = leer_vista().codigo && !groups[Privacy].fields[1].value;
+                AppendMenuW(menuBandeja, MF_STRING | (puedeCopiar ? 0 : MF_GRAYED), kMenuCopiar, L"Copiar mi ID");
+                AppendMenuW(menuBandeja, MF_SEPARATOR, 0, nullptr);
+                AppendMenuW(menuBandeja, MF_STRING, kMenuSalir, L"Salir");
+                SetMenuDefaultItem(menuBandeja, kMenuAbrir, FALSE);
+                POINT p{};
+                GetCursorPos(&p);
+                SetForegroundWindow(hwnd);  // sin esto el menú no se cierra al hacer clic afuera
+                const UINT elegido = TrackPopupMenu(menuBandeja, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+                                                    p.x, p.y, 0, hwnd, nullptr);
+                DestroyMenu(menuBandeja);
+                PostMessageW(hwnd, WM_NULL, 0, 0);
+                if (elegido == kMenuAbrir) {
+                    ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+                    SetForegroundWindow(hwnd);
+                } else if (elegido == kMenuCopiar) {
+                    copyCode(hwnd, leer_vista().codigo);
+                } else if (elegido == kMenuSalir) {
+                    if (leer_sesion().rol != Rol::Ninguno &&
+                        MessageBoxW(hwnd, L"Hay una sesión de asistencia en curso. Si salís, se corta.\n\n¿Salir igual?",
+                                    L"Kairos Remote", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return 0;
+                    saliendo = true;
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                }
             }
             return 0;
         case WM_DESTROY:
@@ -843,7 +909,8 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             measurements.clear();
             for (auto& row : formats) for (auto& format : row) format.reset();
             leaveDevices(hwnd);
-            if (background) tray(hwnd, NIM_DELETE);
+            if (enBandeja) tray(hwnd, NIM_DELETE);
+            enBandeja = false;
             watchClipboard(hwnd, EstadoSesion{});
             terminar_sesion();
             PostQuitMessage(0);
@@ -1061,7 +1128,9 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
     SendMessageW(destinationPassword, EM_SETLIMITTEXT, 129, 0);
     oldEdit = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(destinationPassword, GWLP_WNDPROC,
                                                          reinterpret_cast<LONG_PTR>(homeEditProc)));
-    if (!background || !tray(hwnd, NIM_ADD)) ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+    g_msgBarraTareas = RegisterWindowMessageW(L"TaskbarCreated");
+    enBandeja = tray(hwnd, NIM_ADD);
+    if (!background || !enBandeja) ShowWindow(hwnd, SW_SHOWMAXIMIZED);
     UpdateWindow(hwnd);
 
     g_principal = hwnd;

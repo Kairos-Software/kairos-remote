@@ -91,7 +91,7 @@ fun main() {
     prueba("Lector: rechaza enseguida lo que no es Kairos") {
         rechaza { Protocolo.Lector().agregar("GET / HTTP/1.1".toByteArray()) }
         rechaza { Protocolo.Lector().agregar(byteArrayOf(0x4B, 0x52, 2)) }          // versión
-        rechaza { Protocolo.Lector().agregar(byteArrayOf(0x4B, 0x52, 1, 11)) }      // tipo desconocido
+        rechaza { Protocolo.Lector().agregar(byteArrayOf(0x4B, 0x52, 1, 13)) }      // tipo desconocido
         rechaza { Protocolo.Lector().agregar(byteArrayOf(0x4B, 0x52, 1, 0)) }
         rechaza { Protocolo.Lector().agregar(byteArrayOf(0x4B, 0x52, 1, 5, 1)) }    // más de 4 MiB
         rechaza { Protocolo.Lector().agregar(byteArrayOf(0x4B, 0x52, 1, 5, 0, 0x40, 0, 1)) }
@@ -288,6 +288,123 @@ fun main() {
                 "texto ", "texto " + "x".repeat(65), "atras 1", "formatear", "x".repeat(5000),
                 "deslizar 300 " + List(402) { "0.5" }.joinToString(" ")))
             igual(null, CodigoAccion.decodificar(t))
+    }
+    prueba("FEATURE_FLOW: negociación, versión anterior y bits desconocidos") {
+        val p = Protocolo.solicitud(SESION, 123456789, 7, funciones = Protocolo.FEATURE_FLOW)
+        igual("3001", hex(p).takeLast(4))
+        igual(1, Protocolo.leerSolicitud(p).funciones)
+        igual(0, Protocolo.leerSolicitud(Protocolo.solicitud(SESION, 123456789, 7)).funciones)
+        val a = Protocolo.aceptacion(SESION, 1, funciones = 1)
+        igual("2001", hex(a).takeLast(4))
+        igual(1, Protocolo.leerAceptacion(a + Protocolo.codificar(4 to 3)).funciones)
+        igual(0, Protocolo.leerAceptacion(a + Protocolo.codificar(4 to 2)).funciones)
+        rechaza { Protocolo.leerSolicitud(p + Protocolo.codificar(6 to "mal")) }
+    }
+    prueba("VIDEO_ACK acumulativo, secuencia cero de Windows y CURSOR") {
+        val prefijo = "0a100102030405060708090a0b0c0d0e0f10"
+        igual(prefijo, hex(Protocolo.videoAck(SESION, 0)))
+        val ack = Protocolo.videoAck(SESION, 300)
+        igual(prefijo + "10ac02", hex(ack))
+        val cursor = Protocolo.cursor(SESION, 2, 65535, 300, true)
+        igual(prefijo + "100218ffff0320ac022801", hex(cursor))
+        val lector = Protocolo.Lector()
+        lector.agregar(Protocolo.trama(11, ack) + Protocolo.trama(12, cursor))
+        igual(300L, Protocolo.leerVideoAck(lector.siguiente()!!.second).second)
+        val c = Protocolo.leerCursor(lector.siguiente()!!.second)
+        check(c.sesion.contentEquals(SESION) && c.forma == 2 && c.x == 65535 && c.y == 300 && c.visible)
+        check(!Protocolo.leerCursor(Protocolo.cursor(SESION, 0, 0, 0, false)).visible)
+    }
+    prueba("Flujo: sesiones, campos y coordenadas inválidos") {
+        rechaza { Protocolo.leerVideoAck(Protocolo.codificar(1 to ByteArray(16))) }
+        rechaza { Protocolo.leerVideoAck(Protocolo.codificar(1 to SESION, 2 to "X")) }
+        val fijo = Protocolo.codificar(1 to SESION) + desdeHex("1500000000")
+        rechaza { Protocolo.leerVideoAck(fijo) }
+        rechaza { Protocolo.leerCursor(fijo) }
+        for (campo in listOf(2 to 16, 3 to 65536, 4 to 65536, 5 to 2))
+            rechaza { Protocolo.leerCursor(Protocolo.codificar(1 to SESION, campo)) }
+        rechaza { Protocolo.leerCursor(Protocolo.codificar(1 to byteArrayOf(1))) }
+        check(runCatching { Protocolo.videoAck(SESION, -1) }.isFailure)
+        check(runCatching { Protocolo.cursor(SESION, -1, 0, 0, true) }.isFailure)
+    }
+    prueba("Ventana de 2 a 8, acuses futuros y vencimiento a los 4 s") {
+        val t = ControlTasa(8000, 0)
+        for (i in 1L..8L) {
+            igual(ControlTasa.Paso.ENVIAR, t.paso(i))
+            t.enviado(i, i, 1000)
+        }
+        t.acuse(9, 10)
+        t.acuse(8, 2)
+        igual(ControlTasa.Paso.ESPERAR, t.paso(11))
+        t.acuse(7, 100)
+        igual(ControlTasa.Paso.ENVIAR, t.paso(500))
+        t.enviado(9, 500, 1000)
+        igual(ControlTasa.Paso.ESPERAR, t.paso(500))
+        t.acuse(7, 4000)
+        igual(ControlTasa.Paso.ESPERAR, t.paso(4099))
+        igual(ControlTasa.Paso.RECUPERAR, t.paso(4100))
+        igual(ControlTasa.Paso.ENVIAR, t.paso(4101))
+        check(runCatching { t.enviado(9, 4200, 1) }.isFailure)
+        check(runCatching { t.enviado(10, 4200, -1) }.isFailure)
+        check(runCatching { ControlTasa(0, 0) }.isFailure)
+    }
+    prueba("Tasa: 400 ms de cola, recuperación gradual y techo") {
+        val t = ControlTasa(8000, 0)
+        t.enviado(0, 0, 1); t.acuse(0, 50)
+        igual(8000, t.evaluar(1000))
+        t.enviado(1, 1000, 1000); t.acuse(1, 1450)
+        igual(6800, t.evaluar(2000))
+        for (i in 2L..5L) {
+            t.enviado(i, i * 1000, 1000); t.acuse(i, i * 1000 + 50)
+            t.evaluar((i + 1) * 1000)
+            if (i == 3L) igual(7480, t.kbps)
+        }
+        igual(8000, t.kbps)
+    }
+    prueba("Tasa: la entrega acumulada protege la calidad y se respeta el mínimo") {
+        val t = ControlTasa(8000, 0)
+        t.enviado(0, 0, 1); t.acuse(0, 50); t.evaluar(1000)
+        t.enviado(1, 1000, 500000); t.enviado(2, 1010, 500000); t.acuse(2, 1450)
+        igual(7200, t.evaluar(2000))
+        for (i in 3L..30L) {
+            val ahora = (i - 1) * 1000
+            t.enviado(i, ahora, 1000); t.acuse(i, ahora + 500); t.evaluar(ahora + 1000)
+        }
+        igual(1000, t.kbps)
+    }
+    val fila = mapOf("codigo" to 123456789, "nombre" to "Óptica", "alias" to "Caja", "en_linea" to true,
+        "bateria" to 0, "cargando" to false, "tiene_clave" to true, "vinculado" to true, "extra" to "nuevo")
+    prueba("Equipos v2: solo propios, búsqueda, batería nula y lista vacía") {
+        val e = Equipo.leer(2, listOf(fila, fila + ("vinculado" to false))).single()
+        check(e.tieneClave && e.enLinea && e.bateria == 0 && e.cargando == false)
+        check(e.coincide("óPT") && e.coincide("caja") && e.coincide("123 456") && !e.coincide("otro"))
+        igual(null, Equipo.leer(2, listOf(fila + ("bateria" to null))).single().bateria)
+        igual(0, Equipo.leer(2, emptyList()).size)
+        igual(500, Equipo.leer(2, List(500) { fila + ("codigo" to 100000000 + it) }).size)
+    }
+    prueba("Equipos v2: rechaza IDs, versiones, tipos, duplicados y batería inválidos") {
+        for (campo in listOf("codigo" to "123456789", "codigo" to 1, "en_linea" to 1, "tiene_clave" to null,
+                "bateria" to -1, "bateria" to 101, "cargando" to 0, "vinculado" to null, "nombre" to 2))
+            check(runCatching { Equipo.leer(2, listOf(fila + campo)) }.isFailure)
+        check(runCatching { Equipo.leer(1, listOf(fila)) }.isFailure)
+        check(runCatching { Equipo.leer(2, listOf(fila, fila)) }.isFailure)
+        check(runCatching { Equipo.leer(2, List(501) { fila }) }.isFailure)
+    }
+    prueba("Versiones numéricas: nueva, igual, anterior e inválidas") {
+        check(Paquete.masNueva("0.10.0", "0.9.99"))
+        check(!Paquete.masNueva("0.5.0", "0.5.0"))
+        check(!Paquete.masNueva("0.5.9", "0.5.10"))
+        for (v in listOf("", "1", "0.5", "1..2", "1.-1.0", "1.0.0x", "1.0.0.1", "1.99999999999.0"))
+            check(runCatching { Paquete.masNueva(v, "0.5.0") }.isFailure)
+    }
+    prueba("Descarga: SHA-256, truncamiento, exceso y alteración") {
+        val hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        val p = Paquete("0.5.1", hash, 3)
+        val copia = java.io.ByteArrayOutputStream()
+        p.verificar("abc".byteInputStream(), copia)
+        igual("abc", copia.toString("UTF-8"))
+        for (datos in listOf("", "ab", "abcd", "abd")) check(runCatching { p.verificar(datos.byteInputStream()) }.isFailure)
+        check(runCatching { Paquete("0.5.1", "x".repeat(64), 3) }.isFailure)
+        check(runCatching { Paquete("0.5.1", hash, 0) }.isFailure)
     }
     println("$pruebas pruebas, $fallas fallas")
     exitProcess(if (fallas == 0) 0 else 1)

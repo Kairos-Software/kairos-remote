@@ -39,6 +39,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\probar-todo.ps1
 | JDK | Microsoft OpenJDK 17 | `C:\Program Files\Microsoft\jdk-17*` | Gradle y SDK de Android | GPL-2.0 + Classpath |
 | Android cmdline-tools | 24.0 (SHA-1 verificado), incluye el «Android CLI» (`android.exe`) | `D:\Android\Sdk\cmdline-tools\latest` | Instalar paquetes del SDK (`android --no-metrics sdk install ...`; sdkmanager está obsoleto) | Términos del SDK de Android: https://developer.android.com/studio/terms |
 | Paquetes de Android | `scripts/android-paquetes.txt`: platform-tools, platforms/android-36, build-tools/36.0.0, ndk/29.0.14206865 (r29), cmake/3.31.6 | `D:\Android\Sdk` | App Android y motor por JNI | Ídem |
+| Android platform-tools (adb) | 37.0.3 (`adb` 1.0.41) | `D:\Android\Sdk\platform-tools`, en el PATH del usuario (entrada 050) | Instalar y probar la app en un celular por USB (`scripts\android-usb.ps1`) | Ídem |
+| Gradle | [9.9.4](https://services.gradle.org/distributions/gradle-9.9.4-bin.zip) · 10/12/2026 · SHA-256 oficial verificado `b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b` | `%LOCALAPPDATA%\KairosRemote\herramientas\gradle-9.9.4`, `bin` en el PATH del usuario (entrada 050) | A disposición del propietario y de Codex para probar Android. La app no lo usa: se compila con `app_movil\compilar.ps1` | Apache-2.0 |
+
+**Variables del usuario de Windows (entrada 050)**, para que las encuentren Codex, PowerShell y cualquier terminal nueva (las ya abiertas hay que cerrarlas):
+- `JAVA_HOME` = `C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`;
+- `ANDROID_HOME` y `ANDROID_SDK_ROOT` = `D:\Android\Sdk`;
+- `PATH` del usuario con `D:\Android\Sdk\platform-tools` y `%LOCALAPPDATA%\KairosRemote\herramientas\gradle-9.9.4in`.
+
+**Probar Android en un celular por USB:** ver «Android por USB» en scripts/README.md.
 
 Las bibliotecas que se compilan dentro del producto (Mbed TLS, libvpx, nanopb), con hash y licencia, están en [motor/DEPENDENCIAS.md](../motor/DEPENDENCIAS.md).
 

@@ -4,7 +4,24 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 049 · Claude (con ChatGPT/Codex) · 2026-12-29
+**Actualizado:** entrada 050 · Claude (con ChatGPT/Codex) · 2026-12-29
+
+**Novedad 050 (Windows 0.5.7, Android 0.5.0):**
+- **Windows sigue disponible al cerrar, como AnyDesk o TeamViewer:**
+  - ícono permanente en la bandeja, con el ID;
+  - la X oculta la ventana y el equipo sigue conectado al relay;
+  - menú del ícono con Abrir, Copiar mi ID y Salir (pide confirmar si hay una sesión en curso);
+  - opción «Seguir disponible al cerrar» en Ajustes → Seguridad, activada por omisión.
+- **Android al nivel de Windows:**
+  - espera en segundo plano activada por omisión, con notificación fija (estado e ID) y los botones Abrir y Salir;
+  - fluidez como Windows: VIDEO_ACK, CURSOR, ventana de 2 a 8 cuadros, tasa adaptable y barra con resolución, Mbps y FPS;
+  - Mis equipos, con «Agregar este equipo a mi cuenta» y agregar otros por ID;
+  - Buscar actualizaciones, a mano y cada 6 h, con SHA-256 verificado; Android pide confirmar la instalación.
+- **API:** `/api/v1/actualizacion` acepta `{"arquitectura": "android"}`.
+- **Herramientas para probar Android por USB:**
+  - `adb`, JDK 17 y Gradle 9.9.4 en el PATH del usuario, para el propietario y para Codex;
+  - `scriptsndroid-usb.ps1` y `scripts\Probar Android por USB.cmd`.
+
 
 **Novedad 049 (panel web):**
 - **Crear, modificar y eliminar** desde el panel:
@@ -140,7 +157,7 @@
 - Instalación por usuario sin elevación (039).
 
 **Próximo paso:**
-1. Que el propietario revise el panel nuevo (diseño y eliminaciones) en kairosremote.grupokairosarg.com.
+1. Que el propietario pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
 2. Que el propietario pruebe la 0.5.6 con dos PC y pase una captura de la barra del visor (resolución, Mbps y FPS). Si con eso todavía no alcanza, el paso siguiente es la conexión directa en la misma red (LAN) y después UDP.
 3. Llevar el flujo a Android (VIDEO_ACK, CURSOR, codificador por hardware) y seguir la lista del propietario (entrada 041):
    - portapapeles de texto y archivos;
@@ -2184,4 +2201,50 @@ Falla el cliente Android contra el relay  (OperationalError: server closed the c
   - La falla vino de PostgreSQL de desarrollo, que en ese momento también usaba Codex desde otra copia (entrada 050). Esta entrada no toca Android, el relay ni el motor. La corrida completa se repite en la entrada 050.
 Límites, riesgos o pendientes: los motores de Windows no se volvieron a compilar en esta entrada, porque no cambiaron. La migración 0012 ya no recrea roles iniciales que se hayan eliminado.
 Próximo paso: entrada 050 (Windows en la bandeja al cerrar y Android al nivel de Windows).
+
+## 050 · Claude (con ChatGPT/Codex) · Windows en la bandeja al cerrar, Android al nivel de Windows y herramientas para USB
+Pedido del usuario:
+- «quiero que la aplicación de Windows, una vez que se ejecute, si se cierra quede minimizada, así como TeamViewer y AnyDesk, así se puede seguir conectado»;
+- qué más se puede incorporar, a partir de AnyDesk, TeamViewer, RustDesk y Remotto;
+- «ahora hacé lo mismo con Android, así como está Windows»;
+- «publicá todo en la VPS y en Descargas»;
+- que Android SDK platform-tools, Java SDK y Gradle queden accesibles para Codex, para probar las apps en su celular por USB.
+
+Decisiones del propietario: ninguna nueva (pidió explícitamente la instalación de las herramientas y la publicación).
+
+Cambios y archivos:
+- **Claude · Windows 0.5.7:**
+  - `app_windows/src/principal.cpp`:
+    - ícono de bandeja siempre presente, con el ID en la descripción y menú Abrir, Copiar mi ID y Salir;
+    - WM_CLOSE oculta la ventana si está activada «Seguir disponible al cerrar», con un aviso la primera vez (`trayNotice`);
+    - «Salir» pide confirmación si hay una sesión en curso;
+    - el ícono vuelve con `TaskbarCreated`.
+  - `preferences.inc`: opción `closeToTray` en Seguridad, activada por omisión.
+  - `settings_ui.inc`: las secciones con cuatro opciones reparten la altura.
+  - Pruebas en `motor/tests/test_ui.cpp`: opción activada por omisión, texto del ícono, y cerrar con el ícono oculta sin destruir la ventana.
+  - Versión 0.5.7 en `marca.rc`, `motor/CMakeLists.txt`, `installation.cpp` y `test_install.cpp`. Actualizado `app_windows/README.md`.
+- **Codex (copia aparte, revisada e integrada por Claude) · Android 0.5.0:**
+  - `ServicioRemoto.kt` y `Registro.kt`: espera por omisión, presencia en segundo plano, notificación con Abrir y Salir, y `stopWithTask=false`.
+  - `Flujo.kt`, `Pantalla.kt`, `Visor.kt`, `Relay.kt`, `Protocolo.kt` y `Sesiones.kt`: FEATURE_FLOW, VIDEO_ACK, CURSOR, control de tasa como `flujo.h` y estadísticas en la barra.
+  - `MisEquipos.kt`, `Equipos.kt`, `Panel.kt` y `Ajustes.kt`: Mis equipos y vinculación explícita.
+  - `Actualizaciones.kt` y `Paquete.kt`: consulta a mano y cada 6 h (JobService), SHA-256, proveedor propio de solo lectura para el APK e instalador con confirmación.
+  - `compilar.ps1` escribe `KairosRemote-android.version`. `api/views.py` acepta `android`.
+  - Pruebas: `app_movil/pruebas/` y `api/tests/test_actualizacion.py`.
+- **Claude · herramientas:**
+  - Gradle 9.9.4 (services.gradle.org, 10/12/2026, SHA-256 oficial verificado `b2e94884…9f9b`) en `%LOCALAPPDATA%\KairosRemote\herramientas\gradle-9.9.4`.
+  - Variables del usuario: `JAVA_HOME` (JDK 17.0.21), `ANDROID_HOME` y `ANDROID_SDK_ROOT` (`D:\Android\Sdk`), y en el PATH `platform-tools` (adb 37.0.3) y Gradle.
+  - `scripts/android-usb.ps1` y `scripts/Probar Android por USB.cmd`.
+  - Documentado en `docs/HERRAMIENTAS.md`, `scripts/README.md` y `AGENTS.md`.
+
+Pruebas ejecutadas y resultado real:
+- `probar-todo.ps1` con Windows y Android integrados: `TODO OK` (24 pasos). Panel `Ran 223 tests … OK`; Android `40 pruebas, 0 fallas` y `Ran 12 tests … OK` contra el relay; motores vista y win7, x86 y x64: `100% tests passed … out of 10` cada uno, compatibles con Vista y 7.
+- `scripts/android-usb.ps1` y la documentación se escribieron después de esa corrida (no cambian código probado): el analizador de PowerShell no informa errores y sin celular conectado avisa «No hay ningún celular conectado».
+- Gradle: `gradle --version` → 9.9.4 con el JVM 17.0.21.
+
+Límites, riesgos o pendientes:
+- **Sin probar en equipos reales:** la bandeja de Windows en un escritorio real (en esta PC corre la 0.5.6 instalada) y todo Android en un teléfono (notificación, Salir, MediaProjection, fluidez, Mis equipos e instalación de la actualización).
+- Android 7 a 9 sigue sin sesiones por TLS 1.3.
+- El complemento de control queda en 0.4.1.
+
+Próximo paso: el propietario prueba Android por USB y Windows 0.5.7. Después: transferencia de archivos, acceso sin supervisión como servicio de Windows y conexión directa en la misma red.
 

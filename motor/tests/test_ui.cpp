@@ -155,6 +155,9 @@ void testPreferences() {
     settingsOpen = true;
     selected = General;
     CHECK(!pendingPreferences() && savedName.empty());
+    // Entrada 050: por omisión, cerrar la ventana deja la app en la bandeja; el ícono muestra el ID.
+    CHECK(groups[Security].fields[closeToTrayField].value == 1);
+    CHECK(textoBandeja(12345678) == L"Kairos Remote · ID 012 345 678" && textoBandeja(0) == L"Kairos Remote");
     changePreference(0);
     CHECK(pendingPreferences() && !groups[General].fields[0].value);
     changePreference(0);
@@ -553,6 +556,17 @@ int main(int argc, char** argv) {
     testPreferences();
     testPaste();
     testDevicePage();
+    {  // Entrada 050: con el ícono en la bandeja, cerrar oculta la ventana y la app sigue conectada.
+        discardPreferences();
+        settingsOpen = false;
+        ShowWindow(g_principal, SW_SHOWNOACTIVATE);
+        enBandeja = true;
+        SendMessageW(g_principal, WM_CLOSE, 0, 0);
+        CHECK(IsWindow(g_principal) && !IsWindowVisible(g_principal));
+        groups[Security].fields[closeToTrayField].value = 0;  // con la opción apagada, cerrar sale
+        ShowWindow(g_principal, SW_SHOWNOACTIVATE);
+        enBandeja = false;
+    }
     DestroyWindow(g_principal);
     if (homeFont) DeleteObject(homeFont);
     GdiplusShutdown(token);

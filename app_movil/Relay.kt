@@ -31,6 +31,8 @@ class ClienteRelay(
         fun aceptada(permisos: Int) {}
         fun rechazada(motivo: Int) {}
         fun video(v: Protocolo.Video) {}
+        fun acuse(secuencia: Long) {}
+        fun cursor(c: Protocolo.Cursor) {}
         /** La sesión o la solicitud terminó del otro lado (o se cortó la conexión). */
         fun cerrada(motivo: Int, porCorte: Boolean) {}
         /** Texto del portapapeles del otro equipo (solo con el permiso de portapapeles). */
@@ -69,6 +71,9 @@ class ClienteRelay(
         private set
     @Volatile var pedidos = 0
         private set
+    @Volatile var flujo = false
+        private set
+    private var confirmado = -1L
     private var secuencia = 0L
     // Fotogramas que esperan salir: con la red lenta no se acumulan (se pide un cuadro clave).
     private val videosEnCola = java.util.concurrent.ConcurrentHashMap.newKeySet<ByteArray>()
@@ -123,10 +128,20 @@ class ClienteRelay(
             sesion = s
             destino = codigoDestino
             permisos = 0
+            flujo = false
             rol = Rol.PIDIENDO
             c.put(Protocolo.trama(Protocolo.SESSION_REQUEST,
-                Protocolo.solicitud(s, codigoDestino, Protocolo.PERM_PEDIDOS, prueba)))
+                Protocolo.solicitud(s, codigoDestino, Protocolo.PERM_PEDIDOS, prueba, Protocolo.FEATURE_FLOW)))
             return true
+        }
+    }
+
+    /** Se llama desde la superficie del visor, solo para imágenes efectivamente presentadas. */
+    fun mostrado(id: ByteArray, numero: Long) {
+        synchronized(candado) {
+            if (!flujo || rol != Rol.VIENDO || !esMia(id) || numero <= confirmado) return
+            cola?.put(Protocolo.trama(Protocolo.VIDEO_ACK, Protocolo.videoAck(id, numero)))
+            confirmado = numero
         }
     }
 
@@ -172,7 +187,10 @@ class ClienteRelay(
             val p = concedidos and pedidos
             val c = cola
             if (rol != Rol.PREGUNTANDO || c == null || p and Protocolo.PERM_VER == 0) return false
-            c.put(Protocolo.trama(Protocolo.SESSION_ACCEPT, Protocolo.aceptacion(sesion, p, Protocolo.PLATAFORMA_ANDROID)))
+            c.put(Protocolo.trama(Protocolo.SESSION_ACCEPT, Protocolo.aceptacion(sesion, p,
+                funciones = if (flujo) Protocolo.FEATURE_FLOW else 0)))
+            // Una pantalla táctil no tiene puntero global. Ocultar cualquier forma anterior del visor.
+            if (flujo) c.put(Protocolo.trama(Protocolo.CURSOR, Protocolo.cursor(sesion, 0, 0, 0, false)))
             rol = Rol.ASISTIDO
             permisos = p
             secuencia = 0
@@ -192,12 +210,15 @@ class ClienteRelay(
      * Fotograma VP8 de la pantalla. false si no se envió: sin sesión, o con la red atrasada y un
      * fotograma que no es clave (entonces quien codifica tiene que pedir un cuadro clave).
      */
-    fun enviarVideo(ancho: Int, alto: Int, clave: Boolean, datos: ByteArray): Boolean {
+    fun enviarVideo(ancho: Int, alto: Int, clave: Boolean, datos: ByteArray,
+                    alEnviar: (Long) -> Unit = {}): Boolean {
         synchronized(candado) {
             val c = cola
             if (rol != Rol.ASISTIDO || c == null) return false
-            if (!clave && videosEnCola.size >= MAX_VIDEOS_EN_COLA) return false
+            if (!flujo && !clave && videosEnCola.size >= MAX_VIDEOS_EN_COLA) return false
+            if (flujo && videosEnCola.size >= 8) return false
             val t = Protocolo.trama(Protocolo.VIDEO, Protocolo.video(sesion, ++secuencia, ancho, alto, clave, datos))
+            alEnviar(secuencia)
             videosEnCola += t
             c.put(t)
             return true
@@ -334,6 +355,7 @@ class ClienteRelay(
                             sesion = m.sesion
                             tecnico = m.tecnico
                             pedidos = m.permisos
+                            flujo = m.funciones != 0
                             permisos = 0
                         }
                     }
@@ -347,6 +369,8 @@ class ClienteRelay(
                 val ok = synchronized(candado) {
                     (rol == Rol.PIDIENDO && esMia(m.sesion)).also { mia ->
                         if (mia) {
+                            flujo = m.funciones != 0
+                            confirmado = -1
                             rol = if (ver) Rol.VIENDO else Rol.NINGUNO
                             permisos = m.permisos
                         }
@@ -370,6 +394,14 @@ class ClienteRelay(
             Protocolo.VIDEO -> {
                 val m = Protocolo.leerVideo(carga)
                 if (rol == Rol.VIENDO && esMia(m.sesion)) oyente.video(m)
+            }
+            Protocolo.VIDEO_ACK -> {
+                val (id, numero) = Protocolo.leerVideoAck(carga)
+                if (flujo && rol == Rol.ASISTIDO && esMia(id)) oyente.acuse(numero)
+            }
+            Protocolo.CURSOR -> {
+                val m = Protocolo.leerCursor(carga)
+                if (flujo && rol == Rol.VIENDO && esMia(m.sesion)) oyente.cursor(m)
             }
             Protocolo.INPUT -> {
                 val e = Protocolo.leerInput(carga)

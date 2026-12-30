@@ -25,7 +25,9 @@ Group groups[] = {
     {L"Seguridad", {
         SWITCH("accept", "Aceptar solicitudes", "Al apagarlo, también se bloquea el acceso con contraseña."),
         {L"configureAccess", L"Acceso sin confirmación", L"Definí una contraseña exclusiva para este equipo.", {L"Configurar"}, 0},
-        {L"access", L"Permiso sugerido", L"Resalta una opción al recibir una solicitud.", {L"Solo ver", L"Ver y controlar"}, 0}}},
+        {L"access", L"Permiso sugerido", L"Resalta una opción al recibir una solicitud.", {L"Solo ver", L"Ver y controlar"}, 0},
+        // Entrada 050: como AnyDesk o TeamViewer, cerrar la ventana no desconecta el equipo.
+        SWITCH("closeToTray", "Seguir disponible al cerrar", "La X oculta la ventana en la bandeja.")}},
     {L"Privacidad", {
         SWITCH("hide", "Ocultar ID en Inicio", "Reemplazar las cifras por puntos."),
         SWITCH("nocopy", "Impedir copiar el ID", "Desactivar el botón y el atajo Ctrl+C de Inicio.")}},
@@ -42,6 +44,7 @@ Group groups[] = {
 bool settingsOpen = false;
 int selected = General, focused = 0;
 constexpr int startupField = 2, nameField = 3, applyFocus = 4, discardFocus = 5;
+constexpr int closeToTrayField = 3;  // en Seguridad
 RectF groupBox[SectionCount], fieldBox[4], backBox, applyBox, discardBox;
 std::wstring preferences, settingsMessage, savedName, draftName, systemName;
 bool isInstalled = false;
@@ -74,7 +77,8 @@ void loadPreferences() {
     for (auto& group : groups) for (auto& field : group.fields) {
         if (!field.key || !field.values[1]) continue;
         const int fallback = &field == &groups[Security].fields[0] ?
-            !GetPrivateProfileIntW(L"Kairos", L"block", 0, preferences.c_str()) : 0;
+            !GetPrivateProfileIntW(L"Kairos", L"block", 0, preferences.c_str()) :
+            &field == &groups[Security].fields[closeToTrayField] ? 1 : 0;
         const UINT n = GetPrivateProfileIntW(L"Kairos", field.key, fallback, preferences.c_str());
         field.value = n < 5 && field.values[n] ? static_cast<int>(n) : fallback;
     }
