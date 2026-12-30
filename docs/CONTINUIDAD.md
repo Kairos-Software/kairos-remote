@@ -2314,3 +2314,8 @@ Límites, riesgos o pendientes:
 
 Próximo paso: el propietario prueba la 0.6.0 y asigna dueño a los clientes existentes. Después, la etapa B.
 
+
+Despliegue (pedido del propietario), en 0bd040e:
+- Respaldo `20261230-024613` (18 tablas). Migraciones `dispositivos.0013_cliente_propietario` y `relay.0005_sesion_nota` aplicadas.
+- Se reiniciaron gunicorn y el relay (el relay cambió): las sesiones en curso se cortaron y las apps se reconectan solas. Servicios activos, `/salud/` ok, el 8443 responde con TLS 1.3 y sigue en firewalld. `/api/v1/sesiones/nota` sin token responde 401.
+- Descargas sirve Windows 0.6.0 (`d17de496…` x86 y `ce241c1d…` x64), con los hashes de lo descargado iguales a los locales. Android sigue en 0.5.0.
