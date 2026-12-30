@@ -2346,3 +2346,8 @@ Límites, riesgos o pendientes:
 - Después de «Bloquear», el técnico no puede escribir la contraseña hasta que exista el servicio de Windows (etapa C).
 Próximo paso: el propietario prueba la 0.7.0. Después, la etapa C (servicio de Windows: inicio de sesión, ventanas de permisos de administrador, Ctrl+Alt+Supr, reinicio y reconexión).
 
+
+Despliegue (pedido del propietario), en 7c8e07d:
+- Respaldo `20261230-042553` (18 tablas), sin migraciones.
+- Se reiniciaron gunicorn y el relay (el relay cambió): las sesiones en curso se cortaron y las apps se reconectan solas. Servicios activos, `/salud/` ok, el 8443 responde con TLS 1.3 y sigue en firewalld.
+- Descargas sirve Windows 0.7.0 (`d4c73ce2…` x86 y `b7a36252…` x64), con los hashes de lo descargado iguales a los locales.
