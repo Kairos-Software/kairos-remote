@@ -34,6 +34,8 @@ bool load_access(const std::wstring&, uint32_t code, uint8_t proof[32]) {
 }
 
 bool benchmark = false;
+volatile LONG privacyAvailable = 0;
+bool test_privacy_available() { return InterlockedCompareExchange(&privacyAvailable, 0, 0) != 0; }
 volatile LONG stillCapture = 0;
 volatile LONG movingCapture = 0;  // entrada 041: imágenes que cambian, para el control de flujo
 volatile LONG pasted = 0;
@@ -114,6 +116,9 @@ HANDLE fakeGetClipboardData(UINT) { return clipboardBlock; }
 namespace {
 void test_events() {
     for (const kr_frame_header& h : {kr_frame_header{KR_FRAME_INPUT, KR_MAX_INPUT_PAYLOAD + 1},
+                                    kr_frame_header{KR_FRAME_MONITORS, KR_MAX_DESKTOP_PAYLOAD + 1},
+                                    kr_frame_header{KR_FRAME_SYSTEM, KR_MAX_DESKTOP_PAYLOAD + 1},
+                                    kr_frame_header{KR_FRAME_PRIVACY, KR_MAX_DESKTOP_PAYLOAD + 1},
                                     kr_frame_header{KR_FRAME_CHAT, KR_MAX_CHAT_PAYLOAD + 1},
                                     kr_frame_header{KR_FRAME_FILE, KR_MAX_FILE_PAYLOAD + 1},
                                     kr_frame_header{KR_FRAME_CLIPBOARD, KR_MAX_CLIPBOARD_PAYLOAD + 1}}) {
@@ -121,6 +126,24 @@ void test_events() {
         LectorTramas reader;
         CHECK(kr_frame_encode_header(&h, header, sizeof header) == KR_OK);
         CHECK(!reader.agregar(header, sizeof header) && reader.error());
+    }
+    {
+        INPUT native[128]{};
+        const kr_rect mainScreen{0, 0, 1920, 1080}, left{-1280, -80, 0, 944}, both{-1280, -80, 1920, 1080};
+        kr_msg_input move{};
+        move.kind = KR_INPUT_MOUSE_MOVE;
+        move.x = 34567;
+        move.y = 23456;
+        CHECK(build_inputs(move, native, mainScreen, mainScreen) && native[0].mi.dx == 34567 && native[0].mi.dy == 23456);
+        CHECK(build_inputs(move, native, both, both) && native[0].mi.dx == 34567 && native[0].mi.dy == 23456);
+        CHECK(!build_inputs(move, native, left, mainScreen));
+        move.x = move.y = 65535;
+        CHECK(build_inputs(move, native, left, both) && native[0].mi.dx * 3200 / 65536 == 1279 &&
+              native[0].mi.dy * 1160 / 65536 == 1023);
+        move.x = move.y = 0;
+        CHECK(build_inputs(move, native, mainScreen, both) && native[0].mi.dx * 3200 / 65536 == 1280 &&
+              native[0].mi.dy * 1160 / 65536 == 80);
+        CHECK(!privacy_expired(4999, 0) && privacy_expired(5000, 0) && privacy_expired(4999, 0xffffffffu));
     }
     const RECT rect{50, 100, 151, 201};
     kr_msg_input m{};
@@ -135,7 +158,7 @@ void test_events() {
     CHECK(!build_inputs(m, events));
     m.button = 3;
     CHECK(build_inputs(m, events) == 1 && events[0].mi.dy == 65535 &&
-          events[0].mi.dwFlags == (MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE | MOUSEEVENTF_MIDDLEDOWN));
+          events[0].mi.dwFlags == (MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE | MOUSEEVENTF_VIRTUALDESK | MOUSEEVENTF_MIDDLEDOWN));
     Pressed state;
     state.record(m);
     m.kind = KR_INPUT_KEY_DOWN;
@@ -423,6 +446,103 @@ void test_file_worker() {
     CHECK(take_finished(ended));
 }
 
+// Sin ganchos ni acciones de sistema reales en el binario de prueba.
+void test_desktop_sharing(kr_msg_session_request request) {
+    request.features = KR_FEATURE_MONITORS | KR_FEATURE_SYSTEM | KR_FEATURE_PRIVACY;
+    for (uint32_t rights : {1u, 3u}) {
+        request.session_id[0] ^= static_cast<uint8_t>(rights);
+        transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);
+        wait_until([] { return leer_sesion().rol == Rol::Preguntado; });
+        responder_solicitud(rights, leer_sesion().generation);
+        start_sharing(leer_sesion().generation);
+        kr_msg_session_accept grant{};
+        expect(KR_FRAME_SESSION_ACCEPT, grant, kr_msg_decode_session_accept);
+        auto read = [](uint8_t type, uint32_t op) {
+            kr_msg_desktop result{};
+            std::printf("escritorio: esperando trama %u, operación %u\n", static_cast<unsigned>(type), op);
+            expect(type, result, [type](const uint8_t* data, size_t size, kr_msg_desktop* m) {
+                return kr_msg_decode_desktop(type, data, size, m);
+            });
+            CHECK(result.op == op);
+            return result;
+        };
+        const auto list = read(KR_FRAME_MONITORS, KR_MONITOR_LIST);
+        CHECK(list.count == 2 && list.selected == 1 && list.monitors[1].left == -1280);
+        auto command = [&](uint8_t type, uint32_t op, uint32_t index = 0, uint32_t revision = 0) {
+            kr_msg_desktop m{};
+            std::memcpy(m.session_id, grant.session_id, 16);
+            m.op = op;
+            m.selected = index;
+            m.revision = revision;
+            transmit(type, m, [type](const kr_msg_desktop* cmd, uint8_t* buf, size_t size, size_t* n) {
+                return kr_msg_encode_desktop(type, cmd, buf, size, n);
+            });
+        };
+        command(KR_FRAME_SYSTEM, KR_SYSTEM_LOCK);
+        command(KR_FRAME_SYSTEM, KR_SYSTEM_LOGOFF);
+        command(KR_FRAME_PRIVACY, KR_PRIVACY_ENABLE);
+        if (rights & KR_PERM_CONTROL) {
+            read(KR_FRAME_SYSTEM, KR_SYSTEM_FAILED);
+            read(KR_FRAME_SYSTEM, KR_SYSTEM_FAILED);
+            read(KR_FRAME_PRIVACY, KR_PRIVACY_UNAVAILABLE);
+            InterlockedExchange(&privacyAvailable, 1);
+            command(KR_FRAME_PRIVACY, KR_PRIVACY_ENABLE);
+            read(KR_FRAME_PRIVACY, KR_PRIVACY_ON);
+            command(KR_FRAME_PRIVACY, KR_PRIVACY_KEEPALIVE);
+            const DWORD start = GetTickCount();
+            uint8_t type = 0;
+            std::vector<uint8_t> body;
+            CHECK(read_frame(6500, type, body) && type == KR_FRAME_PRIVACY);
+            kr_msg_desktop off{};
+            CHECK(kr_msg_decode_desktop(type, body.data(), body.size(), &off) == KR_OK && off.op == KR_PRIVACY_OFF);
+            const DWORD elapsed = GetTickCount() - start;
+            CHECK(elapsed >= 4900 && elapsed <= 6500);
+            std::printf("privacidad simulada: apagada tras %lu ms sin datos del técnico\n", elapsed);
+            command(KR_FRAME_PRIVACY, KR_PRIVACY_ENABLE);
+            read(KR_FRAME_PRIVACY, KR_PRIVACY_ON);
+            command(KR_FRAME_PRIVACY, KR_PRIVACY_DISABLE);
+            read(KR_FRAME_PRIVACY, KR_PRIVACY_OFF);
+            InterlockedExchange(&privacyAvailable, 0);
+            CHECK(update_session_options({true, 30, 4000, false, false}));
+            read(KR_FRAME_PRIVACY, KR_PRIVACY_DENIED);
+            command(KR_FRAME_PRIVACY, KR_PRIVACY_ENABLE);
+            read(KR_FRAME_PRIVACY, KR_PRIVACY_DENIED);
+        }
+        // Si se reenviaron acciones sin permiso, la próxima trama no será la lista esperada.
+        command(KR_FRAME_MONITORS, KR_MONITOR_SELECT, 3, list.revision);
+        command(KR_FRAME_MONITORS, KR_MONITOR_SELECT, 2, list.revision);
+        CHECK(read(KR_FRAME_MONITORS, KR_MONITOR_LIST).selected == 2);
+        displays_changed();
+        const auto updated = read(KR_FRAME_MONITORS, KR_MONITOR_LIST);
+        CHECK(updated.revision != list.revision && updated.selected == 1);
+        command(KR_FRAME_MONITORS, KR_MONITOR_SELECT, 2, list.revision);
+        command(KR_FRAME_MONITORS, KR_MONITOR_SELECT, 0, updated.revision);
+        CHECK(read(KR_FRAME_MONITORS, KR_MONITOR_LIST).selected == 0);
+        if (rights == 1) {
+            // La misma imagen estática y el mismo tamaño también deben arrancar con clave al cambiar.
+            InterlockedExchange(&stillCapture, 1);
+            kr_msg_video first{};
+            expect(KR_FRAME_VIDEO, first, kr_msg_decode_video);
+            CHECK(first.keyframe);
+            command(KR_FRAME_MONITORS, KR_MONITOR_SELECT, 1, updated.revision);
+            uint8_t type = 0;
+            std::vector<uint8_t> body;
+            do {
+                CHECK(read_frame(1500, type, body));
+            } while (type == KR_FRAME_VIDEO);
+            CHECK(type == KR_FRAME_MONITORS);
+            kr_msg_video next{};
+            expect(KR_FRAME_VIDEO, next, kr_msg_decode_video);
+            CHECK(next.keyframe && next.sequence > first.sequence);
+            InterlockedExchange(&stillCapture, 0);
+        }
+        terminar_sesion();
+        kr_msg_close close{};
+        expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
+        CHECK(update_session_options({true, 30, 4000}));
+    }
+}
+
 // Entrada 048: con poca tasa elegida la resolución ya no baja (en la 046 pasaba al 50 % y el texto quedaba
 // ilegible): siempre la completa en pantallas normales.
 void test_flow_scaling(kr_msg_session_request request) {
@@ -656,6 +776,32 @@ void test_sessions() {
         wait_until([] { return leer_sesion().rol == Rol::Viendo; });
         CHECK(leer_sesion().platform == reply.platform && leer_sesion().flujo == flujo);
         const uint32_t generation = leer_sesion().generation;
+        CHECK(!send_desktop(generation + 1, KR_SYSTEM_LOCK));
+        CHECK(!send_desktop(generation, KR_PRIVACY_ON));
+        CHECK(!send_desktop(generation, KR_MONITOR_SELECT, 2, 1));
+        if (!flujo) {
+            CHECK(!send_desktop(generation, KR_PRIVACY_ENABLE));
+            CHECK(!send_desktop(generation, KR_SYSTEM_LOGOFF));
+        } else {
+            kr_msg_desktop list{};
+            std::memcpy(list.session_id, reply.session_id, 16);
+            list.count = 2;
+            list.op = KR_MONITOR_LIST;
+            list.selected = list.revision = 1;
+            list.monitors[0] = {0, 0, 1280, 720};
+            list.monitors[1] = {-1280, 0, 0, 720};
+            transmit(KR_FRAME_MONITORS, list, [](const kr_msg_desktop* m, uint8_t* data, size_t size, size_t* n) {
+                return kr_msg_encode_desktop(KR_FRAME_MONITORS, m, data, size, n);
+            });
+            wait_until([] { return leer_sesion().screens.count == 2; });
+            CHECK(!send_desktop(generation, KR_MONITOR_SELECT, 3, 1));
+            CHECK(send_desktop(generation, KR_MONITOR_SELECT, 2, 1));
+            kr_msg_desktop choice{};
+            expect(KR_FRAME_MONITORS, choice, [](const uint8_t* data, size_t size, kr_msg_desktop* m) {
+                return kr_msg_decode_desktop(KR_FRAME_MONITORS, data, size, m);
+            });
+            CHECK(choice.op == KR_MONITOR_SELECT && choice.selected == 2 && choice.revision == 1);
+        }
         {
             kr_msg_cursor puntero{};
             std::memcpy(puntero.session_id, reply.session_id, 16);
@@ -777,6 +923,7 @@ void test_sessions() {
         kr_msg_close close{};
         expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
     }
+    if (!benchmark) test_desktop_sharing(request);
     if (!benchmark) test_flow_sharing(request);
     if (!benchmark) test_flow_scaling(request);
     transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);

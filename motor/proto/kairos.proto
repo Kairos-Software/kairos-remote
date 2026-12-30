@@ -51,6 +51,9 @@ enum Feature {
   FEATURE_FLOW = 1;
   FEATURE_FILES = 2;
   FEATURE_CHAT = 4;
+  FEATURE_MONITORS = 8;
+  FEATURE_PRIVACY = 16;
+  FEATURE_SYSTEM = 32;
 }
 
 // Sistema del equipo que acepta (entrada 038): el técnico adapta el teclado y los botones.
@@ -168,4 +171,13 @@ message FileTransfer {
   uint32 offset = 4;  // tamaño al iniciar, desplazamiento en bloque y acuse
   bytes data = 5;     // nombre UTF-8, bloque o SHA-256
   uint32 parent = 6;  // id de carpeta previa o 0 para la raíz
+}
+
+// Tramas 15 a 17. Cada operación pertenece a una sola trama y dirección.
+message Desktop {
+  bytes session_id = 1;
+  uint32 op = 2;
+  uint32 selected = 3; // 0 = todas. Pantallas desde 1, principal primero
+  uint32 revision = 4; // topología vigente, también en la selección
+  bytes rectangles = 5; // hasta 16 rectángulos (izquierda, arriba, derecha, abajo), int16 big-endian
 }

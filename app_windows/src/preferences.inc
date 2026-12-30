@@ -30,7 +30,8 @@ Group groups[] = {
         SWITCH("closeToTray", "Seguir disponible al cerrar", "La X oculta la ventana en la bandeja.")}},
     {L"Privacidad", {
         SWITCH("hide", "Ocultar ID en Inicio", "Reemplazar las cifras por puntos."),
-        SWITCH("nocopy", "Impedir copiar el ID", "Desactivar el botón y el atajo Ctrl+C de Inicio.")}},
+        SWITCH("nocopy", "Impedir copiar el ID", "Desactivar el botón y el atajo Ctrl+C de Inicio."),
+        SWITCH("privacyMode", "Permitir modo privacidad", "El técnico con control puede ocultar la pantalla y bloquear la entrada local.")}},
     {L"Pantalla", {
         {L"quality", L"Calidad", L"Tasa de video al compartir esta pantalla.", {L"Equilibrada · 8 Mbps", L"Alta · 14 Mbps", L"Ahorro · 3 Mbps"}, 0},
         {L"captureFps", L"Cuadros por segundo", L"Máximo al compartir. Las imágenes repetidas se omiten.", {L"30 FPS", L"20 FPS", L"15 FPS", L"60 FPS", L"Automático · hasta 60"}, 0}}},
@@ -44,6 +45,7 @@ Group groups[] = {
 bool settingsOpen = false;
 int selected = General, focused = 0;
 constexpr int startupField = 2, nameField = 3, applyFocus = 4, discardFocus = 5;
+constexpr int privacyModeField = 2;  // en Privacidad
 constexpr int closeToTrayField = 3;  // en Seguridad
 RectF groupBox[SectionCount], fieldBox[4], backBox, applyBox, discardBox;
 std::wstring preferences, settingsMessage, savedName, draftName, systemName;
@@ -69,7 +71,8 @@ SessionOptions sessionOptions(int Option::*source = &Option::value) {
     // El orden guarda compatibilidad con los Ajustes ya guardados (0 = 30 FPS); 60 FPS desde la entrada 044.
     constexpr uint32_t fps[] = {30, 20, 15, 60, 60}, kbps[] = {8000, 14000, 3000};  // entrada 045: más tasa, texto nítido
     return {groups[Security].fields[0].*source != 0, fps[groups[Display].fields[1].*source],
-            kbps[groups[Display].fields[0].*source], groups[Display].fields[1].*source == 4};
+            kbps[groups[Display].fields[0].*source], groups[Display].fields[1].*source == 4,
+            groups[Privacy].fields[privacyModeField].*source != 0};
 }
 
 void loadPreferences() {
@@ -78,7 +81,8 @@ void loadPreferences() {
         if (!field.key || !field.values[1]) continue;
         const int fallback = &field == &groups[Security].fields[0] ?
             !GetPrivateProfileIntW(L"Kairos", L"block", 0, preferences.c_str()) :
-            &field == &groups[Security].fields[closeToTrayField] ? 1 : 0;
+            (&field == &groups[Security].fields[closeToTrayField] ||
+             &field == &groups[Privacy].fields[privacyModeField]) ? 1 : 0;
         const UINT n = GetPrivateProfileIntW(L"Kairos", field.key, fallback, preferences.c_str());
         field.value = n < 5 && field.values[n] ? static_cast<int>(n) : fallback;
     }

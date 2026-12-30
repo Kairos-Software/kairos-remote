@@ -650,8 +650,12 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (deviceUpdate(hwnd)) InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
+        case WM_DISPLAYCHANGE:
+            displays_changed();
+            return 0;
         case WM_APP_SESION:
-            alCambiarSesion(hwnd, wp);
+            if (wp >= 100) desktopNotice(static_cast<uint32_t>(wp - 100), static_cast<uint32_t>(lp));
+            else alCambiarSesion(hwnd, wp);
             return 0;
         case WM_SIZE:
             syncDevices(hwnd);

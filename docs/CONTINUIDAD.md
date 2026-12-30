@@ -4,7 +4,18 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 051 · Claude (con ChatGPT/Codex) · 2026-12-30
+**Actualizado:** entrada 052 · Claude (con ChatGPT/Codex) · 2026-12-30
+
+**Novedad 052 (Windows 0.7.0, etapa B):**
+- **Varios monitores:** el asistido manda su lista de pantallas y el técnico elige «Pantalla 1 / 2 / … / Todas». La captura, el control (`MOUSEEVENTF_VIRTUALDESK`) y el puntero siguen al monitor elegido. Con un monitor, todo igual que antes.
+- **Modo privacidad** (con permiso de control):
+  - pantalla negra excluida de la captura (`WDA_EXCLUDEFROMCAPTURE`, Windows 10 2004 o posterior; si no, «no disponible»);
+  - bloqueo del teclado y el mouse locales con ganchos de bajo nivel, sin bloquear lo inyectado ni Ctrl+Alt+Supr;
+  - se apaga sola a los 5 s sin datos del técnico;
+  - opción «Permitir modo privacidad» en Ajustes → Privacidad, activada por omisión.
+- **Bloquear y cerrar la sesión de Windows** desde la barra del técnico (cerrar sesión pide confirmación).
+- **Compatibilidad:** funciones 8, 16 y 32 y tramas 15 a 17, negociadas. Las apps anteriores siguen igual.
+
 
 **Novedad 051 (Windows 0.6.0 y panel):**
 - **Panel con alcance por usuario:** un administrador (superusuario o rol Administrador) ve todo. Los demás ven solo los equipos agregados a su cuenta, los clientes que crearon y las sesiones de sus equipos (`dispositivos/alcance.py`). Los clientes existentes quedaron sin dueño: un administrador se lo asigna en Clientes → editar.
@@ -171,7 +182,7 @@
 - Instalación por usuario sin elevación (039).
 
 **Próximo paso:**
-1. Que el propietario pruebe Windows 0.6.0 entre dos PC (archivos, chat y nota), asigne dueño a los clientes existentes y pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
+1. Que el propietario pruebe Windows 0.7.0 entre dos PC (archivos, chat, nota, monitores, privacidad, bloquear y cerrar sesión), asigne dueño a los clientes existentes y pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
 2. Que el propietario pruebe la 0.5.6 con dos PC y pase una captura de la barra del visor (resolución, Mbps y FPS). Si con eso todavía no alcanza, el paso siguiente es la conexión directa en la misma red (LAN) y después UDP.
 3. Llevar el flujo a Android (VIDEO_ACK, CURSOR, codificador por hardware) y seguir la lista del propietario (entrada 041):
    - portapapeles de texto y archivos;
@@ -2319,3 +2330,19 @@ Despliegue (pedido del propietario), en 0bd040e:
 - Respaldo `20261230-024613` (18 tablas). Migraciones `dispositivos.0013_cliente_propietario` y `relay.0005_sesion_nota` aplicadas.
 - Se reiniciaron gunicorn y el relay (el relay cambió): las sesiones en curso se cortaron y las apps se reconectan solas. Servicios activos, `/salud/` ok, el 8443 responde con TLS 1.3 y sigue en firewalld. `/api/v1/sesiones/nota` sin token responde 401.
 - Descargas sirve Windows 0.6.0 (`d17de496…` x86 y `ce241c1d…` x64), con los hashes de lo descargado iguales a los locales. Android sigue en 0.5.0.
+
+## 052 · Claude (con ChatGPT/Codex) · Windows 0.7.0: varios monitores, modo privacidad, bloquear y cerrar sesión
+Pedido del usuario: «Sí, arrancá» (etapa B propuesta al cerrar la entrada 051).
+Decisiones del propietario: ninguna nueva.
+Cambios y archivos (Codex, en una copia aparte; revisado e integrado por Claude):
+- `app_windows/src/desktop.inc` (nuevo): monitores (`EnumDisplayMonitors`, hasta 16, revisión para descartar elecciones viejas, `WM_DISPLAYCHANGE`), modo privacidad en un hilo propio (cubierta con `SetWindowDisplayAffinity` cargada dinámicamente y verificada desde la compilación 19041, ganchos `WH_KEYBOARD_LL` y `WH_MOUSE_LL` que descartan lo no inyectado, vigilancia de 5 s, se apaga en el escritorio seguro o al cambiar los monitores) y acciones de sistema (`LockWorkStation` y `ExitWindowsEx(EWX_LOGOFF)`).
+- `motor/src/capture_gdi.cpp`: captura de una región del escritorio virtual. `control.h`: coordenadas sobre el escritorio virtual. `sesion.cpp` y `sesion_ui.inc`: selector, botón Privacidad, menús Sistema y Opciones (en anchos chicos). `preferences.inc`: opción `privacyMode`, activada por omisión.
+- Protocolo: mensaje `Desktop`, tramas 15 a 17, funciones 8, 16 y 32. El relay controla sesión, dirección, funciones, permiso de control, índices, tamaño y frecuencia (`relay/protocolo.py`, `relay/servidor.py`).
+- Pruebas: `test_control.cpp` (vigilancia real con cubierta simulada, reactivación y apagado), `test_messages.cpp`, `test_ui.cpp`, `test_video.cpp` y `relay/tests/test_herramientas.py`. Versión 0.7.0.
+Pruebas ejecutadas y resultado real: `probar-todo.ps1` → `TODO OK` (24 pasos). Panel `Ran 239 tests … OK`; Android `40 pruebas, 0 fallas` y `Ran 12 tests … OK`; los cuatro motores `100% tests passed … out of 11`, compatibles con Vista y 7. En la copia de Codex, `app` e `instalacion` fallaban por DPAPI («error de Windows 2») también con la 0.6.0; en la copia principal pasan.
+Límites, riesgos o pendientes:
+- Sin probar con dos PC ni con dos monitores reales. No se ejecutaron un bloqueo ni un cierre de sesión de Windows de verdad.
+- La pantalla negra requiere Windows 10 2004 o posterior.
+- Después de «Bloquear», el técnico no puede escribir la contraseña hasta que exista el servicio de Windows (etapa C).
+Próximo paso: el propietario prueba la 0.7.0. Después, la etapa C (servicio de Windows: inicio de sesión, ventanas de permisos de administrador, Ctrl+Alt+Supr, reinicio y reconexión).
+

@@ -67,7 +67,10 @@ typedef enum kr_frame_type {
     KR_FRAME_CURSOR = 12,    /* entrada 041: solo con KR_FEATURE_FLOW negociado */
     KR_FRAME_CHAT = 13,
     KR_FRAME_FILE = 14,
-    KR_FRAME_TYPE_MAX = KR_FRAME_FILE
+    KR_FRAME_MONITORS = 15,
+    KR_FRAME_PRIVACY = 16,
+    KR_FRAME_SYSTEM = 17,
+    KR_FRAME_TYPE_MAX = KR_FRAME_SYSTEM
 } kr_frame_type;
 
 typedef struct kr_frame_header {
@@ -170,7 +173,28 @@ typedef struct kr_msg_session_request {
 #define KR_FEATURE_FLOW 1u
 #define KR_FEATURE_FILES 2u
 #define KR_FEATURE_CHAT 4u
-#define KR_FEATURES_KNOWN (KR_FEATURE_FLOW | KR_FEATURE_FILES | KR_FEATURE_CHAT)
+#define KR_FEATURE_MONITORS 8u
+#define KR_FEATURE_PRIVACY 16u
+#define KR_FEATURE_SYSTEM 32u
+#define KR_FEATURES_KNOWN (KR_FEATURE_FLOW | KR_FEATURE_FILES | KR_FEATURE_CHAT | KR_FEATURE_MONITORS | KR_FEATURE_PRIVACY | KR_FEATURE_SYSTEM)
+
+#define KR_MAX_MONITORS 16u
+#define KR_MAX_DESKTOP_PAYLOAD 192u
+enum {
+    KR_MONITOR_LIST = 1, KR_MONITOR_SELECT,
+    KR_PRIVACY_ENABLE, KR_PRIVACY_DISABLE, KR_PRIVACY_KEEPALIVE,
+    KR_PRIVACY_OFF, KR_PRIVACY_ON, KR_PRIVACY_UNAVAILABLE, KR_PRIVACY_DENIED,
+    KR_SYSTEM_LOCK, KR_SYSTEM_LOGOFF, KR_SYSTEM_LOCKED, KR_SYSTEM_LOGGING_OFF, KR_SYSTEM_FAILED
+};
+typedef struct kr_rect { int32_t left, top, right, bottom; } kr_rect;
+typedef struct kr_msg_desktop {
+    uint8_t session_id[KR_SESSION_ID_SIZE];
+    uint32_t op, selected, revision, count;
+    kr_rect monitors[KR_MAX_MONITORS]; /* índice 1 = monitors[0], siempre la principal */
+} kr_msg_desktop;
+KR_API kr_status kr_msg_encode_desktop(uint8_t type, const kr_msg_desktop* m, uint8_t* out, size_t capacity, size_t* written);
+KR_API kr_status kr_msg_decode_desktop(uint8_t type, const uint8_t* data, size_t size, kr_msg_desktop* m);
+KR_API kr_status kr_capturer_open_rect(const kr_rect* area, kr_capturer** out);
 
 KR_API kr_status kr_access_proof(const char* password_utf8, size_t size, uint32_t target_code, uint8_t out[32]);
 

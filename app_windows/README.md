@@ -1,6 +1,6 @@
 # App de Windows · Kairos Remote
 
-Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). La versión 0.6.0 registra el equipo automáticamente y permite asistir por relay a equipos Windows y Android (entrada 039).
+Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). La versión 0.7.0 registra el equipo automáticamente y permite asistir por relay a equipos Windows y Android (entrada 039).
 
 ## Qué hace hoy
 
@@ -19,8 +19,8 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
    - Resaltado y cursor de mano al pasar el mouse. Recientes y Favoritos muestran su estado vacío; F2 abre Ajustes.
 6. **Sesiones remotas**. Después del alta se conecta al relay por TLS 1.3 en el puerto 8443, envía PING y se reconecta ante cortes.
    - **Dar asistencia**. Ingresá el ID y, si corresponde, la contraseña. Conectar pide ver, controlar, compartir el portapapeles y transferir archivos. Podés cancelar mientras esperás. El visor indica «Control» o «Solo ver» y permite finalizar.
-   - **Recibir asistencia**. El aviso identifica al técnico e indica lo que solicita. «Aceptar» concede los permisos solicitados salvo archivos si no se activó esa opción, «Solo ver» concede únicamente la imagen y «Rechazar» o Esc cancela. La barra roja permanece visible durante la sesión y permite finalizarla, también cuando se entró con contraseña.
-   - **Imagen**. En Windows 8 o posterior se intenta duplicar el monitor principal por DXGI. Si no está disponible, se pierde el acceso o la pantalla está rotada, se usa GDI, también en Vista y 7. El cursor forma parte de la imagen. VP8 usa por defecto 30 cuadros/s y 4000 kbps. Se omiten imágenes idénticas y capturas con un envío pendiente. Tras tres segundos sin un cuadro clave se fuerza uno en el próximo cambio. La red decodifica fuera de la interfaz y el visor toma la última imagen disponible con doble búfer.
+   - **Recibir asistencia**. El aviso identifica al técnico e indica lo que solicita. «Aceptar» concede los permisos solicitados salvo archivos si no se activó esa opción, «Solo ver» concede únicamente la imagen y «Rechazar» o Esc cancela. La barra roja permite finalizar la sesión incluso con acceso por contraseña. El modo privacidad la cubre temporalmente en el equipo asistido.
+   - **Imagen**. En Windows 8 o posterior se intenta duplicar el monitor principal por DXGI. Si no está disponible, se pierde el acceso o la pantalla está rotada, se usa GDI, también en Vista y 7. Con flujo negociado el cursor viaja por separado. VP8 usa por defecto 30 cuadros/s y 8000 kbps. Se omiten imágenes idénticas y capturas con un envío pendiente. Sin flujo, tras tres segundos sin un cuadro clave se fuerza uno en el próximo cambio. La red decodifica fuera de la interfaz y el visor toma la última imagen disponible con doble búfer.
    - **Control**. El visor descuenta la barra y las bandas negras al calcular las coordenadas. Envía movimiento, botones izquierdo, derecho y medio, rueda y teclas virtuales. Al perder el foco libera las entradas pendientes. El equipo asistido las libera también al cortar la sesión.
    - **Portapapeles**. Con permiso se comparten los cambios de texto en ambos sentidos durante la sesión, hasta 262144 bytes UTF-8. Esto incluye información sensible que copies mientras está activa. «Solo ver» lo deja desactivado. Copiá el texto después de aceptar. La ventana principal recibe los avisos aunque el visor tenga el foco. Si el registro falla se consulta el número de secuencia. Se reintenta la apertura sin bloquear la interfaz y se difiere el control recibido mientras Windows escribe el texto. No se comparte el contenido previo a la sesión. Android puede impedir la lectura cuando la app está en segundo plano.
 
@@ -33,6 +33,15 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
 | Dado de baja | El panel respondió 403 al alta. Se vuelve a consultar cada 5 minutos |
 | Rechazado | Otra respuesta inesperada (400, 401...). Se reintenta cada 5 minutos |
 | Error local | No se pudo crear o guardar la identidad |
+
+## Pantallas, privacidad y sistema (0.7.0, entrada 052)
+
+La barra del visor ofrece las herramientas que negocian ambos extremos. En ventanas angostas se agrupan en **Opciones**. Con Windows 0.6.0 o anterior y con Android 0.5.0 se conserva el funcionamiento anterior.
+
+- **Pantalla 1** es la principal. Si hay más de una, elegí otra o **Todas**, también en «Solo ver». Al conectar o quitar un monitor se vuelve a la principal. GDI captura las áreas adicionales. El puntero y los clics se ajustan a la selección aunque haya pantallas a la izquierda o arriba. El video se reduce si supera unos 4,2 millones de píxeles.
+- **Privacidad** requiere control concedido. La pantalla local muestra «Un técnico está trabajando en este equipo» y se bloquean el teclado y el mouse físicos. El técnico puede desactivarla con el mismo botón. **Ctrl+Alt+Supr** abre el escritorio seguro local. Se retira la cubierta al finalizar o cortar, perder control, cambiar la configuración de pantallas o pasar 5 segundos sin datos del técnico.
+- En **Ajustes → Privacidad → Permitir modo privacidad** se puede impedir su uso. La preferencia `privacyMode` está activada por omisión. La cubierta requiere Windows 10 versión 2004 o posterior, exclusión de captura verificada y ambos ganchos instalados. Si falla algún requisito se informa el motivo al técnico.
+- **Sistema → Bloquear** requiere control. Esta versión no puede escribir una contraseña en la pantalla de bloqueo. **Cerrar sesión de Windows** pide confirmación al técnico antes de solicitar el cierre de programas y de la sesión del usuario. Se pueden perder los cambios sin guardar. Es distinto de cerrar la cuenta del panel en Mis equipos.
 
 ## Archivos, chat y nota (0.6.0, entrada 051)
 
@@ -148,7 +157,7 @@ El equipo aparece en la vista Equipos del panel como «Sin asignar» y «En lín
 ## Pendiente
 
 - Servicio de Windows con identidad por máquina.
-- Transferencia de archivos y varios monitores (hoy solo el principal).
+- Validación física con varios monitores, privacidad, bloqueo y cierre de Windows en equipos de prueba.
 - Cifrado de punta a punta entre los dos equipos (hoy el TLS termina en el relay).
 - Probar entre dos PC distintas y contra el relay de la VPS.
 - Probar en Vista y 7 reales.

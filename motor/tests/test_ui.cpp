@@ -172,6 +172,19 @@ void testPreferences() {
     changePreference(0);
     changePreference(2);
     selected = Privacy;
+    CHECK(sessionOptions().privacyMode);
+    {
+        EstadoSesion request;
+        request.features = KR_FEATURE_SYSTEM | KR_FEATURE_PRIVACY;
+        request.permisos = KR_PERM_VIEW;
+        CHECK(!desktopConsent(request));
+        request.permisos |= KR_PERM_CONTROL;
+        CHECK(desktopConsent(request) && std::wcsstr(desktopConsent(request), L"ocultar"));
+        request.features = KR_FEATURE_FLOW | KR_FEATURE_FILES | KR_FEATURE_CHAT;
+        CHECK(!desktopConsent(request));
+    }
+    changePreference(privacyModeField);
+    CHECK(!sessionOptions(&Option::draft).privacyMode);
     changePreference(0);
     selected = Display;
     changePreference(0);
@@ -234,6 +247,7 @@ void testPreferences() {
     CHECK(nombre_visible() == utf8(draftName));
     loadPreferences();
     CHECK(savedName == L"Recepción 東京 \U0001f4bb" && savedName == draftName);
+    CHECK(!sessionOptions().privacyMode);
     CHECK(!sessionOptions().accept && groups[Privacy].fields[0].value && groups[Security].fields[2].value);
     CHECK(GetPrivateProfileIntW(L"Otra", L"conservar", 0, preferences.c_str()) == 7);
     CHECK(GetPrivateProfileIntW(L"Kairos", L"skipInstall", 0, preferences.c_str()) == 1);

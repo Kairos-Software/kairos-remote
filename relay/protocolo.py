@@ -27,7 +27,12 @@ PERM_TODOS = 31
 FUNCION_FLUJO = 1
 FUNCION_ARCHIVOS = 2
 FUNCION_CHAT = 4
-FUNCIONES_CONOCIDAS = FUNCION_FLUJO | FUNCION_ARCHIVOS | FUNCION_CHAT
+FUNCION_MONITORES = 8
+FUNCION_PRIVACIDAD = 16
+FUNCION_SISTEMA = 32
+FUNCIONES_CONOCIDAS = (FUNCION_FLUJO | FUNCION_ARCHIVOS | FUNCION_CHAT |
+                       FUNCION_MONITORES | FUNCION_PRIVACIDAD | FUNCION_SISTEMA)
+MAX_ESCRITORIO = 192
 MAX_CHAT = 8000
 MAX_BLOQUE = 32768
 
@@ -47,6 +52,12 @@ class Tipo(enum.IntEnum):
     CURSOR = 12
     CHAT = 13
     FILE = 14
+    MONITORS = 15
+    PRIVACY = 16
+    SYSTEM = 17
+
+
+ESCRITORIO = {Tipo.MONITORS: FUNCION_MONITORES, Tipo.PRIVACY: FUNCION_PRIVACIDAD, Tipo.SYSTEM: FUNCION_SISTEMA}
 
 
 class Rechazo(enum.IntEnum):
@@ -107,7 +118,7 @@ def leer_cabecera(datos: bytes):
     if datos[2] != VERSION:
         raise ErrorProtocolo('versión no soportada')
     tipo = datos[3]
-    if not Tipo.HELLO <= tipo <= Tipo.FILE:
+    if not Tipo.HELLO <= tipo <= Tipo.SYSTEM:
         raise ErrorProtocolo('tipo de trama desconocido')
     longitud = struct.unpack('>I', datos[4:8])[0]
     if longitud > MAX_CARGA:
@@ -437,3 +448,27 @@ def leer_archivo(carga: bytes):
     _entero(c, 4, 1 << 31)
     _entero(c, 6)
     return _sesion(c)
+
+
+def leer_escritorio(tipo, carga):
+    """Devuelve sesión, operación, índice, revisión y cantidad de pantallas."""
+    if len(carga) > MAX_ESCRITORIO:
+        raise ErrorProtocolo('mensaje de escritorio demasiado largo')
+    c = campos(carga, enteros=(2, 3, 4))
+    op, indice, revision, rects = _entero(c, 2), _entero(c, 3, 16), _entero(c, 4), _bytes(c, 5)
+    cantidad = len(rects) // 8
+    if tipo == Tipo.MONITORS:
+        if not revision or op not in (1, 2) or len(rects) % 8 or cantidad > 16:
+            raise ErrorProtocolo('lista de monitores inválida')
+        if op == 1:
+            if not cantidad or indice > cantidad or rects[:4] != bytes(4):
+                raise ErrorProtocolo('monitor principal o índice inválido')
+            for x, y, derecha, abajo in struct.iter_unpack('>hhhh', rects):
+                if x >= derecha or y >= abajo:
+                    raise ErrorProtocolo('rectángulo vacío o invertido')
+        elif rects:
+            raise ErrorProtocolo('selección con rectángulos')
+    elif (indice or revision or rects or
+          not (tipo == Tipo.PRIVACY and 3 <= op <= 9 or tipo == Tipo.SYSTEM and 10 <= op <= 14)):
+        raise ErrorProtocolo('acción de escritorio inválida')
+    return _sesion(c), op, indice, revision, cantidad

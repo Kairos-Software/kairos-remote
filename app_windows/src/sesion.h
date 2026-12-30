@@ -29,7 +29,9 @@ struct EstadoSesion {
     std::wstring quien;       // equipo asistido: "111 222 333 · NOMBRE", verificado por el relay
     uint32_t permisos = 0;    // pedidos (Preguntado) o concedidos (Viendo, Compartiendo)
     uint32_t platform = KR_PLATFORM_UNSPECIFIED;  // sistema remoto al recibir SESSION_ACCEPT
-    uint32_t features = 0;
+    uint32_t features = 0;    // solicitadas en el aviso, negociadas en la sesión activa
+    kr_msg_desktop screens{};
+    uint32_t privacy = KR_PRIVACY_OFF;
     bool flujo = false;       // entrada 041: KR_FEATURE_FLOW negociado (acuse de video y puntero aparte)
     std::wstring aviso;       // resultado para mostrar (rechazo, fin, corte)
     uint32_t avisos = 0;      // aumenta con cada aviso nuevo
@@ -39,6 +41,7 @@ struct SessionOptions {
     bool accept = true;
     uint32_t fps = 30, kbps = 8000;
     bool autoFps = false;  // entrada 047: 60 FPS con actividad (mouse o teclado), 15 en reposo
+    bool privacyMode = true;
 };
 bool update_session_options(SessionOptions options);
 struct ConfigSesiones {
@@ -98,3 +101,17 @@ bool send_files(std::vector<std::wstring> paths, uint32_t generation);
 void cancel_file(bool sending, uint32_t id, uint32_t generation);
 namespace transfer { struct Progress; }
 bool file_progress(transfer::Progress& sending, transfer::Progress& receiving, uint32_t generation);
+
+inline bool desktop_allowed(const EstadoSesion& state, uint8_t type) {
+    if (!active_session(state) || !(state.permisos & KR_PERM_VIEW)) return false;
+    if (type == KR_FRAME_MONITORS) return (state.features & KR_FEATURE_MONITORS) != 0;
+    if (!(state.permisos & KR_PERM_CONTROL)) return false;
+    if (type == KR_FRAME_PRIVACY) return (state.features & KR_FEATURE_PRIVACY) != 0;
+    return type == KR_FRAME_SYSTEM && (state.features & KR_FEATURE_SYSTEM) != 0;
+}
+inline bool valid_selection(const kr_msg_desktop& list, uint32_t index, uint32_t revision) {
+    return list.count && list.count <= KR_MAX_MONITORS && index <= list.count && revision == list.revision;
+}
+inline bool privacy_expired(DWORD now, DWORD last) { return now - last >= 5000; }
+bool send_desktop(uint32_t generation, uint32_t op, uint32_t index = 0, uint32_t revision = 0);
+void displays_changed();

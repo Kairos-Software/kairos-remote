@@ -1,4 +1,5 @@
 import asyncio
+import struct
 from unittest.mock import patch
 
 from relay import protocolo as p
@@ -68,4 +69,39 @@ class ToolsTests(BaseRelay):
         for text in (b'', b'\xff', b'\0', b'a' * 2001):
             with self.assertRaises(p.ErrorProtocolo):
                 p.leer_chat(p.codificar((1, b'x' * 16), (2, text)))
+        await self.terminar()
+
+    async def test_escritorio(self):
+        for request, grant, perms in ((63, 63, 15), (63, 63, 1), (7, 63, 15), (63, 1, 15), (8, 8, 3)):
+            a, b, sid = await self.connect(request, grant, perms)
+            rects = struct.pack('>8h', 0, 0, 1920, 1080, -1280, -80, 0, 944)
+            for kind, ops in ((Tipo.MONITORS, (1, 2)), (Tipo.PRIVACY, range(3, 10)), (Tipo.SYSTEM, range(10, 15))):
+                for op in ops:
+                    extra = [(3, 2), (4, 1), (5, rects if op == 1 else b'')] if op <= 2 else []
+                    data = p.codificar((1, sid), (2, op), *extra)
+                    src, dst = (a, b) if op in (2, 3, 4, 5, 10, 11) else (b, a)
+                    dst.enviar(kind, data)  # dirección equivocada
+                    src.enviar(kind, data)
+                    if request & grant & p.ESCRITORIO[kind] and (op <= 2 or perms & 2):
+                        self.assertEqual(await dst.recibir(), (kind, data))
+            for index, rev in [(3, 1), (1, 2)]:
+                a.enviar(Tipo.MONITORS, p.codificar((1, sid), (2, 2), (3, index), (4, rev)))
+            a.enviar(Tipo.SYSTEM, p.codificar((1, b'x' * 16), (2, 10)))
+            for peer in (a, b, a):
+                peer.enviar(Tipo.PING)
+                self.assertEqual(await peer.recibir(), (Tipo.PING, b''))
+            await self.terminar()
+
+    async def test_escritorio_invalido(self):
+        await self.iniciar()
+        for kind in p.ESCRITORIO:
+            a, _ = await self.presentar(TOKEN_TECNICO)
+            a.enviar_crudo(p.cabecera(kind, MAX_ESPECIAL[kind] + 1))
+            self.assertTrue(await a.cortado())
+        for op, index, rects in [(1, 0, b''), (1, 1, bytes(8)), (1, 1, bytes(7)), (2, 17, b''), (2, 0, bytes(8))]:
+            with self.assertRaises(p.ErrorProtocolo):
+                p.leer_escritorio(Tipo.MONITORS, p.codificar((1, b'x' * 16), (2, op), (3, index), (4, 1), (5, rects)))
+        for kind, op in [(Tipo.PRIVACY, 10), (Tipo.SYSTEM, 9), (Tipo.SYSTEM, 15)]:
+            with self.assertRaises(p.ErrorProtocolo):
+                p.leer_escritorio(kind, p.codificar((1, b'x' * 16), (2, op)))
         await self.terminar()

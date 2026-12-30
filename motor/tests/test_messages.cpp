@@ -396,7 +396,7 @@ void test_flow() {  // entrada 041: funciones negociadas, VIDEO_ACK y CURSOR
     kr_msg_session_accept ac{}, ac2{};
     fill(ac.session_id, KR_SESSION_ID_SIZE, 3);
     ac.granted_permissions = KR_PERM_VIEW;
-    ac.features = KR_FEATURE_FLOW | 8u;
+    ac.features = KR_FEATURE_FLOW | 64u;
     CHECK(kr_msg_encode_session_accept(&ac, buf, sizeof buf, &n) == KR_OK);
     CHECK(kr_msg_decode_session_accept(buf, n, &ac2) == KR_OK && ac2.features == KR_FEATURE_FLOW);
     const uint8_t extra[] = {0x0a, 0x10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0x10, 1, 0x20, 0x7f};
@@ -482,8 +482,8 @@ void test_flow() {  // entrada 041: funciones negociadas, VIDEO_ACK y CURSOR
     CHECK(kr_frame_decode_header(ack_hdr, sizeof ack_hdr, &h) == KR_OK && h.type == KR_FRAME_VIDEO_ACK);
     const uint8_t cur_hdr[] = {'K', 'R', 1, KR_FRAME_CURSOR, 0, 0, 0, 4};
     CHECK(kr_frame_decode_header(cur_hdr, sizeof cur_hdr, &h) == KR_OK && h.type == KR_FRAME_CURSOR);
-    const uint8_t t15[] = {'K', 'R', 1, 15, 0, 0, 0, 4};
-    CHECK(kr_frame_decode_header(t15, sizeof t15, &h) == KR_ERR_TYPE);
+    const uint8_t t18[] = {'K', 'R', 1, 18, 0, 0, 0, 4};
+    CHECK(kr_frame_decode_header(t18, sizeof t18, &h) == KR_ERR_TYPE);
 }
 
 void test_tools() {
@@ -533,6 +533,44 @@ void test_tools() {
     CHECK(kr_msg_encode_file(&file, buffer, sizeof buffer, &n) == KR_ERR_ARGUMENT);
 }
 
+void test_desktop() {
+    kr_msg_desktop m{}, out{};
+    uint8_t buf[KR_MAX_DESKTOP_PAYLOAD]{};
+    size_t n = 0;
+    std::memset(m.session_id, 'x', sizeof m.session_id);
+    m.op = KR_MONITOR_LIST;
+    m.selected = 2;
+    m.revision = 1;
+    m.count = 2;
+    m.monitors[0] = {0, 0, 1920, 1080};
+    m.monitors[1] = {-1280, -80, 0, 944};
+    CHECK(kr_msg_encode_desktop(KR_FRAME_MONITORS, &m, buf, sizeof buf, &n) == KR_OK);
+    const uint8_t tail[] = {0x10,1,0x18,2,0x20,1,0x2a,16,0,0,0,0,7,128,4,56,251,0,255,176,0,0,3,176};
+    CHECK(n == 18 + sizeof tail && !std::memcmp(buf + 18, tail, sizeof tail));
+    CHECK(kr_msg_decode_desktop(KR_FRAME_MONITORS, buf, n, &out) == KR_OK &&
+          out.monitors[1].left == -1280 && out.monitors[1].top == -80 && out.selected == 2);
+    CHECK(kr_msg_decode_desktop(KR_FRAME_MONITORS, buf, n - 1, &out) == KR_ERR_ARGUMENT);
+    CHECK(kr_msg_decode_desktop(KR_FRAME_PRIVACY, buf, n, &out) == KR_ERR_ARGUMENT);
+    CHECK(kr_msg_decode_desktop(KR_FRAME_SYSTEM, buf, sizeof buf + 1, &out) == KR_ERR_TOO_LARGE);
+    buf[21] = 3;
+    CHECK(kr_msg_decode_desktop(KR_FRAME_MONITORS, buf, n, &out) == KR_ERR_ARGUMENT);
+    m.monitors[1].right = -1280;
+    CHECK(kr_msg_encode_desktop(KR_FRAME_MONITORS, &m, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    m.op = KR_MONITOR_SELECT;
+    m.count = 0;
+    m.selected = 17;
+    CHECK(kr_msg_encode_desktop(KR_FRAME_MONITORS, &m, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    m.selected = m.revision = 0;
+    for (uint32_t op = KR_PRIVACY_ENABLE; op <= KR_SYSTEM_FAILED; ++op) {
+        m.op = op;
+        const uint8_t type = static_cast<uint8_t>(op <= KR_PRIVACY_DENIED ? KR_FRAME_PRIVACY : KR_FRAME_SYSTEM);
+        CHECK(kr_msg_encode_desktop(type, &m, buf, sizeof buf, &n) == KR_OK);
+        CHECK(kr_msg_decode_desktop(type, buf, n, &out) == KR_OK && out.op == op);
+        buf[n - 1] = 15;
+        CHECK(kr_msg_decode_desktop(type, buf, n, &out) == KR_ERR_ARGUMENT);
+    }
+}
+
 void test_arguments() {
     uint8_t buf[16] = {1};
     size_t n = 0;
@@ -559,6 +597,7 @@ int main() {
     test_random_input();
     test_flow();
     test_tools();
+    test_desktop();
     test_arguments();
     if (failures == 0) std::printf("OK: todas las pruebas de mensajes\n");
     return failures == 0 ? 0 : 1;

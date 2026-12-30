@@ -559,3 +559,67 @@ extern "C" kr_status kr_msg_decode_file(const uint8_t* data, size_t size, kr_msg
     *m = parsed;
     return KR_OK;
 }
+
+namespace {
+bool valid_desktop(uint8_t type, const kr_msg_desktop& m) {
+    if (all_zero(m.session_id, KR_SESSION_ID_SIZE)) return false;
+    if (type != KR_FRAME_MONITORS) {
+        if (m.selected || m.revision || m.count) return false;
+        if (type == KR_FRAME_PRIVACY) return m.op >= KR_PRIVACY_ENABLE && m.op <= KR_PRIVACY_DENIED;
+        return type == KR_FRAME_SYSTEM && m.op >= KR_SYSTEM_LOCK && m.op <= KR_SYSTEM_FAILED;
+    }
+    if (!m.revision || m.selected > KR_MAX_MONITORS || m.count > KR_MAX_MONITORS) return false;
+    if (m.op == KR_MONITOR_SELECT) return !m.count;
+    if (m.op != KR_MONITOR_LIST || !m.count || m.selected > m.count) return false;
+    for (uint32_t i = 0; i < m.count; ++i) {
+        const auto& r = m.monitors[i];
+        if (r.left < -32768 || r.top < -32768 || r.right > 32767 || r.bottom > 32767 ||
+            r.left >= r.right || r.top >= r.bottom || (!i && (r.left || r.top))) return false;
+    }
+    return true;
+}
+}  // namespace
+
+extern "C" kr_status kr_msg_encode_desktop(uint8_t type, const kr_msg_desktop* m, uint8_t* out,
+                                           size_t capacity, size_t* written) {
+    KR_CHECK_ENCODE_ARGS(m, out, written);
+    if (!valid_desktop(type, *m)) return KR_ERR_ARGUMENT;
+    kairos_v1_Desktop pb = kairos_v1_Desktop_init_zero;
+    std::memcpy(pb.session_id, m->session_id, KR_SESSION_ID_SIZE);
+    pb.op = m->op;
+    pb.selected = m->selected;
+    pb.revision = m->revision;
+    auto put = [&pb](int32_t v) {
+        pb.rectangles.bytes[pb.rectangles.size++] = static_cast<uint8_t>(static_cast<uint16_t>(v) >> 8);
+        pb.rectangles.bytes[pb.rectangles.size++] = static_cast<uint8_t>(v);
+    };
+    for (uint32_t i = 0; i < m->count; ++i) {
+        const auto& r = m->monitors[i];
+        put(r.left); put(r.top); put(r.right); put(r.bottom);
+    }
+    return encode(kairos_v1_Desktop_fields, &pb, out, capacity, written);
+}
+
+extern "C" kr_status kr_msg_decode_desktop(uint8_t type, const uint8_t* data, size_t size, kr_msg_desktop* m) {
+    KR_CHECK_DECODE_ARGS(data, size, m);
+    if (size > KR_MAX_DESKTOP_PAYLOAD) return KR_ERR_TOO_LARGE;
+    kairos_v1_Desktop pb = kairos_v1_Desktop_init_zero;
+    if (decode(kairos_v1_Desktop_fields, &pb, data, size) != KR_OK || pb.rectangles.size % 8 ||
+        pb.rectangles.size > KR_MAX_MONITORS * 8) return KR_ERR_ARGUMENT;
+    kr_msg_desktop parsed{};
+    std::memcpy(parsed.session_id, pb.session_id, KR_SESSION_ID_SIZE);
+    parsed.op = pb.op;
+    parsed.selected = pb.selected;
+    parsed.revision = pb.revision;
+    parsed.count = pb.rectangles.size / 8;
+    const uint8_t* p = pb.rectangles.bytes;
+    auto get = [&p]() -> int32_t {
+        const int v = p[0] * 256 + p[1];
+        p += 2;
+        return v >= 32768 ? v - 65536 : v;
+    };
+    for (uint32_t i = 0; i < parsed.count; ++i) parsed.monitors[i] = {get(), get(), get(), get()};
+    if (!valid_desktop(type, parsed)) return KR_ERR_ARGUMENT;
+    *m = parsed;
+    return KR_OK;
+}

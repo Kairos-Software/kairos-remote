@@ -34,7 +34,7 @@ log = logging.getLogger('kairos.relay')
 
 MAX_CONTROL = 4096
 MAX_ESPECIAL = {Tipo.CLIPBOARD: p.MAX_PORTAPAPELES + 64, Tipo.CHAT: p.MAX_CHAT + 64,
-                Tipo.FILE: p.MAX_BLOQUE + 64}
+                Tipo.FILE: p.MAX_BLOQUE + 64, **dict.fromkeys(p.ESCRITORIO, p.MAX_ESCRITORIO)}
 MAX_INPUT_POR_SEGUNDO = 400
 MAX_FLUJO_POR_SEGUNDO = 240         # por conexión y por tipo (VIDEO_ACK y CURSOR)
 LIMITE_COLA = 16 * 1024 * 1024      # pendiente de envío a partir del cual se corta la conexión
@@ -56,6 +56,7 @@ class Conexion:
         self.solicitudes = collections.deque()
         self.marcas_flujo = {Tipo.VIDEO_ACK: collections.deque(), Tipo.CURSOR: collections.deque()}
         self.cerrada = False
+        self.marcas_escritorio = collections.deque()
         self.inputs = 0           # INPUT recibidos en el segundo en curso
         self.segundo_input = 0.0
 
@@ -91,6 +92,7 @@ class SesionViva:
         self.activa = False
         self.terminada = False
         self.temporizador = None
+        self.revision = self.monitores = 0
         self.descartando = False
         self.archivos = {}  # destino -> cola de bloques y acuses demorados por el transporte
 
@@ -226,6 +228,8 @@ class Relay:
                 self._portapapeles(c, carga)
             elif tipo in (Tipo.CHAT, Tipo.FILE):
                 self._herramientas(c, tipo, carga)
+            elif tipo in p.ESCRITORIO:
+                self._escritorio(c, tipo, carga)
             elif tipo in manejadores:
                 await manejadores[tipo](c, carga)
             else:
@@ -379,6 +383,24 @@ class Relay:
         else:
             await self._terminar(sv, 'rechazada', 'receptor',
                                  tecnico=(Tipo.SESSION_REJECT, p.rechazo(sesion, Rechazo.RECHAZADA)))
+
+    def _escritorio(self, c, tipo, carga):
+        if not self._ventana(c.marcas_escritorio, 30, segundos=1):
+            raise ErrorProtocolo('demasiadas operaciones de escritorio')
+        sesion, op, indice, revision, cantidad = p.leer_escritorio(tipo, carga)
+        sv = self._sesion_de(c, sesion)
+        if not sv or not sv.activa or not sv.concedidos & p.PERM_VER or not sv.funciones & p.ESCRITORIO[tipo]:
+            return
+        if (c is sv.tecnico) != (op in (2, 3, 4, 5, 10, 11)):
+            return
+        if tipo == Tipo.MONITORS:
+            if op == 1:
+                sv.revision, sv.monitores = revision, cantidad
+            elif revision != sv.revision or indice > sv.monitores:
+                return
+        elif not sv.concedidos & p.PERM_CONTROL:
+            return
+        sv.otro(c).enviar(tipo, carga)
 
     def _herramientas(self, c, tipo, carga):
         chat = tipo == Tipo.CHAT

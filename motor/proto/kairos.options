@@ -19,3 +19,5 @@ kairos.v1.Chat.session_id               max_size:16 fixed_length:true
 kairos.v1.Chat.text                     type:FT_CALLBACK
 kairos.v1.FileTransfer.session_id       max_size:16 fixed_length:true
 kairos.v1.FileTransfer.data             type:FT_CALLBACK
+kairos.v1.Desktop.session_id           max_size:16 fixed_length:true
+kairos.v1.Desktop.rectangles           max_size:128

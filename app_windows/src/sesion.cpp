@@ -23,6 +23,7 @@
 #ifdef KAIROS_TEST_CAPTURE
 // El relay simulado nunca captura el escritorio de quien ejecuta las pruebas.
 bool test_inject(const kr_msg_input& m);
+bool test_privacy_available();
 kr_status test_open(kr_capturer**);
 kr_status test_frame(kr_capturer*, kr_image*);
 void test_close(kr_capturer*);
@@ -69,6 +70,11 @@ struct Compartido {
     int videos = 0;
     AccessAttempts attempts;
     Pressed injected;
+    kr_rect desktop{}, area{};
+    uint32_t captureRevision = 0;
+    HANDLE privacyStop = nullptr, privacyThread = nullptr;
+    DWORD privacyLast = 0;
+    bool privacyRunning = false;  // protegido por cs, incluye el arranque y la limpieza
     std::deque<SessionId> finished;
     std::deque<std::wstring> chat;
     HANDLE fileThread = nullptr, fileEvent = nullptr;
@@ -193,10 +199,12 @@ bool inject(const kr_msg_input& m) {
     return test_inject(m);
 #else
     INPUT events[128];
-    const UINT count = build_inputs(m, events);
+    const UINT count = build_inputs(m, events, g->area, g->desktop);
     return count && SendInput(count, events, sizeof(INPUT)) == count;
 #endif
 }
+
+#include "desktop.inc"
 
 // Todos los caminos de cierre pasan por aquí con g->cs tomado, incluso los cortes de red.
 void reset_session() {
@@ -204,7 +212,8 @@ void reset_session() {
     for (auto it = g->cola.begin(); it != g->cola.end();) {
         const uint8_t type = it->datos[3];
         if (it->video || type == KR_FRAME_INPUT || type == KR_FRAME_CLIPBOARD || type == KR_FRAME_VIDEO_ACK ||
-            type == KR_FRAME_CURSOR || type == KR_FRAME_CHAT || type == KR_FRAME_FILE) {
+            type == KR_FRAME_CURSOR || type == KR_FRAME_CHAT || type == KR_FRAME_FILE ||
+            type == KR_FRAME_MONITORS || type == KR_FRAME_PRIVACY || type == KR_FRAME_SYSTEM) {
             if (it->video) --g->videos;
             it = g->cola.erase(it);
         } else ++it;
@@ -220,6 +229,9 @@ void reset_session() {
     g->cancel[0] = g->cancel[1] = 0;
     g->progress[0] = g->progress[1] = {};
     g->progressPending = false;
+    SetEvent(g->privacyStop);
+    g->vista.screens = {};
+    g->vista.privacy = KR_PRIVACY_OFF;
     g->vista.features = 0;
     SetEvent(g->fileEvent);
     g->vista.rol = Rol::Ninguno;
@@ -294,12 +306,8 @@ unsigned __stdcall hilo_captura(void*) {
         flujo = g->vista.flujo;
     }
     kr_capturer* cap = nullptr;
-    if (kr_capturer_open(&cap) != KR_OK) {
-        fin_por_error_local(L"No se pudo capturar la pantalla de este equipo.");
-        return 0;
-    }
-    // Con flujo el puntero viaja en CURSOR y el técnico lo dibuja en el momento (entrada 041).
-    if (flujo) kr_capturer_draw_cursor(cap, 0);
+    uint32_t revision = 0;
+    bool initialized = false;
     kr_msg_cursor cursorEnviado{};
     bool hayCursorEnviado = false;
     DWORD cursorTick = 0;
@@ -312,7 +320,7 @@ unsigned __stdcall hilo_captura(void*) {
     // para siempre); solo las pantallas muy grandes se achican. w y h son los de la captura.
     unsigned nivel = 0;
     uint32_t ew = 0, eh = 0;  // tamaño que se codifica
-    std::vector<uint8_t> reducida;
+    std::vector<uint8_t> reducida, temp;
     unsigned refinamientos = 0;
     uint32_t calidad = 0;     // cuantizador máximo vigente en el codificador (0 = normal)
     constexpr size_t kEnvios = 64;  // momento de envío de los últimos VIDEO, por secuencia
@@ -340,10 +348,14 @@ unsigned __stdcall hilo_captura(void*) {
     if (!timer) timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
     while (InterlockedCompareExchange(&g->capturando, 1, 1) == 1 && WaitForSingleObject(g->parar, 0) == WAIT_TIMEOUT) {
         const DWORD t0 = GetTickCount();
+        uint32_t requested;
+        kr_rect area;
         bool room, frenado = false, recuperar = false;
         SessionOptions options;
         {
             Bloqueo lock(&g->cs);
+            requested = g->captureRevision;
+            area = g->area;
             room = g->videos < kMaxVideosEnCola;
             if (flujo && g->hayAcuse && (!hayAcuseVisto || g->acuse > acuseVisto)) {
                 control.acuse(g->acuse, g->acuseLlegada);
@@ -366,6 +378,29 @@ unsigned __stdcall hilo_captura(void*) {
             }
             options = g->config.options;
         }
+        if (!initialized || requested != revision) {
+            kr_capturer_close(cap);
+            cap = nullptr;
+            kr_encoder_close(enc);
+            enc = nullptr;
+            previous.clear();
+#ifdef KAIROS_TEST_CAPTURE
+            (void)area;
+            const kr_status opened = kr_capturer_open(&cap);
+#else
+            const kr_status opened = kr_capturer_open_rect(&area, &cap);
+#endif
+            if (opened != KR_OK) {
+                fin_por_error_local(L"No se pudo capturar la pantalla de este equipo.");
+                break;
+            }
+            initialized = true;
+            revision = requested;
+            if (flujo) kr_capturer_draw_cursor(cap, 0);
+            hayCursorEnviado = false;
+            w = h = 0;
+            forzar = true;
+        }
         if (recuperar) forzar = true;
         if (flujo && (cursorTick == 0 || t0 - cursorTick >= 15)) {
             kr_cursor_state cs{};
@@ -382,7 +417,7 @@ unsigned __stdcall hilo_captura(void*) {
                     m.x != cursorEnviado.x || m.y != cursorEnviado.y) {
                     auto t = mensaje(KR_FRAME_CURSOR, m, kr_msg_encode_cursor);
                     Bloqueo b(&g->cs);
-                    if (g->vista.rol == Rol::Compartiendo && !t.empty()) {
+                    if (g->vista.rol == Rol::Compartiendo && revision == g->captureRevision && !t.empty()) {
                         encolar(std::move(t));
                         cursorEnviado = m;
                         hayCursorEnviado = true;
@@ -425,6 +460,11 @@ unsigned __stdcall hilo_captura(void*) {
                 ++nivel;
             uint32_t ow = img.width, oh = img.height;
             if (nivel) escala::medida(img.width, img.height, nivel, ow, oh);
+            // Varias pantallas 4K pueden superar el límite incluso al 50 %.
+            while (static_cast<uint64_t>(ow) * oh > kAreaMaxima || ow > 8192 || oh > 8192) {
+                ow = (ow / 2) & ~1u;
+                oh = (oh / 2) & ~1u;
+            }
             if (enc == nullptr || img.width != w || img.height != h || ow != ew || oh != eh) {
                 kr_encoder_close(enc);
                 enc = nullptr;
@@ -470,8 +510,20 @@ unsigned __stdcall hilo_captura(void*) {
                 calidad = quiere;
             kr_image fuente = img;
             if ((cambio || refinar) && (ew != w || eh != h)) {
-                if (!escala::achicar(img.pixels, w, h, img.stride, ew, eh, reducida)) continue;
-                fuente = {reducida.data(), ew, eh, ew * 4};
+                // Para reducciones grandes, cada pasada usa como máximo cuatro muestras por eje.
+                while (fuente.width > 3 * ew || fuente.height > 3 * eh) {
+                    const uint32_t halfW = fuente.width / 2, halfH = fuente.height / 2;
+                    if (!escala::achicar(fuente.pixels, fuente.width, fuente.height, fuente.stride, halfW, halfH, temp))
+                        break;
+                    reducida.swap(temp);
+                    fuente = {reducida.data(), halfW, halfH, halfW * 4};
+                }
+                auto& output = fuente.pixels == reducida.data() ? temp : reducida;
+                if (!escala::achicar(fuente.pixels, fuente.width, fuente.height, fuente.stride, ew, eh, output)) {
+                    fin_por_error_local(L"No se pudo reducir el escritorio virtual.");
+                    break;
+                }
+                fuente = {output.data(), ew, eh, ew * 4};
             }
             if (cambio || refinar) {
                 kr_packet pk;
@@ -501,7 +553,9 @@ unsigned __stdcall hilo_captura(void*) {
                         previous.assign(img.pixels, img.pixels + bytes);
                         forzar = false;
                         Bloqueo b(&g->cs);
-                        if (g->vista.rol == Rol::Compartiendo) encolar(std::move(t), true);
+                        if (g->vista.rol == Rol::Compartiendo && revision == g->captureRevision)
+                            encolar(std::move(t), true);
+                        else --secuencia;
                         ultimo_envio = t0;
                     }
                 }
@@ -526,6 +580,12 @@ unsigned __stdcall hilo_captura(void*) {
 }
 
 void esperar_captura() {
+    if (g->privacyThread) {
+        SetEvent(g->privacyStop);
+        WaitForSingleObject(g->privacyThread, INFINITE);
+        CloseHandle(g->privacyThread);
+        g->privacyThread = nullptr;
+    }
     if (g->captura != nullptr) {
         WaitForSingleObject(g->captura, INFINITE);
         CloseHandle(g->captura);
@@ -679,6 +739,7 @@ struct Procesador {
                 g->vista.quien = ancho(m.technician_name);
                 g->vista.permisos = m.permissions & kSessionPermissions;
                 g->flujoPedido = m.features;
+                g->vista.features = m.features;  // informar el alcance del control antes de aceptar
                 if (!(m.features & KR_FEATURE_FILES)) g->vista.permisos &= ~static_cast<uint32_t>(KR_PERM_FILES);
                 avisar();
                 return true;
@@ -717,12 +778,22 @@ struct Procesador {
                 Bloqueo lock(&g->cs);
                 if (g->vista.rol == Rol::Compartiendo && (g->vista.permisos & KR_PERM_CONTROL) &&
                     es_mia(m.session_id)) {
+                    g->privacyLast = GetTickCount();
                     // INPUT puede viajar en el mismo segmento TCP que CLIPBOARD.
                     if (g->clipboardPending || g->writingClipboard) {
                         if (g->deferredInput.size() >= 256) return false;
                         g->deferredInput.push_back(m);
                     } else if (inject(m)) g->injected.record(m);
                 }
+                return true;
+            }
+            case KR_FRAME_MONITORS:
+            case KR_FRAME_PRIVACY:
+            case KR_FRAME_SYSTEM: {
+                kr_msg_desktop m{};
+                if (kr_msg_decode_desktop(tipo, d, c.size(), &m) != KR_OK) return false;
+                Bloqueo lock(&g->cs);
+                receive_desktop(tipo, m);
                 return true;
             }
             case KR_FRAME_CHAT: {
@@ -763,6 +834,7 @@ struct Procesador {
                 Bloqueo b(&g->cs);
                 if (g->vista.rol == Rol::Compartiendo && g->vista.flujo && es_mia(m.session_id) &&
                     (!g->hayAcuse || m.sequence > g->acuse)) {
+                    g->privacyLast = GetTickCount();
                     g->acuse = m.sequence;
                     g->hayAcuse = true;
                     g->acuseTick = g->acuseLlegada = GetTickCount();
@@ -975,7 +1047,8 @@ bool iniciar_sesiones(const ConfigSesiones& config, HWND ventana, UINT mensaje_a
     g->parar = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     g->hay_salida = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g->fileEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (!g->parar || !g->hay_salida || !g->fileEvent) return false;
+    g->privacyStop = CreateEventW(nullptr, TRUE, TRUE, nullptr);
+    if (!g->parar || !g->hay_salida || !g->fileEvent || !g->privacyStop) return false;
     g->fileThread = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, file_worker, nullptr, 0, nullptr));
     if (!g->fileThread) return false;
     g->hilo = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, hilo_relay, nullptr, 0, nullptr));
@@ -994,6 +1067,7 @@ void detener_sesiones(DWORD espera_ms) {
     if (g->fileThread && WaitForSingleObject(g->fileThread, espera_ms) != WAIT_OBJECT_0) return;
     if (g->fileThread) CloseHandle(g->fileThread);
     if (g->hilo) CloseHandle(g->hilo);
+    CloseHandle(g->privacyStop);
     CloseHandle(g->fileEvent);
     CloseHandle(g->parar);
     CloseHandle(g->hay_salida);
@@ -1059,6 +1133,7 @@ void start_sharing(uint32_t generation) {
         g->hayAcuse = false;
         encolar(mensaje(KR_FRAME_SESSION_ACCEPT, m, kr_msg_encode_session_accept));
         g->vista.rol = Rol::Compartiendo;
+        refresh_screens();
         InterlockedExchange(&g->capturando, 1);
         avisar();
     }
@@ -1142,7 +1217,12 @@ bool update_session_options(SessionOptions options) {
     if (!g || (options.fps != 15 && options.fps != 20 && options.fps != 30 && options.fps != 60) ||
         options.kbps < 500 || options.kbps > 16000) return false;
     Bloqueo lock(&g->cs);
+    const bool changed = g->config.options.privacyMode != options.privacyMode;
     g->config.options = options;
+    if (changed && g->vista.rol == Rol::Compartiendo && desktop_allowed(g->vista, KR_FRAME_PRIVACY)) {
+        SetEvent(g->privacyStop);
+        desktop_result(KR_FRAME_PRIVACY, options.privacyMode ? KR_PRIVACY_OFF : KR_PRIVACY_DENIED);
+    }
     if (!options.accept && (g->vista.rol == Rol::Preguntado || g->vista.rol == Rol::Preparando)) {
         encolar(rechazo(g->sesion, KR_REJECT_BLOCKED));
         reset_session();
@@ -1238,4 +1318,36 @@ bool file_progress(transfer::Progress& sending, transfer::Progress& receiving, u
     receiving = g->progress[0];
     g->progressPending = false;
     return true;
+}
+
+void displays_changed() {
+    if (!g) return;
+    Bloqueo lock(&g->cs);
+    if (g->vista.rol != Rol::Compartiendo) return;
+    SetEvent(g->privacyStop);
+    g->injected.release(inject);
+    g->deferredInput.clear();
+    refresh_screens();
+}
+
+bool send_desktop(uint32_t generation, uint32_t op, uint32_t index, uint32_t revision) {
+    if (!g) return false;
+    Bloqueo lock(&g->cs);
+    const auto& state = g->vista;
+    if (state.rol != Rol::Viendo || generation != state.generation) return false;
+    uint8_t type;
+    if (op == KR_MONITOR_SELECT) {
+        if (!valid_selection(state.screens, index, revision)) return false;
+        type = KR_FRAME_MONITORS;
+    } else if (op == KR_PRIVACY_ENABLE || op == KR_PRIVACY_DISABLE || op == KR_PRIVACY_KEEPALIVE) {
+        if (op == KR_PRIVACY_KEEPALIVE && state.privacy != KR_PRIVACY_ON) return false;
+        type = KR_FRAME_PRIVACY;
+    } else if (op == KR_SYSTEM_LOCK || op == KR_SYSTEM_LOGOFF) type = KR_FRAME_SYSTEM;
+    else return false;
+    if (!desktop_allowed(state, type)) return false;
+    kr_msg_desktop m{};
+    m.op = op;
+    m.selected = index;
+    m.revision = revision;
+    return queue_desktop(type, m);
 }

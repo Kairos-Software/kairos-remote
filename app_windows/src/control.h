@@ -59,9 +59,23 @@ inline bool extended_key(uint32_t key) {
            key == VK_CANCEL || (key >= VK_BROWSER_BACK && key <= VK_LAUNCH_APP2);
 }
 
+inline kr_rect virtual_desktop() {
+    const int x = GetSystemMetrics(SM_XVIRTUALSCREEN), y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    return {x, y, x + GetSystemMetrics(SM_CXVIRTUALSCREEN), y + GetSystemMetrics(SM_CYVIRTUALSCREEN)};
+}
+
+// SendInput reparte 65536 valores entre todos los píxeles. Apuntar al centro de
+// cada píxel evita caer en el monitor vecino en los bordes compartidos.
+inline LONG absolute_axis(uint32_t value, int start, int end, int origin, int limit) {
+    if (start == origin && end == limit) return static_cast<LONG>(value);
+    const int pixel = start - origin + MulDiv(static_cast<int>(value), end - start - 1, 65535);
+    return static_cast<LONG>((static_cast<int64_t>(pixel) * 65536 + 32768) / (limit - origin));
+}
+
 // Solo se llama con mensajes validados por el motor. Inyectar también la posición en
 // clics y rueda evita que dependan de la última trama de movimiento.
-inline UINT build_inputs(const kr_msg_input& m, INPUT (&events)[128]) {
+inline UINT build_inputs(const kr_msg_input& m, INPUT (&events)[128],
+                         kr_rect area = {0, 0, 1, 1}, kr_rect desktop = {0, 0, 1, 1}) {
     if (m.kind == KR_INPUT_TEXT) {
         WCHAR text[65];
         const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, m.text, -1, text, 65);
@@ -86,10 +100,12 @@ inline UINT build_inputs(const kr_msg_input& m, INPUT (&events)[128]) {
         if (m.kind == KR_INPUT_KEY_UP) e.ki.dwFlags |= KEYEVENTF_KEYUP;
     } else {
         e.type = INPUT_MOUSE;
-        // Sin VIRTUALDESK, igual que BitBlt desde el monitor principal.
-        e.mi.dx = static_cast<LONG>(m.x);
-        e.mi.dy = static_cast<LONG>(m.y);
-        e.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+        if (m.x > 65535 || m.y > 65535 || area.left >= area.right || area.top >= area.bottom ||
+            area.left < desktop.left || area.right > desktop.right || area.top < desktop.top ||
+            area.bottom > desktop.bottom) return 0;
+        e.mi.dx = absolute_axis(m.x, area.left, area.right, desktop.left, desktop.right);
+        e.mi.dy = absolute_axis(m.y, area.top, area.bottom, desktop.top, desktop.bottom);
+        e.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
         if (m.kind == KR_INPUT_WHEEL) {
             e.mi.dwFlags |= MOUSEEVENTF_WHEEL;
             e.mi.mouseData = static_cast<DWORD>(m.wheel);

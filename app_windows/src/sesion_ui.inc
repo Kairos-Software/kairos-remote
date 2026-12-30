@@ -13,6 +13,9 @@ HWND g_aviso = nullptr, g_visor = nullptr;
 int modoAviso = 0;          // 0 ninguno, 1 solicitud, 2 compartiendo
 int hoverAviso = 0;         // 1 aceptar o finalizar, 2 rechazar
 constexpr uint32_t kFinish = 1;
+constexpr uint32_t kScreens = 5, kPrivacy = 6, kSystem = 7, kDesktopMenu = 8;
+constexpr UINT_PTR kPrivacyTimer = 53;
+RectF screenButton, privacyButton, systemButton, desktopButton;
 uint32_t hoverVisor = 0;
 bool androidControl = false;
 AndroidText androidText;
@@ -171,6 +174,15 @@ void invalidarImagen(HWND hwnd) {
 
 #include "session_tools.inc"
 
+const wchar_t* desktopConsent(const EstadoSesion& s) {
+    if (!(s.permisos & KR_PERM_CONTROL)) return nullptr;
+    const bool privacy = (s.features & KR_FEATURE_PRIVACY) && groups[Privacy].fields[privacyModeField].value;
+    if (s.features & KR_FEATURE_SYSTEM)
+        return privacy ? L"Podrá ocultar la pantalla, bloquear el equipo y cerrar sesión en Windows."
+                       : L"Podrá bloquear el equipo y cerrar sesión en Windows.";
+    return privacy ? L"Podrá ocultar la pantalla y bloquear el teclado y el mouse locales." : nullptr;
+}
+
 void dibujarAviso(HDC hdc, REAL W, REAL H) {
     const EstadoSesion s = leer_sesion();
     const REAL u = escalaDe(g_aviso);
@@ -211,8 +223,11 @@ void dibujarAviso(HDC hdc, REAL W, REAL H) {
               RectF(m, y + 26.f * u, W - m * 2, 22.f * u), StringAlignmentNear);
         texto(g, (s.permisos & KR_PERM_CLIPBOARD) ? L"Al aceptar también compartís el texto del portapapeles." : L"Podés finalizar en cualquier momento.", f, FontStyleRegular, 12.f * u, kTenue,
               RectF(m, y + 50.f * u, W - m * 2, 20.f * u), StringAlignmentNear);
+        const auto consent = desktopConsent(s);
+        if (consent) texto(g, consent, f, FontStyleRegular, 12.f * u, kTexto,
+                           RectF(m, y + 72.f * u, W - m * 2, 20.f * u), StringAlignmentNear);
         if (s.permisos & KR_PERM_FILES) {
-            allowFiles = RectF(m, y + 74.f * u, W - m * 2, 32.f * u);
+            allowFiles = RectF(m, y + (consent ? 96.f : 74.f) * u, W - m * 2, 32.f * u);
             botonMarca(g, allowFiles, grantFiles ? L"Transferir archivos · Sí" : L"Transferir archivos · No",
                        grantFiles ? IcoCheck : IcoCandado, grantFiles, hoverAviso == 5, 13.f * u);
         }
@@ -375,7 +390,8 @@ void actualizarAviso(const EstadoSesion& s) {
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
     const REAL u = escalaDe(g_principal);
     const int w = std::min<int>(area.right - area.left, static_cast<int>((modo == 1 ? 500.f : 790.f) * u));
-    const int h = static_cast<int>((modo == 1 ? (s.permisos & KR_PERM_FILES ? 298.f : 262.f) : 66.f) * u);
+    const REAL promptHeight = (s.permisos & KR_PERM_FILES ? 298.f : 262.f) + (desktopConsent(s) ? 22.f : 0.f);
+    const int h = static_cast<int>((modo == 1 ? promptHeight : 66.f) * u);
     const int x = area.left + (area.right - area.left - w) / 2;
     const int y = modo == 1 ? area.top + (area.bottom - area.top - h) / 2 : area.top + static_cast<int>(10 * u);
     g_aviso = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kClaseAviso, L"Kairos Remote", WS_POPUP, x, y, w, h,
@@ -402,6 +418,10 @@ void actualizarAviso(const EstadoSesion& s) {
 uint32_t viewerButton(LPARAM lp) {
     const REAL x = static_cast<REAL>(static_cast<short>(LOWORD(lp)));
     const REAL y = static_cast<REAL>(static_cast<short>(HIWORD(lp)));
+    if (screenButton.Contains(x, y)) return kScreens;
+    if (privacyButton.Contains(x, y)) return kPrivacy;
+    if (systemButton.Contains(x, y)) return kSystem;
+    if (desktopButton.Contains(x, y)) return kDesktopMenu;
     if (chatButton.Contains(x, y)) return kChat;
     if (filesButton.Contains(x, y)) return kFiles;
     if (visorFin.Contains(x, y)) return kFinish;
@@ -559,6 +579,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
               RectF(0, reservada, W, H - reservada), StringAlignmentCenter);
     }
     chatButton = filesButton = RectF();
+    screenButton = privacyButton = systemButton = desktopButton = RectF();
     if (pantallaCompleta && !mostrarBarra) {
         visorFin = visorPantalla = RectF();
         for (auto& button : navigation) button.bounds = RectF();
@@ -571,8 +592,15 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
     const REAL m = 16.f * u;
     const REAL ic = 30.f * u;
     const bool android = s.platform == KR_PLATFORM_ANDROID;
-    const bool compact = (androidControl || chat_allowed(s) || files_allowed(s)) && W < 620.f * u;
-    const bool iconsOnly = (androidControl || chat_allowed(s) || files_allowed(s)) && W < 420.f * u;
+    const bool screens = desktop_allowed(s, KR_FRAME_MONITORS) && s.screens.count > 1;
+    const bool privacy = desktop_allowed(s, KR_FRAME_PRIVACY);
+    const bool systemActions = desktop_allowed(s, KR_FRAME_SYSTEM);
+    const bool desktop = screens || privacy || systemActions;
+    const bool collapse = desktop && W < 1020.f * u;
+    const bool compact = (androidControl || chat_allowed(s) || files_allowed(s) || desktop) &&
+                         W < (desktop ? 790.f : 620.f) * u;
+    const bool iconsOnly = (androidControl || chat_allowed(s) || files_allowed(s) || desktop) &&
+                           W < (desktop ? 590.f : 420.f) * u;
     const REAL bw = iconsOnly ? 36.f * u : 124.f * u, hb = barra - 16.f * u;
     visorFin = RectF(W - m - bw, (barra - hb) / 2, bw, hb);
     const REAL fsw = iconsOnly || compact ? 36.f * u : 170.f * u;
@@ -589,6 +617,29 @@ void dibujarVisor(HDC hdc, REAL W, REAL H) {
         left -= width + 8.f * u;
         filesButton = RectF(left, visorFin.Y, width, hb);
         botonMarca(g, filesButton, iconsOnly ? L"" : L"Archivos", IcoCopiar, false, hoverVisor == kFiles, 13.f * u);
+    }
+    auto addButton = [&](RectF& box, REAL width, const std::wstring& label, Ico icon, uint32_t key, bool active) {
+        left -= (width + 8.f) * u;
+        box = RectF(left, visorFin.Y, width * u, hb);
+        botonMarca(g, box, label.c_str(), icon, active, hoverVisor == key, 13.f * u);
+    };
+    if (collapse) {
+        addButton(desktopButton, iconsOnly ? 36.f : 112.f, iconsOnly ? L"" : L"Opciones", IcoAjustes,
+                  kDesktopMenu, s.privacy == KR_PRIVACY_ON);
+    } else {
+        if (systemActions) addButton(systemButton, 108.f, L"Sistema", IcoAjustes, kSystem, false);
+        if (privacy) {
+            if (s.privacy == KR_PRIVACY_DENIED || s.privacy == KR_PRIVACY_UNAVAILABLE) {
+                left -= 185.f * u;
+                texto(g, s.privacy == KR_PRIVACY_DENIED ? L"Privacidad no permitida" : L"Privacidad no disponible",
+                      L"Segoe UI", FontStyleRegular, 12.f * u, kTenue, RectF(left, 0, 177.f * u, barra), StringAlignmentCenter);
+            } else {
+                addButton(privacyButton, 150.f, s.privacy == KR_PRIVACY_ON ? L"Privacidad · Sí" : L"Privacidad",
+                          IcoCandado, kPrivacy, s.privacy == KR_PRIVACY_ON);
+            }
+        }
+        if (screens) addButton(screenButton, 136.f, s.screens.selected ?
+            L"Pantalla " + std::to_wstring(s.screens.selected) : L"Todas", IcoEquipo, kScreens, false);
     }
     if (androidControl) {
         const REAL gap = 8.f * u;
@@ -694,12 +745,77 @@ void viewerMouse(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     else if (GetCapture() == hwnd) ReleaseCapture();
 }
 
+void desktopMenu(HWND hwnd, uint32_t button) {
+    const auto state = leer_sesion();
+    const uint32_t generation = state.generation;
+    if (generation != viewerGeneration || state.rol != Rol::Viendo) return;
+    releaseViewer(hwnd);
+    const bool all = button == kDesktopMenu;
+    const uint32_t toggle = state.privacy == KR_PRIVACY_ON ? KR_PRIVACY_DISABLE : KR_PRIVACY_ENABLE;
+    if (button == kPrivacy) {
+        send_desktop(generation, toggle);
+        return;
+    }
+    HMENU popup = CreatePopupMenu();
+    if (!popup) return;
+    if ((all || button == kScreens) && desktop_allowed(state, KR_FRAME_MONITORS) && state.screens.count > 1) {
+        for (uint32_t i = 1; i <= state.screens.count; ++i) {
+            std::wstring label = L"Pantalla " + std::to_wstring(i);
+            if (i == 1) label += L" (principal)";
+            AppendMenuW(popup, MF_STRING | (state.screens.selected == i ? MF_CHECKED : 0), 100 + i, label.c_str());
+        }
+        AppendMenuW(popup, MF_STRING | (state.screens.selected ? 0 : MF_CHECKED), 100, L"Todas");
+    }
+    if (all && desktop_allowed(state, KR_FRAME_PRIVACY)) {
+        if (GetMenuItemCount(popup)) AppendMenuW(popup, MF_SEPARATOR, 0, nullptr);
+        const bool denied = state.privacy == KR_PRIVACY_DENIED, unavailable = state.privacy == KR_PRIVACY_UNAVAILABLE;
+        AppendMenuW(popup, MF_STRING | (denied || unavailable ? MF_GRAYED : 0) |
+                    (state.privacy == KR_PRIVACY_ON ? MF_CHECKED : 0), toggle,
+                    denied ? L"Privacidad no permitida" : unavailable ? L"Privacidad no disponible" : L"Privacidad");
+    }
+    if ((all || button == kSystem) && desktop_allowed(state, KR_FRAME_SYSTEM)) {
+        if (GetMenuItemCount(popup)) AppendMenuW(popup, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(popup, MF_STRING, KR_SYSTEM_LOCK, L"Bloquear");
+        AppendMenuW(popup, MF_STRING, KR_SYSTEM_LOGOFF, L"Cerrar sesión de Windows…");
+    }
+    POINT point{};
+    GetCursorPos(&point);
+    const UINT id = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_NONOTIFY, point.x, point.y, 0, hwnd, nullptr);
+    DestroyMenu(popup);
+    if (!id || !IsWindow(hwnd)) return;
+    if (id >= 100) {
+        send_desktop(generation, KR_MONITOR_SELECT, id - 100, state.screens.revision);
+        return;
+    }
+    if (id == KR_SYSTEM_LOGOFF && MessageBoxW(hwnd,
+        L"Se cerrarán los programas abiertos del usuario y terminará la sesión remota. "
+        L"Se pueden perder los cambios sin guardar.\n\n¿Cerrar la sesión de Windows del equipo asistido?",
+        L"Kairos Remote", MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES) return;
+    send_desktop(generation, id);
+}
+
+void desktopNotice(uint32_t op, uint32_t generation) {
+    if (!g_visor || generation != viewerGeneration || leer_sesion().generation != generation) return;
+    InvalidateRect(g_visor, nullptr, FALSE);
+    if (op == KR_PRIVACY_ON) SetTimer(g_visor, kPrivacyTimer, 1000, nullptr);
+    if (op == KR_PRIVACY_OFF || op == KR_PRIVACY_DENIED || op == KR_PRIVACY_UNAVAILABLE)
+        KillTimer(g_visor, kPrivacyTimer);
+    const wchar_t* message = nullptr;
+    if (op == KR_PRIVACY_DENIED) message = L"El equipo asistido no permite el modo privacidad en Ajustes.";
+    if (op == KR_PRIVACY_UNAVAILABLE) message = L"Privacidad no disponible. Se necesita Windows 10 versión 2004 o posterior y poder excluir la cubierta de la captura y bloquear la entrada local.";
+    if (op == KR_SYSTEM_LOCKED) message = L"Se solicitó el bloqueo. Esta versión todavía no permite escribir la contraseña en la pantalla de bloqueo.";
+    if (op == KR_SYSTEM_FAILED) message = L"Windows no pudo realizar la acción solicitada.";
+    if (message) MessageBoxW(g_visor, message, L"Kairos Remote", MB_OK | MB_ICONINFORMATION);
+}
+
 LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_ERASEBKGND:
             return 1;
         case WM_TIMER:
-            if (wp == kTimerNitidez) {
+            if (wp == kPrivacyTimer) {
+                send_desktop(viewerGeneration, KR_PRIVACY_KEEPALIVE);
+            } else if (wp == kTimerNitidez) {
                 KillTimer(hwnd, kTimerNitidez);
                 InvalidateRect(hwnd, nullptr, FALSE);
             } else if (wp == kTimerBarra) {
@@ -826,6 +942,8 @@ LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             const uint32_t button = sent.buttons[1] ? 0 : viewerButton(lp);
             if (button == kFinish) {
                 terminar_sesion();
+            } else if (button >= kScreens && button <= kDesktopMenu) {
+                desktopMenu(hwnd, button);
             } else if (button == kFiles) {
                 selectFiles(hwnd, viewerGeneration);
             } else if (button == kChat) {

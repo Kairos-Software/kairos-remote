@@ -169,6 +169,10 @@ void test_arguments() {
 void measure_screen() {
 #ifdef _WIN32
     kr_capturer* cap = nullptr;
+    const kr_rect empty{0, 0, 0, 10}, outside{0, 0, INT32_MAX, INT32_MAX};
+    CHECK(kr_capturer_open_rect(nullptr, &cap) == KR_ERR_ARGUMENT && !cap);
+    CHECK(kr_capturer_open_rect(&outside, &cap) == KR_ERR_ARGUMENT && !cap);
+    CHECK(kr_capturer_open_rect(&empty, &cap) == KR_ERR_ARGUMENT && !cap);
     CHECK(kr_capturer_draw_cursor(nullptr, 0) == KR_ERR_ARGUMENT);
     CHECK(kr_capturer_cursor(nullptr, nullptr) == KR_ERR_ARGUMENT);
     if (kr_capturer_open(&cap) != KR_OK) return;
@@ -183,6 +187,15 @@ void measure_screen() {
         kr_capturer_close(cap);
         return;
     }
+    CHECK(img.width == static_cast<uint32_t>(GetSystemMetrics(SM_CXSCREEN)) &&
+          img.height == static_cast<uint32_t>(GetSystemMetrics(SM_CYSCREEN)));
+    const kr_rect crop{10, 20, 74, 52};
+    kr_capturer* region = nullptr;
+    kr_image sub{};
+    CHECK(kr_capturer_open_rect(&crop, &region) == KR_OK);
+    CHECK(kr_capturer_frame(region, &sub) == KR_OK && sub.width == 64 && sub.height == 32);
+    kr_capturer_close(region);
+    std::printf("monitores: %d, recorte GDI %ux%u\n", GetSystemMetrics(SM_CMONITORS), sub.width, sub.height);
     kr_encoder* enc = nullptr;
     CHECK(kr_encoder_open(img.width, img.height, 15, 1500, &enc) == KR_OK);
     if (enc == nullptr) {

@@ -35,6 +35,9 @@ Reglas del decodificador (`kr_frame_decode_header`):
 | 12 | CURSOR | Forma y posición del puntero del receptor (`Cursor`). Solo con `FEATURE_FLOW` negociado (entrada 041) |
 | 13 | CHAT | Texto plano UTF-8 en ambos sentidos con `FEATURE_CHAT` |
 | 14 | FILE | Transferencia en ambos sentidos con `FEATURE_FILES` y `PERMISSION_FILES` |
+| 15 | MONITORS | Lista del asistido y selección del técnico con `FEATURE_MONITORS` |
+| 16 | PRIVACY | Solicitud, vigilancia y estado con `FEATURE_PRIVACY` y CONTROL |
+| 17 | SYSTEM | Acciones de Windows y resultado con `FEATURE_SYSTEM` y CONTROL |
 
 Motivos de rechazo (`SessionReject.reason`): 0 sin motivo, 1 rechazada, 2 sin respuesta, 3 ocupado, 4 bloqueado, 5 **no conectado** (agregado en la entrada 031; el relay no distingue «no existe» de «no está conectado») y 6 **contraseña incorrecta** (entrada 037).
 
@@ -145,7 +148,7 @@ Los valores 14 y 15 están reservados. Un valor mayor que 15, o una coordenada m
 
 ## Herramientas de sesión en Windows 0.6.0 (051)
 
-Windows pide permisos 15 y funciones 7. En la aceptación manual, «Transferir archivos» empieza desactivado. «Solo ver» deja únicamente el permiso VIEW. Una contraseña válida concede lo pedido y compatible. FILE exige, además de VIEW, el permiso 8 y la función 2 en la intersección de ambos extremos. CHAT exige VIEW y la función 4. Ambos equipos validan el identificador y la sesión activa. Windows 0.5.x y Android 0.5.0 entienden la máscara de permisos, ignoran las funciones nuevas y nunca reciben 13 ni 14.
+Windows 0.6.0 pide permisos 15 y funciones 7. En la aceptación manual, «Transferir archivos» empieza desactivado. «Solo ver» deja únicamente el permiso VIEW. Una contraseña válida concede lo pedido y compatible. FILE exige, además de VIEW, el permiso 8 y la función 2 en la intersección de ambos extremos. CHAT exige VIEW y la función 4. Ambos equipos validan el identificador y la sesión activa. Windows 0.5.x y Android 0.5.0 entienden la máscara de permisos, ignoran las funciones nuevas y nunca reciben 13 ni 14.
 
 **CHAT** usa `Chat` con `session_id` de 16 bytes y `text` de 1 a 2000 puntos de código UTF-8, hasta 8000 bytes, sin NUL ni interpretación HTML. La carga completa admite 8064 bytes.
 
@@ -164,6 +167,26 @@ Windows pide permisos 15 y funciones 7. En la aceptación manual, «Transferir a
 Solo DIR y BEGIN llevan `parent`, con cero para la raíz o el identificador de una carpeta ya creada por ese emisor. Se valida cada nombre UTF-8 como un componente de Windows. Se rechazan rutas, nombres reservados, puntos de reanálisis y entradas fuera de orden. Por sesión y sentido se admiten 4 GiB declarados y 4096 elementos. La app cancela tras 30 segundos sin avance. El hilo de archivos usa la misma conexión que el video, sin esperar el disco en el hilo de red. El relay comprueba la sesión, las capacidades y los tamaños, y conserva el contenido de la trama. TLS termina en el relay. El SHA comprueba integridad de la copia y no autentica al intermediario.
 
 **Nota**. El UUID del historial es `UUID(bytes=session_id)` en el mismo orden de bytes. Tras una sesión aceptada, el técnico puede enviar `POST /api/v1/sesiones/nota` por HTTPS con su token. No hace falta otra trama del relay.
+
+## Escritorio de Windows 0.7.0 (052)
+
+Windows pide permisos 15 y funciones 63. Se incorporan `FEATURE_MONITORS = 8`, `FEATURE_PRIVACY = 16` y `FEATURE_SYSTEM = 32`. Cada bit se negocia por separado. Sin su bit común se oculta el control y se omite la trama. El relay verifica la sesión activa, sus participantes, la dirección, VIEW y, para 16 y 17 en ambos sentidos, CONTROL. El destinatario vuelve a validar. Windows 0.6.0 y Android 0.5.0 siguen con la principal y sin estas tramas.
+
+Las tres tramas usan `Desktop` de hasta 192 bytes, con los campos protobuf `session_id` (1, 16 bytes, no todos cero), `op` (2), `selected` (3), `revision` (4) y `rectangles` (5). Los campos 3 a 5 solo se usan para MONITORS. El relay admite hasta 30 tramas de escritorio por segundo y conexión en total.
+
+| Trama | Técnico → asistido | Asistido → técnico |
+|---|---|---|
+| MONITORS | 2 seleccionar índice en la revisión indicada | 1 lista, revisión e índice actual |
+| PRIVACY | 3 activar, 4 desactivar, 5 mantener | 6 apagada, 7 activa, 8 no disponible, 9 no permitida |
+| SYSTEM | 10 bloquear, 11 cerrar sesión de Windows | 12 bloqueo solicitado, 13 cierre solicitado, 14 error |
+
+**Pantallas.** La lista contiene de 1 a 16 rectángulos de 8 bytes cada uno. Cada rectángulo se codifica como cuatro enteros con signo de 16 bits en orden de red (`>hhhh`), izquierda, arriba, derecha y abajo, con los dos últimos extremos excluidos. Deben tener ancho y alto positivos. El orden define el índice desde 1 y marca como principal únicamente la primera, con origen (0, 0). El índice 0 representa todo el escritorio virtual. La revisión es un uint32 distinto de cero. El asistido envía la lista después de SESSION_ACCEPT y al cambiar la configuración, con la principal seleccionada. Confirma cada selección válida con la lista actualizada. La selección nunca lleva rectángulos. El relay y el asistido descartan índices fuera de la lista o revisiones anteriores.
+
+Al cambiar de área se reinician captura y codificador con un cuadro clave, incluso si ambas pantallas miden lo mismo. La secuencia de video sigue creciendo. INPUT y CURSOR usan 0 a 65535 sobre esa área, con independencia del escalado a unos 4,2 Mpx. El puntero fuera del área se informa oculto.
+
+**Privacidad.** El visor manda 5 cada segundo mientras tenga confirmación de estado 7. Solo 3 puede activar. El asistido retira la cubierta y los ganchos al cortar, perder control, desactivar la preferencia, cambiar pantallas o pasar 5 s sin actividad válida del técnico (mantenimiento, entrada o acuse de video). PING del relay no renueva ese plazo. Ante un fallo de exclusión o de los ganchos, devuelve 8. Con la preferencia apagada devuelve 9.
+
+**Sistema.** El visor pide confirmación antes de enviar 11. El asistido solicita el cierre sin forzar el descarte de cambios. Los resultados indican que Windows aceptó o rechazó la solicitud, sin garantizar que todos los programas hayan terminado. El cierre puede cortar la conexión antes de que llegue la respuesta.
 
 ## Conexión con el panel web (HTTP)
 

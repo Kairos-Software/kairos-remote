@@ -59,3 +59,10 @@ Pedido del propietario: un panel más moderno, elegante, profesional y futurista
 - En Ajustes → Cuenta, separar el inicio de sesión de la acción de agregar el teléfono. Mis equipos muestra nombre, ID, estado en texto y batería. El buscador admite un ID para agregar otro equipo.
 - La barra del visor muestra resolución, Mbps con coma decimal y FPS. El puntero acompaña al zoom y al desplazamiento.
 - Acerca de explica la confirmación de Android e incluye Buscar actualizaciones y Salir.
+
+## 052 · Barra del visor de Windows
+
+- Con más de una pantalla, mostrar la selección actual y ofrecer «Todas». La primera es la principal.
+- Mostrar Privacidad y Sistema solo si se negoció cada función y se concedió control. El aviso de solicitud explica el alcance antes de aceptar. En ventanas angostas, agrupar las acciones de escritorio en «Opciones».
+- Indicar si la privacidad está activa, no disponible o no permitida. La cubierta local explica qué ocurre y cómo salir con Ctrl+Alt+Supr.
+- Confirmar el cierre de sesión de Windows con «No» como opción inicial. Tras solicitar el bloqueo, aclarar la limitación de la pantalla de contraseña.
