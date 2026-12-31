@@ -2437,3 +2437,8 @@ Límites, riesgos o pendientes:
 - La marca de verificado no certifica el nombre elegido: indica que quien escribe tiene un usuario activo del panel.
 Próximo paso: el propietario prueba la 0.8.2 entre dos PC. Después, portapapeles directo de texto e imágenes y archivos por portapapeles.
 
+
+Despliegue (pedido del propietario: cada etapa se publica al terminarla), en 1e2480e:
+- Respaldo `20261231-205827` (18 tablas). Migración `relay.0006_sesion_ajustes_remotos` aplicada.
+- Se reiniciaron gunicorn y el relay: las sesiones en curso se cortaron y las apps se reconectan solas (5 equipos reconectados, sin errores en el registro). Servicios activos, `/salud/` ok, el 8443 responde con TLS 1.3 y sigue en firewalld.
+- Descargas sirve Windows 0.8.2 (`5f11dea0…` x86 y `7e545219…` x64), con hashes de lo descargado iguales a los locales. Android sigue en 0.5.1.
