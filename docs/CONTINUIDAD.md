@@ -2467,3 +2467,8 @@ Límites, riesgos o pendientes:
 - Sin probar con dos PC: el chat anclado (tamaño, foco, teclado), el paso del chat previo a la pestaña, la barra oscura en Windows 10/11, el guardado de la contraseña al conectarse (requiere la sesión del panel en la app del técnico y permiso para cambiar equipos) y el registro nuevo.
 Próximo paso: 0.8.4, copiar y pegar archivos directo (encargo 057 para Codex).
 
+
+Despliegue (pedido del propietario), en 995a998:
+- Respaldo `20261231-225713` (18 tablas), sin migraciones.
+- Solo se reinició gunicorn (el relay no cambió en esta entrada): las sesiones en curso no se cortaron. Servicios activos y `/salud/` ok.
+- Descargas sirve Windows 0.8.3 (`05d7c91e…` x86 y `552c14bf…` x64), con hashes de lo descargado iguales a los locales.
