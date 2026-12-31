@@ -2408,3 +2408,8 @@ Límites, riesgos o pendientes:
 - La copia portátil de Windows sigue sin actualizarse sola (solo avisa).
 - El PostgreSQL de desarrollo sigue con archivos `pg_wal` bloqueados: conviene que el propietario excluya `%LOCALAPPDATA%\KairosRemote` del antivirus.
 Próximo paso: 055 (gestor de archivos de dos paneles, ajustes remotos, chat nuevo y chat antes de conectar).
+
+Despliegue (pedido del propietario: cada etapa se publica al terminarla), en e32aa38:
+- Respaldo `20261231-182550` (18 tablas). Migración `dispositivos.0014_inventario_ampliado` aplicada.
+- Se reiniciaron gunicorn y el relay: las sesiones en curso se cortaron y las apps se reconectan solas (3 equipos reconectados, sin errores en el registro). Servicios activos, `/salud/` ok, el 8443 responde con TLS 1.3 y sigue en firewalld. `/api/v1/equipo/clave-acceso` sin token responde 401; el ingreso carga `ver-clave.js`.
+- Descargas sirve Windows 0.8.1 (`40a4d27f…` x86 y `317dc24c…` x64) y Android 0.5.1 (`ecd08323…`), con fecha de actualización y hashes de lo descargado iguales a los locales. El complemento de control sigue en 0.4.1 (no se volvió a subir).
