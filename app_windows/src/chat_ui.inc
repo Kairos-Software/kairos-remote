@@ -8,6 +8,35 @@ std::wstring chatText(const char* text) {
     return result;
 }
 
+// Entrada 056: barra de título oscura (Windows 10 2004+; antes no hace nada) y el ícono de Kairos Remote.
+void kairosWindowFrame(HWND hwnd) {
+    if (!hwnd) return;
+    typedef HRESULT(WINAPI* SetAttribute)(HWND, DWORD, LPCVOID, DWORD);
+    static HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+    const auto set = dwm ? reinterpret_cast<SetAttribute>(reinterpret_cast<void*>(GetProcAddress(dwm, "DwmSetWindowAttribute")))
+                         : nullptr;
+    const BOOL dark = TRUE;
+    if (set && FAILED(set(hwnd, 20, &dark, sizeof dark))) set(hwnd, 19, &dark, sizeof dark);  // DWMWA_USE_IMMERSIVE_DARK_MODE
+    const HICON big = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON,
+        GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED));
+    const HICON smallIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
+    if (big) SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(big));
+    if (smallIcon) SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
+}
+
+// Globo de chat con los colores de Kairos (cabecera del chat).
+void chatIcon(Graphics& g, REAL x, REAL y, REAL d) {
+    GraphicsPath bubble;
+    redondeado(bubble, x, y, d, d * .78f, d * .24f);
+    PointF tail[] = {PointF(x + d * .22f, y + d * .74f), PointF(x + d * .16f, y + d), PointF(x + d * .46f, y + d * .76f)};
+    bubble.AddPolygon(tail, 3);
+    LinearGradientBrush fill(RectF(x, y, d, d), rgb(0x49f2f1), rgb(0x1f7bff), LinearGradientModeForwardDiagonal);
+    g.FillPath(&fill, &bubble);
+    SolidBrush dot(rgb(0x04203a));
+    for (int i = 0; i < 3; ++i) g.FillEllipse(&dot, x + d * (.22f + i * .22f), y + d * .31f, d * .14f, d * .14f);
+}
+
 std::wstring chatId(uint32_t code, const std::wstring& name) {
     if (!code) return name;
     const auto id = formatear_codigo(code);
@@ -20,13 +49,14 @@ struct ChatWindow {
     SessionId id{};
     bool receiver = false, started = false, retired = false, readPending = false;
     bool assisted = false, verified = false;  // 055: equipo asistido en la sesión; el relay verificó al técnico
+    HWND dock = nullptr;  // 056: visor de la pestaña donde va anclado el chat de la sesión (técnico)
     bool incoming() const { return receiver || assisted; }
     ChatReminder reminder;
     unsigned unread = 0;
     std::wstring name, status, sender;
     struct Line { std::wstring text, date, time; bool own; };
     std::vector<Line> lines;
-    RectF input, send, connect;
+    RectF input, send, connect, closeBox;
     REAL offset = 0, maximum = 0;
     WNDPROC editProc = nullptr;
     HBRUSH brush = nullptr;
@@ -35,6 +65,47 @@ struct ChatWindow {
         // 055: quien recibe ve solo el nombre que eligió el técnico; el ID queda para los no verificados.
         if (incoming()) return (receiver ? L"Mensaje de " : L"Chat · ") + (name.empty() ? formatear_codigo(peer) : name);
         return L"Chat · " + chatId(peer, name);
+    }
+    std::wstring caption() const { return L"Kairos Remote · " + title(); }  // 056: barra de título
+    bool docked() const { return dock && window && (GetWindowLongPtrW(window, GWL_STYLE) & WS_CHILD); }
+    int dockedWidth() const {
+        if (!docked() || !IsWindowVisible(window)) return 0;
+        RECT r{};
+        GetWindowRect(window, &r);
+        return r.right - r.left;
+    }
+    // 056: el chat de la sesión ocupa la derecha del visor de su pestaña, debajo de la barra.
+    void place() {
+        if (!docked()) return;
+        RECT rc{};
+        GetClientRect(dock, &rc);
+        const REAL u = escalaDe(dock);
+        const int top = static_cast<int>(52 * u);
+        const int width = std::max(std::min(static_cast<int>(360 * u), static_cast<int>(rc.right) / 2),
+                                   std::min(static_cast<int>(300 * u), static_cast<int>(rc.right)));
+        MoveWindow(window, rc.right - width, top, width, std::max(1, static_cast<int>(rc.bottom) - top), TRUE);
+    }
+    void attach() {
+        LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
+        style &= ~static_cast<LONG_PTR>(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX |
+                                        WS_MAXIMIZEBOX | DS_MODALFRAME);
+        SetWindowLongPtrW(window, GWL_STYLE, style | WS_CHILD | WS_CLIPSIBLINGS);
+        LONG_PTR ex = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        ex &= ~static_cast<LONG_PTR>(WS_EX_APPWINDOW | WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_TOPMOST);
+        SetWindowLongPtrW(window, GWL_EXSTYLE, ex);
+        SetParent(window, dock);
+        SetWindowPos(window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_NOACTIVATE);
+        place();
+    }
+    void hide() {
+        if (!window) return;
+        ShowWindow(window, SW_HIDE);
+        if (dock) InvalidateRect(dock, nullptr, FALSE);
+    }
+    bool seen() const {
+        if (!window || IsIconic(window) || !IsWindowVisible(window)) return false;
+        if (docked()) return IsWindowVisible(dock) && GetForegroundWindow() == g_principal;
+        return GetForegroundWindow() == window;
     }
     std::wstring shownName() const { return name.empty() ? formatear_codigo(peer) : name; }
     // Marca de verificado: círculo cian con una tilde blanca, como las apps verificadas.
@@ -64,6 +135,7 @@ struct ChatWindow {
         input = RectF(18*u, h-88*u, w-152*u, 51*u);
         send = RectF(w-122*u, h-88*u, 104*u, 51*u);
         connect = previous() && !receiver ? RectF(w-137*u, 18*u, 119*u, 37*u) : RectF();
+        closeBox = docked() ? RectF(w-50*u, 18*u, 36*u, 36*u) : RectF();
     }
     std::wstring draft() const {
         wchar_t value[4001]{};
@@ -89,12 +161,13 @@ struct ChatWindow {
         g.FillRectangle(&base, 0.f, 0.f, w, h);
         Pen divider(rgb(0x25405b), 1);
         g.DrawLine(&divider, 0.f, 72*u, w, 72*u);
-        const REAL header = w - 38*u - connect.Width;
+        const REAL header = w - 38*u - connect.Width - closeBox.Width;
         const std::wstring kind = previous() ? L"CHAT PREVIO" : L"CHAT DE LA SESIÓN";
+        chatIcon(g, 17*u, 10*u, 15*u);  // 056: identidad del chat de Kairos Remote
         if (incoming() && !verified) {
             texto(g, kind + L"   ·   SIN VERIFICAR   ·   ID " + formatear_codigo(peer), font, FontStyleBold, 11*u, kAmbar,
-                  RectF(18*u, 9*u, header, 20*u), StringAlignmentNear);
-        } else texto(g, kind, font, FontStyleBold, 11*u, kAcento, RectF(18*u, 9*u, header, 20*u), StringAlignmentNear);
+                  RectF(38*u, 9*u, header - 20*u, 20*u), StringAlignmentNear);
+        } else texto(g, kind, font, FontStyleBold, 11*u, kAcento, RectF(38*u, 9*u, header - 20*u, 20*u), StringAlignmentNear);
         if (incoming()) {
             const std::wstring who = shownName();
             const REAL mark = verified ? 24*u : 0;
@@ -107,6 +180,7 @@ struct ChatWindow {
         } else texto(g, chatId(peer, name), font, FontStyleBold, 16*u, kTexto,
                      RectF(17*u, 28*u, header, 32*u), StringAlignmentNear, true);
         if (connect.Width) botonMarca(g, connect, L"Conectar", IcoFlecha, false, false, 13*u);
+        if (docked()) botonMarca(g, closeBox, L"", IcoCruz, false, false, 13*u);
         const REAL top = 76*u, bottom = input.Y - 12*u, pad = 13*u;
         GraphicsState savedClip = g.Save();
         g.SetClip(RectF(0, top, w, bottom-top));
@@ -187,10 +261,28 @@ struct ChatWindow {
     }
     void show(bool incoming) {
         if (sender.empty()) sender = L"Vos · " + chatDisplayName();
-        if (!window) window = CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(200),
-                                                 nullptr, proc, reinterpret_cast<LPARAM>(this));
-        if (!window) return;
-        SetWindowTextW(window, title().c_str());
+        if (!window) {
+            window = CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(200),
+                                        dock, proc, reinterpret_cast<LPARAM>(this));
+            if (!window) return;
+            if (dock) attach();
+            else kairosWindowFrame(window);
+        }
+        SetWindowTextW(window, caption().c_str());
+        if (docked()) {
+            place();
+            ShowWindow(window, SW_SHOWNA);
+            InvalidateRect(dock, nullptr, FALSE);
+            if (!incoming) {
+                SetFocus(GetDlgItem(window, 202));
+                markRead();
+            } else if (GetForegroundWindow() != g_principal) {
+                FLASHWINFO flash{sizeof flash, g_principal, FLASHW_TRAY, 4, 0};
+                FlashWindowEx(&flash);
+            } else if (seen()) markRead();
+            InvalidateRect(window, nullptr, FALSE);
+            return;
+        }
         if (!incoming) {
             ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
             SetForegroundWindow(window);
@@ -217,7 +309,7 @@ struct ChatWindow {
         lines.push_back({value, day, hour, own});
         offset = 0;
         if (!own) {
-            if (!window || GetForegroundWindow() != window || IsIconic(window)) ++unread;
+            if (!seen()) ++unread;
             if (receiver) { reminder.received(GetTickCount64()); readPending = true; }
             show(true);
             if (receiver && window) SetTimer(window, 55, 1000, nullptr);
@@ -253,6 +345,7 @@ struct ChatWindow {
         if (msg == WM_CHAR && wp == VK_RETURN && GetKeyState(VK_SHIFT) >= 0) { self->submit(); return 0; }
         if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { PostMessageW(self->window, WM_CLOSE, 0, 0); return 0; }
         if (msg == WM_MOUSEWHEEL) return SendMessageW(self->window, msg, wp, lp);
+        if (msg == WM_SETFOCUS) self->markRead();
         const auto result = CallWindowProcW(self->editProc, hwnd, msg, wp, lp);
         if (msg == WM_PAINT && !GetWindowTextLengthW(hwnd) && GetFocus() != hwnd) {
             HDC dc = GetDC(hwnd);
@@ -285,14 +378,14 @@ struct ChatWindow {
             RECT work{};
             SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
             const REAL u = escalaDe(hwnd);
-            const int w = std::min<int>(work.right-work.left, static_cast<int>(484*u));
-            const int h = std::min<int>(work.bottom-work.top, static_cast<int>(590*u));
+            const int w = std::min<int>(work.right-work.left, static_cast<int>(400*u));  // 056: más compacto
+            const int h = std::min<int>(work.bottom-work.top, static_cast<int>(500*u));
             SetWindowPos(hwnd, nullptr, (work.left+work.right-w)/2, (work.top+work.bottom-h)/2, w, h,
                          SWP_NOACTIVATE | SWP_NOZORDER);
             return TRUE;
         }
         case WM_GETMINMAXINFO:
-            reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {355,345};
+            reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {320,330};
             return TRUE;
         case WM_SIZE: {
             if (wp == SIZE_MINIMIZED) return TRUE;
@@ -328,6 +421,7 @@ struct ChatWindow {
         }
         case WM_LBUTTONUP: {
             const REAL x = LOWORD(lp), y = HIWORD(lp);
+            if (closeBox.Width && closeBox.Contains(x,y)) { hide(); return TRUE; }
             if (send.Contains(x,y)) submit();
             else if (connect.Width && connect.Contains(x,y)) {
                 if (openTab(peer, nullptr, 0)) {
@@ -345,7 +439,7 @@ struct ChatWindow {
             // Cerrar el aviso del asistido solo lo oculta.
             [[fallthrough]];
         case WM_CLOSE:
-            ShowWindow(hwnd, SW_HIDE);
+            hide();
             if (previous() && !receiver) {
                 if (started) transmit(KR_PRE_CLOSE);
                 retired = true;
@@ -380,6 +474,22 @@ void openPrechat(uint32_t code) {
     chat->id = id;
     chat->peer = code;
     chat->show(false);
+}
+
+// 056: al conectarse con un equipo con el que había un chat previo, la conversación pasa al chat de la pestaña.
+bool takePrechatHistory(uint32_t peer, bool receiverSide, std::vector<ChatWindow::Line>& lines) {
+    for (auto& item : prechats) {
+        auto& chat = *item.second;
+        if (chat.retired || chat.peer != peer || chat.receiver != receiverSide || chat.lines.empty()) continue;
+        lines = chat.lines;
+        chat.stopReminder();
+        if (!receiverSide && chat.started) chat.transmit(KR_PRE_CLOSE);
+        chat.hide();
+        chat.retired = true;
+        PostMessageW(g_principal, WM_APP_SESION, 9, 0);
+        return true;
+    }
+    return false;
 }
 
 void processPrechat(WPARAM event) {

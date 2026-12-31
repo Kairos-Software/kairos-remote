@@ -1596,7 +1596,8 @@ bool take_settings(uint32_t generation, kr_msg_settings& message) {
 }
 
 bool send_prechat(const kr_msg_prechat& message) {
-    if (!g || message.name[0] || message.op > KR_PRE_CLOSE) return false;
+    // 055: el nombre para el chat lo elige el emisor; la marca de verificado solo la pone el relay.
+    if (!g || message.verified || message.op > KR_PRE_CLOSE) return false;
     Bloqueo lock(&g->cs);
     if (g->vista.relay != EstadoRelay::Conectado || g->cola.size() >= 512) return false;
     uint8_t buf[KR_MAX_PRECHAT_PAYLOAD];

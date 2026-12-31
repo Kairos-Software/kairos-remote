@@ -3,7 +3,14 @@ struct SessionTab {
     uint32_t id, code;
     std::wstring name, reason;
     Rol role;
+    // 055: contraseña con la que se pidió la sesión. Si el equipo la acepta, se guarda en el panel (cifrada)
+    // para poder consultarla después; se borra de la memoria al guardarla o al terminar.
+    std::string secret;
 };
+void wipeSecret(std::string& secret) {
+    if (!secret.empty()) SecureZeroMemory(&secret[0], secret.size());
+    secret.clear();
+}
 std::vector<SessionTab> tabs;
 uint32_t activeTab = 0;
 int firstTab = 0;
@@ -192,9 +199,11 @@ bool openTab(uint32_t code, const char* password, size_t size) {
             return t.code == code && t.role == Rol::Ninguno;
         });
         if (old != tabs.end() && name == formatear_codigo(code)) name = old->name;
-        SessionTab next{id, code, name, {}, Rol::Pidiendo};
+        SessionTab next{id, code, name, {}, Rol::Pidiendo, {}};
+        if (password && size) next.secret.assign(password, size);
         if (old == tabs.end()) tabs.push_back(next);
-        else *old = next;
+        else { wipeSecret(old->secret); *old = next; }
+        wipeSecret(next.secret);
     }
     selectTab(id);
     return true;
@@ -210,6 +219,7 @@ void closeTab(uint32_t id) {
     if (i < 0) return;
     if (id == activeTab) leaveFullscreen();
     terminar_sesion(id);
+    wipeSecret(tabs[i].secret);
     tabs.erase(tabs.begin() + i);
     if (activeTab == id) selectTab(tabs.empty() ? 0 : tabs[std::min(i, static_cast<int>(tabs.size()) - 1)].id);
     else arrangeTabs();
@@ -284,6 +294,7 @@ void alCambiarSesion(HWND principal, WPARAM event, uint32_t id = 0) {
         const int i = tabIndex(key);
         if (i >= 0) {
             tabs[i].role = Rol::Ninguno;
+            wipeSecret(tabs[i].secret);
             tabs[i].reason = ended.aviso.empty() ? L"La sesión terminó." : ended.aviso;
         } else if (!ended.otro && !ended.aviso.empty()) feedback = ended.aviso;
     }
@@ -296,6 +307,10 @@ void alCambiarSesion(HWND principal, WPARAM event, uint32_t id = 0) {
         if (i >= 0) {
             tabs[i].role = state.rol;
             if (!state.quien.empty()) tabs[i].name = state.quien;
+            // El equipo aceptó la contraseña: guardarla en el panel (requiere la sesión del panel en esta app).
+            if (state.rol == Rol::Viendo && !tabs[i].secret.empty() &&
+                requestDevices(DeviceAction::Save, tabs[i].code, tabs[i].secret.c_str()))
+                wipeSecret(tabs[i].secret);
         }
         if (!active_session(state)) continue;
         auto& ui = views[key];
@@ -305,6 +320,12 @@ void alCambiarSesion(HWND principal, WPARAM event, uint32_t id = 0) {
             ui->peerLabel = i >= 0 ? tabs[i].name : state.quien;
             if (state.rol == Rol::Viendo) {
                 if (i < 0 || !ui->createViewer(state)) terminar_sesion(key);
+            }
+            std::vector<ChatWindow::Line> history;
+            if (chat_allowed(state) && takePrechatHistory(state.otro, state.rol == Rol::Compartiendo, history)) {
+                ui->chat.lines = history;
+                ui->showChat(true);
+                ui->chat.show(true);
             }
         }
     }

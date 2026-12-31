@@ -895,6 +895,26 @@ int main(int argc, char** argv) {
         HWND note = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(220), g_principal, noteProc, 0);
         CHECK(note && SendDlgItemMessageW(note, 222, EM_GETLIMITTEXT, 0, 0) == 2000);
         DestroyWindow(note);
+        {   // 056: registro de la asistencia con etiquetas rápidas.
+            NotePrompt prompt;
+            prompt.device = L"PC COBRANZAS";
+            prompt.title = L"Registro de la asistencia · PC COBRANZAS";
+            prompt.when = L"Sesión finalizada el 31/12/2026 a las 18:30  ·  ID 242 000 944";
+            NoteWindow record;
+            record.prompt = &prompt;
+            HWND window = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(220), nullptr, NoteWindow::proc,
+                                             reinterpret_cast<LPARAM>(&record));
+            CHECK(window && record.composed().empty());
+            record.selected[3] = record.selected[4] = true;
+            SetDlgItemTextW(window, 222, L"Se reinstaló el controlador de la impresora.");
+            CHECK(record.composed() == L"[Impresora, Red / Internet]\r\nSe reinstaló el controlador de la impresora.");
+            render(600, 460, L"056-registro", [&](HDC dc) {
+                record.paint(dc, 600.f, 460.f);
+                CHECK(record.save.GetRight() <= 600 && record.field.GetBottom() < record.save.Y);
+                for (const auto& tag : record.tags) CHECK(tag.GetRight() <= 600 && tag.Y > 100);
+            });
+            DestroyWindow(window);
+        }
     }
     destinationPassword = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_PASSWORD | ES_AUTOHSCROLL,
                                           0, 0, 0, 0, g_principal, nullptr, nullptr, nullptr);

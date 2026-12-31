@@ -873,10 +873,18 @@ void test_sessions() {
         CHECK(received.peer == m.peer && received.id[0] == 3);
         received.op = KR_PRE_MESSAGE;
         strcpy_s(received.name, "CAJA");
+        // 056: el emisor manda el nombre que eligió para el chat; la marca de verificado solo la pone el relay.
+        received.verified = 1;
         CHECK(!send_prechat(received));
+        received.verified = 0;
+        CHECK(send_prechat(received));
+        kr_msg_prechat named{};
+        expect(KR_FRAME_PRECHAT, named, kr_msg_decode_prechat);
+        CHECK(!strcmp(named.name, "CAJA") && !named.verified);
+        received.verified = 1;  // como lo reenvía el relay
         transmit(KR_FRAME_PRECHAT, received, kr_msg_encode_prechat);
         wait_until([&] { return take_prechat(m); });
-        CHECK(!strcmp(m.name,"CAJA") && leer_sesiones().empty());
+        CHECK(!strcmp(m.name,"CAJA") && m.verified == 1 && leer_sesiones().empty());
     }
     // Dos destinos y un pedido entrante comparten el socket. Respuestas en orden inverso.
     {

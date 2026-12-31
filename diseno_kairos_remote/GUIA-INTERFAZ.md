@@ -107,3 +107,9 @@ La pestaña del visor muestra Ajustes solo con control y función 128. El títul
 Muestras en [chat previo](ventanas/055-chat-1366.png), [mensaje recibido](ventanas/055-chat-800.png), [chat de sesión al 150 %](ventanas/055-chat-150.png), [General](ventanas/055-ajustes-remotos-1366.png), [Pantalla](ventanas/055-ajustes-remotos-800.png) y [Acerca de al 150 %](ventanas/055-ajustes-remotos-150.png).
 
 **055 · Nombre y marca de verificado.** En el chat del asistido (previo y de sesión) la cabecera muestra solo el nombre de quien escribe, en blanco y negrita, seguido de la marca de verificado: círculo con degradado cian a azul y una tilde blanca. Sin verificación, la línea superior pasa a ámbar: «CHAT PREVIO · SIN VERIFICAR · ID 111 222 333». Ejemplos: `ventanas/055-chat-verificado.png` y `055-chat-sin-verificar.png`. Ajustes → Privacidad suma «Nombre en el chat» con el botón «Cambiar», igual que el nombre del equipo.
+
+## 056 · Chat anclado y registro de la asistencia
+
+- **Chat:** 400 × 500 a 100 %, barra de título oscura con el ícono, globo cian en la cabecera junto a «CHAT PREVIO» / «CHAT DE LA SESIÓN». En el visor del técnico va anclado a la derecha (300 a 360 unidades, debajo de la barra) con una X para cerrarlo; la imagen remota usa el resto.
+- **Registro de la asistencia:** 600 × 500, cabecera con ícono de tilde, «REGISTRO DE LA ASISTENCIA», nombre del equipo y fecha y hora; etiquetas en pastillas (activas en degradado cian), detalle opcional en campo oscuro y botones «Omitir» y «Guardar en el historial». Ejemplo: `ventanas/056-registro.png`.
+- **Panel, ficha del equipo:** tarjeta «Historial de asistencias» con fecha, hora, técnico, duración, nota y ajustes cambiados.

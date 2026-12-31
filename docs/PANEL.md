@@ -196,3 +196,5 @@ Versiones acepta borradores APK con manifiesto y classes.dex, sin verificar aute
 Lo de la entrada 044 se restringe:
 - **Cada usuario ve en la app solo los equipos de su cuenta.** Un administrador (superusuario o rol Administrador) puede tocar «Ver todos»: ve a qué usuario y cliente está asignado cada equipo y puede reasignarlo.
 - **Agregar por ID:** escribiendo un ID completo en la búsqueda de «Mis equipos» aparece «Agregar … a mi cuenta». Funciona si el equipo no es de otra cuenta y la cuenta tiene «Puede modificar equipo».
+
+- **Historial de asistencias (056):** la ficha del equipo lista las sesiones aceptadas en ese equipo (fecha, hora, técnico y usuario del panel, duración, nota del técnico y ajustes cambiados desde la sesión). Requiere el permiso de ver sesiones.

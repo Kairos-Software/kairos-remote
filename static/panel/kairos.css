@@ -704,3 +704,9 @@ dialog .acciones { justify-content: flex-end; margin-top: 18px; }
 .ingreso .forma .campo .ver-clave .ico { position: static; color: inherit; }
 .paquete .actualizado { display: flex; align-items: center; gap: 6px; }
 .ajustes-remotos { margin: 8px 0 0; padding-left: 18px; }
+
+/* Entrada 056: historial de asistencias en la ficha del equipo. */
+.asistencia { padding: 12px 0; border-top: 1px solid rgba(120, 170, 220, .14); }
+.asistencia:first-of-type { border-top: 0; padding-top: 0; }
+.asistencia .cab { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+.asistencia .nota { margin: 6px 0 0; color: var(--texto, #e9f3ff); overflow-wrap: anywhere; }

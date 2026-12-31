@@ -4,7 +4,16 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 055 · Claude (con ChatGPT/Codex) · 2026-12-31
+**Actualizado:** entrada 056 · Claude · 2026-12-31
+
+**Novedad 056 (Windows 0.8.3, correcciones de la 0.8.2 que reportó el propietario):**
+- **Chat previo sin conexión:** no enviaba (el envío rechazaba los mensajes con el nombre del chat). Corregido.
+- **Chat:** más compacto, barra de título oscura con el ícono de Kairos Remote y globo en la cabecera. En el técnico, el chat de la sesión queda anclado a la derecha del visor de su pestaña; el chat previo pasa a esa pestaña al conectarse.
+- **Barra del asistido:** «Recibiendo Asistencia Técnica · Mostrar Opciones».
+- **Contraseña de acceso en el panel:** se guarda cuando un técnico se conecta con contraseña y el equipo la acepta (las configuradas antes de la 0.8.1 no se pueden leer del equipo).
+- **Registro de la asistencia** al terminar, con etiquetas rápidas y detalle; el panel suma «Historial de asistencias» en la ficha del equipo.
+- **Pendiente (0.8.4, en curso):** copiar y pegar archivos directo con Ctrl+C / Ctrl+V y arrastrando al visor, en los dos sentidos, sin tocar el gestor de archivos.
+
 
 **Novedad 055 (Windows 0.8.2):**
 - **Gestor de archivos de dos paneles** (como AnyDesk, diseño Nébula): «Este equipo» y «Equipo remoto» con unidades, ruta, columnas ordenables, Cargar y Descargar directo a la carpeta elegida, nueva carpeta, renombrar, eliminar a la Papelera, arrastrar, conflictos (reemplazar, omitir, mantener ambos) y cola con progreso. El equipo asistido no abre ninguna ventana. Función `FEATURE_FILEMANAGER = 64`; con equipos anteriores sigue el envío de 051.
@@ -206,7 +215,7 @@
 - Instalación por usuario sin elevación (039).
 
 **Próximo paso:**
-1. Que el propietario pruebe Windows 0.8.2 entre dos PC (gestor de archivos, ajustes remotos, chat, chat previo y su aviso cada 5 minutos, marca de verificado). Después, portapapeles directo de texto e imágenes y archivos por portapapeles. Que el propietario pruebe Windows 0.8.0 con dos o tres PC (pestañas, varias conexiones, cadena A→B→C, dos técnicos en un equipo) y 0.7.0 (archivos, chat, nota, monitores, privacidad, bloquear y cerrar sesión), asigne dueño a los clientes existentes y pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
+1. Terminar la 0.8.4 (copiar y pegar archivos directo, encargo 057). Que el propietario pruebe la 0.8.3 entre dos PC (chat previo sin conexión, chat anclado, registro de la asistencia, contraseña guardada al conectarse). Que el propietario pruebe Windows 0.8.0 con dos o tres PC (pestañas, varias conexiones, cadena A→B→C, dos técnicos en un equipo) y 0.7.0 (archivos, chat, nota, monitores, privacidad, bloquear y cerrar sesión), asigne dueño a los clientes existentes y pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
 2. Que el propietario pruebe la 0.5.6 con dos PC y pase una captura de la barra del visor (resolución, Mbps y FPS). Si con eso todavía no alcanza, el paso siguiente es la conexión directa en la misma red (LAN) y después UDP.
 3. Llevar el flujo a Android (VIDEO_ACK, CURSOR, codificador por hardware) y seguir la lista del propietario (entrada 041):
    - portapapeles de texto y archivos;
@@ -2442,3 +2451,19 @@ Despliegue (pedido del propietario: cada etapa se publica al terminarla), en 1e2
 - Respaldo `20261231-205827` (18 tablas). Migración `relay.0006_sesion_ajustes_remotos` aplicada.
 - Se reiniciaron gunicorn y el relay: las sesiones en curso se cortaron y las apps se reconectan solas (5 equipos reconectados, sin errores en el registro). Servicios activos, `/salud/` ok, el 8443 responde con TLS 1.3 y sigue en firewalld.
 - Descargas sirve Windows 0.8.2 (`5f11dea0…` x86 y `7e545219…` x64), con hashes de lo descargado iguales a los locales. Android sigue en 0.5.1.
+
+
+## 056 · Claude · Correcciones de la 0.8.2 (Windows 0.8.3)
+Pedido del usuario (con capturas): el chat sin conexión no manda mensajes; el diseño del chat es muy grande y la barra de título clara queda mal, sin ícono; el chat de cada conexión debe quedar anexado a su pestaña; dejó de andar copiar y pegar con el mouse o el teclado sin el gestor (sin tocar el gestor, que funciona perfecto); cambiar «Controlado · Mostrar» por «Recibiendo Asistencia Técnica · Mostrar Opciones»; la contraseña de acceso sigue sin cargarse en el panel; ventana de fin de conexión más moderna y cómoda, registrada en el panel con fecha y hora por equipo. «No rompas nada; al terminar actualizá el repositorio y la VPS sin romper los demás proyectos.»
+Decisiones del propietario: ninguna nueva.
+Cambios y archivos:
+- `sesion.cpp`: `send_prechat` aceptaba solo mensajes sin nombre (regla anterior al nombre del chat de la 055); ahora rechaza solo la marca de verificado. `test_control.cpp` fijaba la regla vieja: actualizado.
+- `chat_ui.inc`: `kairosWindowFrame` (barra oscura con `DwmSetWindowAttribute` 20/19 cargada en tiempo de ejecución e ícono de la app), ventana 400 × 500, `chatIcon` en la cabecera, chat de la sesión del técnico anclado al visor (`dock`, `attach`, `place`, `dockedWidth`, X para cerrarlo), `takePrechatHistory` para pasar el chat previo a la pestaña al conectarse. `sesion_ui.inc`: la imagen deja libre el ancho del chat anclado; `NoteWindow` (registro de la asistencia con etiquetas y detalle; el diálogo 220 se dibuja con Nébula). `session_tools.inc`, `tabs.inc` (contraseña de la conexión guardada en el panel con `requestDevices(DeviceAction::Save)` cuando el equipo la acepta y borrada de la memoria), `notice.inc` (texto y ancho de la pastilla).
+- Panel: «Historial de asistencias» en la ficha del equipo (`dispositivos/vistas.py`, `ficha.html`, estilos) y `dispositivos/tests/test_asistencias.py`.
+- Versión 0.8.3 e historial; documentación en `app_windows/README.md`, `docs/PANEL.md`, `GUIA-INTERFAZ.md` (056) y `ventanas/056-registro.png`.
+Pruebas ejecutadas y resultado real: `probar-todo.ps1` → `TODO OK` (24 pasos). Panel `Ran 269 tests … OK`; Android `45 pruebas, 0 fallas` y `Ran 12 tests … OK`; los cuatro motores `100% tests passed, 0 tests failed out of 11`, compatibles con Vista y 7. Vista previa del registro de la asistencia revisada.
+Límites, riesgos o pendientes:
+- El portapapeles de archivos (Ctrl+C / Ctrl+V y soltar sobre el visor de forma directa) queda para la 0.8.4: en la 0.8.2 soltar archivos sobre el visor pasó a abrir el gestor; nunca existió copiar archivos por el portapapeles. El texto del portapapeles (037) no se tocó.
+- Sin probar con dos PC: el chat anclado (tamaño, foco, teclado), el paso del chat previo a la pestaña, la barra oscura en Windows 10/11, el guardado de la contraseña al conectarse (requiere la sesión del panel en la app del técnico y permiso para cambiar equipos) y el registro nuevo.
+Próximo paso: 0.8.4, copiar y pegar archivos directo (encargo 057 para Codex).
+

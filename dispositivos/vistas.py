@@ -136,7 +136,17 @@ def ficha(request, pk):
         'formulario': formulario, 'puede_editar': puede_editar,
         'puede_dar_baja': request.user.has_perm('dispositivos.dar_baja_equipo'), 'seccion': 'equipos',
         've_usuarios': 'gestor' in request.panel.visible,
+        # Entrada 056: asistencias que se hicieron en este equipo (sesiones aceptadas), con la nota del técnico.
+        'asistencias': _asistencias(request.user, equipo),
     })
+
+
+def _asistencias(user, equipo):
+    if not user.has_perm('relay.view_sesion'):
+        return None
+    from relay.models import Sesion
+    return list(alcance.sesiones(user, Sesion.objects.filter(receptor=equipo, aceptada__isnull=False))
+                .select_related('tecnico', 'tecnico__sesion_cuenta').order_by('-aceptada')[:30])
 
 
 @section_required('equipos')

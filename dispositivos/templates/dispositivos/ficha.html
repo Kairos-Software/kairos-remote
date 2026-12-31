@@ -68,6 +68,22 @@
       <p class="tenue">La app todavía no informó los discos (versiones anteriores a la entrada 032).</p>
     {% endfor %}
   </section>
+  {% if asistencias is not None %}
+  <section class="tarjeta">
+    <div class="tarjeta-titulo"><span class="icono-caja"><svg class="ico"><use href="#i-reloj"/></svg></span>
+      <div><h2>Historial de asistencias</h2><p>Cada conexión aceptada en este equipo, con lo que registró el técnico al terminar.</p></div></div>
+    {% for s in asistencias %}
+      <div class="asistencia">
+        <div class="cab"><b>{{ s.aceptada|date:"d/m/Y" }} · {{ s.aceptada|date:"H:i" }}</b>
+          <span class="tenue">{{ s.tecnico.alias|default:s.tecnico.nombre_equipo|default:"Técnico" }}{% if s.tecnico.sesion_cuenta %} · {{ s.tecnico.sesion_cuenta.get_full_name|default:s.tecnico.sesion_cuenta.username }}{% endif %}{% if s.duracion_texto %} · {{ s.duracion_texto }}{% endif %}</span></div>
+        {% if s.nota %}<p class="nota">{{ s.nota|linebreaksbr }}</p>{% else %}<p class="tenue">Sin registro del técnico.</p>{% endif %}
+        {% if s.ajustes_remotos %}<small class="tenue">Ajustes cambiados: {% for c in s.ajustes_remotos %}{{ c.ajustes|join:", " }}{% if not forloop.last %}; {% endif %}{% endfor %}</small>{% endif %}
+      </div>
+    {% empty %}
+      <p class="tenue">Todavía no hay asistencias registradas en este equipo.</p>
+    {% endfor %}
+  </section>
+  {% endif %}
   <section class="tarjeta">
     <div class="tarjeta-titulo"><span class="icono-caja ambar"><svg class="ico"><use href="#i-usuarios"/></svg></span>
       <div><h2>Usuarios del equipo</h2><p>Cuentas del sistema y quién ejecuta la app.</p></div></div>

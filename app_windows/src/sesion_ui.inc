@@ -286,7 +286,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H, const EstadoSesion* preview = nullptr
     }
     [&](const std::vector<uint8_t>& bgra, uint32_t fw, uint32_t fh) {
         if (fw == 0 || fh == 0 || bgra.size() < static_cast<size_t>(fw) * fh * 4) return;
-        const REAL available = W;
+        const REAL available = W - static_cast<REAL>(chat.dockedWidth());  // 056: chat anclado a la derecha
         if (available <= 0) return;
         imageRect = viewer_image_rect(available, H, reservada, fw, fh);
         const int dx = imageRect.left, dy = imageRect.top;
@@ -706,6 +706,7 @@ LRESULT viewerMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_SIZE:
             if (wp == SIZE_MINIMIZED) releaseViewer(hwnd);
+            chat.place();
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         case WM_PAINT: {
@@ -892,49 +893,190 @@ std::map<uint32_t, std::shared_ptr<SessionUI>> views;
 
 struct NotePrompt {
     SessionId wire{};
-    std::wstring title;
+    std::wstring title, device, when;
 };
 std::wstring knownName(uint32_t code);
 
-INT_PTR CALLBACK noteProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == WM_INITDIALOG) {
-        auto* prompt = reinterpret_cast<NotePrompt*>(lp);
-        if (prompt) {
-            SetWindowLongPtrW(hwnd, DWLP_USER, reinterpret_cast<LONG_PTR>(prompt->wire.data()));
-            SetWindowTextW(hwnd, prompt->title.c_str());
-        }
-        SendDlgItemMessageW(hwnd, 222, EM_SETLIMITTEXT, 2000, 0);
-        return TRUE;
+// Entrada 056: registro de la asistencia al terminar, con el diseño de Kairos Remote. Etiquetas rápidas y
+// texto libre; se guarda en el historial del panel (Sesiones y ficha del equipo) con fecha y hora de la sesión.
+struct NoteWindow {
+    static constexpr const wchar_t* kTags[] = {L"Instalación", L"Actualización", L"Configuración", L"Impresora",
+                                               L"Red / Internet", L"Correo", L"Mantenimiento", L"Capacitación"};
+    static constexpr int kTagCount = 8;
+    NotePrompt* prompt = nullptr;
+    bool selected[kTagCount]{};
+    bool saving = false, failed = false;
+    RectF tags[kTagCount], field, save, skip;
+    HBRUSH brush = nullptr;
+    HWND window = nullptr;
+
+    std::wstring composed() const {
+        wchar_t raw[2001]{};
+        if (window) GetDlgItemTextW(window, 222, raw, 2001);
+        std::wstring text(raw), labels;
+        for (int i = 0; i < kTagCount; ++i) if (selected[i]) labels += (labels.empty() ? L"" : L", ") + std::wstring(kTags[i]);
+        const bool empty = text.find_first_not_of(L" \r\n\t") == std::wstring::npos;
+        if (labels.empty()) return empty ? std::wstring() : text;
+        return L"[" + labels + L"]" + (empty ? L"" : L"\r\n" + text);
     }
-    if (msg == WM_CLOSE || (msg == WM_COMMAND && LOWORD(wp) == IDCANCEL)) {
+    void layout(REAL w, REAL h, REAL u) {
+        REAL x = 24 * u, y = 128 * u;
+        for (int i = 0; i < kTagCount; ++i) {
+            const REAL width = (std::wcslen(kTags[i]) * 7.4f + 30) * u;
+            if (x + width > w - 24 * u) { x = 24 * u; y += 40 * u; }
+            tags[i] = RectF(x, y, width, 32 * u);
+            x += width + 8 * u;
+        }
+        field = RectF(24 * u, y + 72 * u, w - 48 * u, h - y - 72 * u - 84 * u);
+        save = RectF(w - 24 * u - 214 * u, h - 66 * u, 214 * u, 44 * u);
+        skip = RectF(save.X - 12 * u - 120 * u, save.Y, 120 * u, 44 * u);
+    }
+    void paint(HDC dc, REAL w, REAL h) {
+        const REAL u = escalaDe(window);
+        layout(w, h, u);
+        Graphics g(dc);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+        const wchar_t* font = L"Segoe UI";
+        LinearGradientBrush base(RectF(0, 0, w, h), rgb(0x0c203c), rgb(0x040a16), LinearGradientModeVertical);
+        g.FillRectangle(&base, 0.f, 0.f, w, h);
+        cajaIcono(g, RectF(24 * u, 22 * u, 46 * u, 46 * u), IcoCheck, accent());
+        texto(g, L"REGISTRO DE LA ASISTENCIA", font, FontStyleBold, 11 * u, kAcento, RectF(84 * u, 20 * u, w - 108 * u, 20 * u),
+              StringAlignmentNear);
+        texto(g, prompt ? prompt->device : L"", font, FontStyleBold, 19 * u, kTexto, RectF(84 * u, 38 * u, w - 108 * u, 30 * u),
+              StringAlignmentNear, true);
+        texto(g, prompt ? prompt->when : L"", font, FontStyleRegular, 12.5f * u, kTenue, RectF(84 * u, 66 * u, w - 108 * u, 20 * u),
+              StringAlignmentNear);
+        texto(g, L"¿Qué se hizo? Elegí una o más etiquetas y, si querés, agregá un detalle.", font, FontStyleRegular,
+              13 * u, kTexto, RectF(24 * u, 98 * u, w - 48 * u, 22 * u), StringAlignmentNear);
+        for (int i = 0; i < kTagCount; ++i) {
+            const RectF& r = tags[i];
+            GraphicsPath pill;
+            redondeado(pill, r.X, r.Y, r.Width, r.Height, r.Height / 2);
+            if (selected[i]) {
+                LinearGradientBrush on(r, rgb(0x49f2f1), rgb(0x38adff), LinearGradientModeHorizontal);
+                g.FillPath(&on, &pill);
+            } else {
+                SolidBrush off(rgb(0x0e2440));
+                g.FillPath(&off, &pill);
+                Pen edge(rgb(0x2b5a86), 1);
+                g.DrawPath(&edge, &pill);
+            }
+            texto(g, kTags[i], font, FontStyleBold, 12.5f * u, selected[i] ? 0x031c30u : kTexto, r, StringAlignmentCenter);
+        }
+        texto(g, L"Detalle (opcional)", font, FontStyleBold, 12 * u, kTenue,
+              RectF(24 * u, field.Y - 24 * u, w - 48 * u, 20 * u), StringAlignmentNear);
+        fieldSurface(g, field, window && GetFocus() == GetDlgItem(window, 222));
+        const std::wstring status = saving ? L"Guardando en el panel…" :
+            failed ? L"No se pudo guardar. Podés volver a intentarlo." :
+            L"Queda en el historial del equipo en el panel.";
+        texto(g, status, font, FontStyleRegular, 12 * u, failed ? kRojo : kTenue,
+              RectF(24 * u, save.Y, skip.X - 36 * u, save.Height), StringAlignmentNear);
+        botonMarca(g, skip, L"Omitir", IcoCruz, false, false, 13.5f * u, saving);
+        botonMarca(g, save, L"Guardar en el historial", IcoCheck, true, false, 13.5f * u, saving || composed().empty());
+    }
+    void submit() {
+        const auto text = composed();
+        if (saving || text.empty()) { SetFocus(GetDlgItem(window, 222)); return; }
+        if (!prompt || !save_note(prompt->wire.data(), utf8(text.substr(0, 2000)))) { failed = true; InvalidateRect(window, nullptr, FALSE); return; }
+        saving = true;
+        failed = false;
+        EnableWindow(GetDlgItem(window, 222), FALSE);
+        SetTimer(window, 1, 200, nullptr);
+        InvalidateRect(window, nullptr, FALSE);
+    }
+    static INT_PTR CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+        if (msg == WM_INITDIALOG) SetWindowLongPtrW(hwnd, DWLP_USER, lp);
+        auto* self = reinterpret_cast<NoteWindow*>(GetWindowLongPtrW(hwnd, DWLP_USER));
+        return self ? self->handle(hwnd, msg, wp, lp) : FALSE;
+    }
+    INT_PTR handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+        switch (msg) {
+        case WM_INITDIALOG: {
+            window = hwnd;
+            kairosWindowFrame(hwnd);
+            SetWindowTextW(hwnd, (L"Kairos Remote · " + (prompt ? prompt->title : std::wstring(L"Registro de la asistencia"))).c_str());
+            for (int id : {221, IDOK, IDCANCEL}) ShowWindow(GetDlgItem(hwnd, id), SW_HIDE);
+            brush = CreateSolidBrush(RGB(7, 18, 36));
+            const HWND edit = GetDlgItem(hwnd, 222);
+            SetWindowLongPtrW(edit, GWL_EXSTYLE, GetWindowLongPtrW(edit, GWL_EXSTYLE) & ~WS_EX_CLIENTEDGE);
+            SetWindowLongPtrW(edit, GWL_STYLE, GetWindowLongPtrW(edit, GWL_STYLE) & ~WS_BORDER);
+            SendMessageW(edit, EM_SETLIMITTEXT, 1900, 0);
+            const REAL u = escalaDe(hwnd);
+            RECT work{};
+            SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+            const int w = std::min<int>(work.right - work.left, static_cast<int>(600 * u));
+            const int h = std::min<int>(work.bottom - work.top, static_cast<int>(500 * u));
+            SetWindowPos(hwnd, nullptr, (work.left + work.right - w) / 2, (work.top + work.bottom - h) / 2, w, h, SWP_NOZORDER);
+            RECT client{};
+            GetClientRect(hwnd, &client);
+            layout(static_cast<REAL>(client.right), static_cast<REAL>(client.bottom), u);
+            MoveWindow(edit, static_cast<int>(field.X + 10 * u), static_cast<int>(field.Y + 8 * u),
+                       static_cast<int>(field.Width - 20 * u), static_cast<int>(field.Height - 16 * u), TRUE);
+            SetFocus(edit);
+            return FALSE;
+        }
+        case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC:
+            SetTextColor(reinterpret_cast<HDC>(wp), RGB(238, 246, 255));
+            SetBkColor(reinterpret_cast<HDC>(wp), RGB(7, 18, 36));
+            return reinterpret_cast<INT_PTR>(brush);
+        case WM_ERASEBKGND: return TRUE;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(hwnd, &ps);
+            pintarCon(hwnd, dc, [this](HDC mem, REAL w, REAL h) { paint(mem, w, h); });
+            EndPaint(hwnd, &ps);
+            return TRUE;
+        }
+        case WM_LBUTTONUP: {
+            const REAL x = static_cast<short>(LOWORD(lp)), y = static_cast<short>(HIWORD(lp));
+            if (saving) return TRUE;
+            for (int i = 0; i < kTagCount; ++i) if (tags[i].Contains(x, y)) selected[i] = !selected[i];
+            if (save.Contains(x, y)) submit();
+            else if (skip.Contains(x, y)) EndDialog(hwnd, IDCANCEL);
+            else if (field.Contains(x, y)) SetFocus(GetDlgItem(hwnd, 222));
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return TRUE;
+        }
+        case WM_COMMAND:
+            if (LOWORD(wp) == 222) { InvalidateRect(hwnd, nullptr, FALSE); return TRUE; }
+            if (LOWORD(wp) == IDOK) return TRUE;  // Enter escribe una línea nueva en el detalle
+            if (LOWORD(wp) != IDCANCEL) break;
+            [[fallthrough]];
+        case WM_CLOSE:
+            if (!saving) EndDialog(hwnd, IDCANCEL);
+            return TRUE;
+        case WM_TIMER: {
+            if (wp != 1) break;
+            const auto result = note_result();
+            if (result == NoteResult::Pending) return TRUE;
+            KillTimer(hwnd, 1);
+            saving = false;
+            if (result == NoteResult::Saved) { EndDialog(hwnd, IDOK); return TRUE; }
+            failed = true;
+            EnableWindow(GetDlgItem(hwnd, 222), TRUE);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return TRUE;
+        }
+        case WM_DESTROY:
+            if (brush) DeleteObject(brush);
+            brush = nullptr;
+            window = nullptr;
+            break;
+        }
+        return FALSE;
+    }
+};
+
+// Se conserva para las pruebas del diálogo (límite del detalle).
+INT_PTR CALLBACK noteProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) { SendDlgItemMessageW(hwnd, 222, EM_SETLIMITTEXT, 2000, 0); return TRUE; }
+    if (msg == WM_CLOSE || (msg == WM_COMMAND && (LOWORD(wp) == IDCANCEL || LOWORD(wp) == IDOK))) {
         EndDialog(hwnd, IDCANCEL);
         return TRUE;
     }
-    if (msg == WM_COMMAND && LOWORD(wp) == IDOK) {
-        wchar_t text[2001]{};
-        GetDlgItemTextW(hwnd, 222, text, 2001);
-        if (std::wstring(text).find_first_not_of(L" \r\n\t") == std::wstring::npos) {
-            SetFocus(GetDlgItem(hwnd, 222));
-            return TRUE;
-        }
-        if (save_note(reinterpret_cast<const uint8_t*>(GetWindowLongPtrW(hwnd, DWLP_USER)), utf8(text))) {
-            EnableWindow(GetDlgItem(hwnd, IDOK), FALSE);
-            EnableWindow(GetDlgItem(hwnd, 222), FALSE);
-            SetDlgItemTextW(hwnd, IDCANCEL, L"Cerrar");
-            SetDlgItemTextW(hwnd, 221, L"Guardando en el panel…");
-            SetTimer(hwnd, 1, 200, nullptr);
-            return TRUE;
-        }
-    } else if (msg == WM_TIMER && wp == 1) {
-        const auto result = note_result();
-        if (result == NoteResult::Pending) return TRUE;
-        KillTimer(hwnd, 1);
-        if (result == NoteResult::Saved) { EndDialog(hwnd, IDOK); return TRUE; }
-    } else return FALSE;
-    SetDlgItemTextW(hwnd, 221, L"No se pudo guardar la nota. Podés volver a intentarlo.");
-    EnableWindow(GetDlgItem(hwnd, IDOK), TRUE);
-    EnableWindow(GetDlgItem(hwnd, 222), TRUE);
-    return TRUE;
+    (void)lp;
+    return FALSE;
 }
 
 void promptNotes() {
@@ -943,10 +1085,19 @@ void promptNotes() {
     if (noteOpen || (!IsWindowVisible(g_principal) && !saliendo)) return;
     while (take_finished(ended)) {
         prompt.wire = ended.wire;
-        prompt.title = L"Nota de la sesión · " + (ended.name.empty() ? knownName(ended.code) : ended.name);
+        prompt.device = ended.name.empty() ? knownName(ended.code) : ended.name;
+        prompt.title = L"Registro de la asistencia · " + prompt.device;
+        SYSTEMTIME t{};
+        GetLocalTime(&t);
+        wchar_t when[96]{};
+        swprintf_s(when, L"Sesión finalizada el %02u/%02u/%04u a las %02u:%02u  ·  ID %s", t.wDay, t.wMonth, t.wYear,
+                   t.wHour, t.wMinute, formatear_codigo(ended.code).c_str());
+        prompt.when = when;
+        NoteWindow note;
+        note.prompt = &prompt;
         noteOpen = true;
         DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(220), g_principal,
-                        noteProc, reinterpret_cast<LPARAM>(&prompt));
+                        NoteWindow::proc, reinterpret_cast<LPARAM>(&note));
         noteOpen = false;
     }
 }

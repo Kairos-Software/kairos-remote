@@ -21,7 +21,7 @@ struct Notice {
 
 void dibujarAviso(HDC hdc, REAL W, REAL H) {
     const auto& s = people.front();
-    const REAL u = std::min(escalaDe(g_aviso), W / (modoAviso == 1 ? 500.f : avisoChico ? 200.f : 680.f));
+    const REAL u = std::min(escalaDe(g_aviso), W / (modoAviso == 1 ? 500.f : avisoChico ? 340.f : 680.f));
     Graphics g(hdc);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
@@ -72,7 +72,7 @@ void dibujarAviso(HDC hdc, REAL W, REAL H) {
         const REAL d = 9.f * u, cy = H / 2;
         SolidBrush punto(rgb(kRojo));
         g.FillEllipse(&punto, 12.f * u, cy - d / 2, d, d);
-        texto(g, (s.permisos & KR_PERM_CONTROL) ? L"Controlado · Mostrar" : L"Compartiendo · Mostrar", f,
+        texto(g, (s.permisos & KR_PERM_CONTROL) ? L"Recibiendo Asistencia Técnica · Mostrar Opciones" : L"Compartiendo pantalla · Mostrar Opciones", f,
               FontStyleBold, 12.f * u, kTexto, RectF(12.f * u + d + 8.f * u, 0, W - 30.f * u - d, H),
               StringAlignmentNear);
         auto found = views.find(s.generation);
@@ -154,7 +154,7 @@ void tamanoAviso(HWND hwnd, bool chico) {
     RECT area;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
     const REAL u = std::min(escalaDe(g_principal), (area.right - area.left) / (modoAviso == 1 ? 500.f : 680.f));
-    const int w = std::min<int>(area.right - area.left, static_cast<int>((chico ? 200.f : 790.f) * u)), h = static_cast<int>((chico ? 30.f : 66.f) * u);
+    const int w = std::min<int>(area.right - area.left, static_cast<int>((chico ? 340.f : 790.f) * u)), h = static_cast<int>((chico ? 30.f : 66.f) * u);
     SetWindowPos(hwnd, HWND_TOPMOST, area.left + (area.right - area.left - w) / 2, area.top + static_cast<int>(6 * u), w,
                  h, SWP_NOACTIVATE);
     hoverAviso = 0;

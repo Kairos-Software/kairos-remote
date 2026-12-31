@@ -60,6 +60,7 @@ void showChat(bool incoming) {
     if (!chat_allowed(state) || viewerGeneration != state.generation) return;
     chat.generation = viewerGeneration;
     chat.peer = state.otro;
+    if (!chat.window) chat.dock = state.rol == Rol::Viendo ? g_visor : nullptr;  // 056: anclado a la pestaña
     // 055: en el equipo asistido, el nombre que eligió el técnico para el chat y la marca del relay.
     chat.assisted = state.rol == Rol::Compartiendo;
     chat.verified = chat.assisted && state.verified;
