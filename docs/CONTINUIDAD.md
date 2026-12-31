@@ -2376,3 +2376,8 @@ Límites, riesgos o pendientes:
 - Cada sesión del asistido tiene su propia captura y codificador: con varios técnicos se multiplica el uso de CPU.
 - La reconexión desde la pestaña no conserva la contraseña escrita a mano.
 Próximo paso: 0.8.1, portapapeles directo de texto e imágenes (Ctrl+C / Ctrl+V entre los equipos, en los dos sentidos, con permiso de control y opción «Permitir portapapeles»).
+
+Despliegue (pedido del propietario: cada etapa se publica al terminarla), en 718b48c:
+- Respaldo `20261231-150402` (18 tablas), sin migraciones.
+- Se reiniciaron gunicorn y el relay (el relay cambió): las sesiones en curso se cortaron y las apps se reconectan solas (3 equipos reconectados en los primeros minutos, sin errores en el registro del relay). Servicios activos, `/salud/` ok, el 8443 responde con TLS 1.3 y sigue en firewalld.
+- Descargas sirve Windows 0.8.0 (`e87f89a2…` x86 y `ca14c3d1…` x64), con los hashes de lo descargado iguales a los locales. Android sigue en 0.5.0.
