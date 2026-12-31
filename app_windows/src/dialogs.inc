@@ -9,7 +9,33 @@ struct DialogState {
     RectF fields[2];
     bool remote = false, pending = false;
     SettingsPrompt prompt = SettingsPrompt::None;
+    std::wstring* remoteName = nullptr;
+    RemoteAccessEdit* remoteAccess = nullptr;  // 055: contraseña para el equipo remoto (no se guarda en este)
+    bool chatName = false;                     // 055: el nombre que se edita es el del chat
 };
+
+// 055: mismas reglas que saveAccess, pero el resultado se envía al equipo remoto.
+const wchar_t* captureRemoteAccess(HWND dialog, DialogState& state) {
+    auto& edit = *state.remoteAccess;
+    edit.change = edit.remove = false;
+    SecureZeroMemory(edit.password, sizeof edit.password);
+    if (!state.enabled) {
+        edit.change = edit.remove = state.hadAccess;
+        return nullptr;
+    }
+    Password first, second;
+    if (!first.read(GetDlgItem(dialog, 102)) || !second.read(GetDlgItem(dialog, 103)))
+        return L"El máximo es de 128 bytes en UTF-8.";
+    if (std::any_of(first.bytes, first.bytes + first.size, [](unsigned char c) { return c < 32 || c == 127; }))
+        return L"La contraseña no admite caracteres de control.";
+    if (first.size != second.size || std::memcmp(first.bytes, second.bytes, first.size))
+        return L"Las contraseñas no coinciden.";
+    if (!first.size && state.hadAccess) return nullptr;  // conservar la del equipo remoto
+    if (first.characters < 8) return L"Usá al menos 8 caracteres.";
+    std::memcpy(edit.password, first.bytes, first.size);
+    edit.change = true;
+    return nullptr;
+}
 
 HWND passwordDialog = nullptr;
 
@@ -97,7 +123,7 @@ void layoutDialog(HWND dialog, DialogState& state, REAL dpi) {
             SendMessageW(edit, EM_SETPASSWORDCHAR, 0, 0);
             SendMessageW(edit, EM_SETLIMITTEXT, 130, 0);
             SendMessageW(edit, WM_SETFONT, reinterpret_cast<WPARAM>(state.font), TRUE);
-            SetWindowTextW(edit, draftName.c_str());
+            SetWindowTextW(edit, (state.remoteName ? *state.remoteName : draftName).c_str());
             SendMessageW(edit, EM_SETSEL, 0, -1);
             positionEdit(edit, state.fields[0], 0, size);
         }
@@ -143,15 +169,19 @@ void paintDialog(HDC dc, REAL w, REAL h, const DialogState& state) {
         return;
     }
     if (state.prompt == SettingsPrompt::Name) {
-        line(16, 40, 22, L"Nombre de este equipo", kTexto, true);
-        line(53, 32, 14, L"Así te identificarán en el panel y al conectarte.", kTenue);
+        line(16, 40, 22, state.chatName ? L"Nombre en el chat" : state.remoteName ? L"Nombre del equipo remoto" :
+             L"Nombre de este equipo", kTexto, true);
+        line(53, 32, 14, state.chatName ? L"Así te verán quienes reciban tus mensajes." :
+             L"Así te identificarán en el panel y al conectarte.", kTenue);
         fieldSurface(g, state.fields[0], GetFocus() == GetDlgItem(GetActiveWindow(), 102));
-        line(148, 46, 14, state.error ? state.error :
+        line(148, 46, 14, state.error ? state.error : state.chatName ?
+             L"Hasta 64 caracteres. Dejalo vacío para usar el nombre del equipo." :
              L"Hasta 64 caracteres. Dejalo vacío para usar el nombre de Windows.", state.error ? 0xff91a5 : kTenue);
         return;
     }
     line(16, 40, install ? 19.f : 22.f, install ? L"¿Instalar Kairos Remote en este equipo?" :
-         state.remote ? L"Contraseña de Mis equipos" : account ? L"Iniciar sesión" : L"Acceso sin confirmación", kTexto, true);
+         state.remote ? L"Contraseña de Mis equipos" : account ? L"Iniciar sesión" :
+         state.remoteAccess ? L"Acceso del equipo remoto" : L"Acceso sin confirmación", kTexto, true);
     if (install) {
         line(56, 56, 14, L"Accedé desde el menú Inicio con el mismo ID. La instalación es solo para tu usuario de Windows.", kTenue);
         line(120, 36, 15, L"No volver a preguntar", kTexto, true, 380);
@@ -193,7 +223,8 @@ bool submitDialog(HWND window, DialogState& state) {
             state.error = L"Usá texto válido sin caracteres de control.";
             return false;
         }
-        draftName = name;
+        if (state.remoteName) *state.remoteName = name;
+        else draftName = name;
         return true;
     }
     if (state.remote) {
@@ -222,7 +253,8 @@ bool submitDialog(HWND window, DialogState& state) {
         if (!installation::install()) state.error = L"No se pudo instalar. Verificá la carpeta de usuario.";
         else isInstalled = true;
     } else if (state.mode == DialogMode::Access) {
-        state.error = saveAccess(window, state.code, state.enabled, state.hadAccess);
+        state.error = state.remoteAccess ? captureRemoteAccess(window, state)
+                                         : saveAccess(window, state.code, state.enabled, state.hadAccess);
     } else {
         wchar_t raw[302]{};
         char user[601]{}, password[513]{};
@@ -247,7 +279,8 @@ INT_PTR CALLBACK dialogProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         const bool install = state.mode == DialogMode::Install;
         if (state.prompt != SettingsPrompt::None) {
             const bool name = state.prompt == SettingsPrompt::Name;
-            SetWindowTextW(window, name ? L"Nombre de este equipo" : L"¿Aplicar los cambios?");
+            SetWindowTextW(window, state.chatName ? L"Nombre en el chat" : state.remoteName ? L"Nombre del equipo remoto" :
+                           name ? L"Nombre de este equipo" : L"¿Aplicar los cambios?");
             SetDlgItemTextW(window, IDOK, name ? L"Aceptar" : L"Aplicar");
             SetDlgItemTextW(window, 101, L"Descartar");
             layoutDialog(window, state, escalaDe(g_principal));
@@ -342,6 +375,38 @@ INT_PTR CALLBACK dialogProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (state->error) InvalidateRect(window, nullptr, FALSE);
     return TRUE;
+}
+
+bool editChatName() {
+    DialogState state{DialogMode::Access, 0};
+    state.prompt = SettingsPrompt::Name;
+    state.remoteName = &draftChatName;
+    state.chatName = true;
+    const INT_PTR result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(100), g_principal,
+                                           dialogProc, reinterpret_cast<LPARAM>(&state));
+    if (state.font) DeleteObject(state.font);
+    if (g_principal) InvalidateRect(g_principal, nullptr, FALSE);
+    return result == IDOK;
+}
+
+bool editRemoteAccess(bool configured, RemoteAccessEdit& edit) {
+    DialogState state{DialogMode::Access, 0};
+    state.enabled = state.hadAccess = configured;
+    state.remoteAccess = &edit;
+    const INT_PTR result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(100), g_principal,
+                                           dialogProc, reinterpret_cast<LPARAM>(&state));
+    if (state.font) DeleteObject(state.font);
+    return result == IDOK;
+}
+
+bool editRemoteName(std::wstring& value) {
+    DialogState state{DialogMode::Access, 0};
+    state.prompt = SettingsPrompt::Name;
+    state.remoteName = &value;
+    const INT_PTR result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(100), g_principal,
+                                           dialogProc, reinterpret_cast<LPARAM>(&state));
+    if (state.font) DeleteObject(state.font);
+    return result == IDOK;
 }
 
 INT_PTR showSettingsPrompt(SettingsPrompt prompt) {

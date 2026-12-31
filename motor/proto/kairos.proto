@@ -19,7 +19,7 @@ message Hello {
   uint32 protocol_version = 1;
   bytes device_token = 2;   // 32 bytes emitidos por el registro central
   string client_version = 3;
-  uint32 capabilities = 4;  // 1: varias sesiones en esta conexión
+  uint32 capabilities = 4;  // 1: varias sesiones, 2: chat previo
 }
 
 // Trama WELCOME: el servicio acepta el HELLO e informa el ID público del equipo.
@@ -42,6 +42,10 @@ message SessionRequest {
   bytes access_proof = 5;
   // Funciones nuevas que el técnico entiende (entrada 041, Feature). Las apps 0.4.x no lo envían.
   uint32 features = 6;
+  // Entrada 055: nombre que el técnico eligió para el chat (Ajustes) y marca de verificado que pone el relay
+  // (sesión de un usuario activo del panel en la app del técnico). Solo llegan a receptores con KR_CAP_PRECHAT.
+  string chat_name = 7;
+  uint32 verified = 8;
 }
 
 // Funciones negociadas por sesión (entrada 041). Bits desconocidos se descartan, no son error.
@@ -55,6 +59,7 @@ enum Feature {
   FEATURE_MONITORS = 8;
   FEATURE_PRIVACY = 16;
   FEATURE_SYSTEM = 32;
+  FEATURE_FILEMANAGER = 64;
 }
 
 // Sistema del equipo que acepta (entrada 038): el técnico adapta el teclado y los botones.
@@ -165,7 +170,7 @@ message Chat {
   bytes text = 2; // UTF-8
 }
 
-// Trama 14. Se envía un componente por vez, nunca una ruta del emisor.
+// Trama 14. Extensiones 055 solo con FILES y FILEMANAGER negociadas.
 message FileTransfer {
   bytes session_id = 1;
   uint32 id = 2;      // impar si lo inicia el técnico, par si lo inicia el asistido
@@ -173,6 +178,8 @@ message FileTransfer {
   uint32 offset = 4;  // tamaño al iniciar, desplazamiento en bloque y acuse
   bytes data = 5;     // nombre UTF-8, bloque o SHA-256
   uint32 parent = 6;  // id de carpeta previa o 0 para la raíz
+  bytes path = 7;     // ruta absoluta UTF-8 en el asistido, nunca el destino del técnico
+  uint32 job = 8;     // correlación del objeto DIR/BEGIN con la orden del gestor
 }
 
 // Tramas 15 a 17. Cada operación pertenece a una sola trama y dirección.
@@ -182,4 +189,22 @@ message Desktop {
   uint32 selected = 3; // 0 = todas. Pantallas desde 1, principal primero
   uint32 revision = 4; // topología vigente, también en la selección
   bytes rectangles = 5; // hasta 16 rectángulos (izquierda, arriba, derecha, abajo), int16 big-endian
+}
+
+// 055. Se usan bytes con longitud explícita para detectar NUL incrustado.
+message Settings {
+  bytes session_id = 1;
+  uint32 op = 2;
+  bytes pairs = 3;
+  bytes name = 4;
+  bytes detail = 5;
+}
+
+message Prechat {
+  bytes id = 1;
+  uint32 op = 2;
+  uint32 peer = 3;
+  bytes text = 4;
+  bytes name = 5;
+  uint32 verified = 6;  // 055: lo pone el relay (sesión de un usuario activo del panel en la app del emisor)
 }

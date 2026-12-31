@@ -8,6 +8,8 @@ struct ReleaseEntry {
 };
 
 constexpr ReleaseEntry kChangelog[] = {
+    {L"0.8.2", L"31/12/2026 18:00", L"Gestor de archivos de dos paneles. Ajustes del equipo remoto desde la sesión. "
+        L"Chat nuevo y chat antes de conectar, con aviso cada 5 minutos. Nombre en el chat con marca de verificado."},
     {L"0.8.1", L"31/12/2026 15:30", L"Serie, número de parte, Office e inicio con Windows en el panel. "
         L"La contraseña de acceso se guarda en el panel. Buscar actualizaciones desde la bandeja. Historial de versiones."},
     {L"0.8.0", L"31/12/2026 12:03", L"Varias conexiones a la vez y pestañas dentro de la ventana principal."},

@@ -118,6 +118,8 @@ void test_events() {
     for (const kr_frame_header& h : {kr_frame_header{KR_FRAME_INPUT, KR_MAX_INPUT_PAYLOAD + 1},
                                     kr_frame_header{KR_FRAME_MONITORS, KR_MAX_DESKTOP_PAYLOAD + 1},
                                     kr_frame_header{KR_FRAME_SYSTEM, KR_MAX_DESKTOP_PAYLOAD + 1},
+                                    kr_frame_header{KR_FRAME_PRECHAT, KR_MAX_PRECHAT_PAYLOAD + 1},
+                                    kr_frame_header{KR_FRAME_SETTINGS, KR_MAX_SETTINGS_PAYLOAD + 1},
                                     kr_frame_header{KR_FRAME_PRIVACY, KR_MAX_DESKTOP_PAYLOAD + 1},
                                     kr_frame_header{KR_FRAME_CHAT, KR_MAX_CHAT_PAYLOAD + 1},
                                     kr_frame_header{KR_FRAME_FILE, KR_MAX_FILE_PAYLOAD + 1},
@@ -439,6 +441,19 @@ void test_file_worker() {
     transfer::Progress sending, receiving;
     wait_until([&] { return file_progress(sending, receiving, generation) && sending.complete; });
     CHECK(DeleteFileW(path));
+    CHECK(!manager_request(generation - 1, {17, KR_FILE_LIST, true, L"C:\\", {}}));
+    CHECK(manager_request(generation, {17, KR_FILE_LIST, true, L"C:\\", {}}));
+    expect(KR_FRAME_FILE, msg, kr_msg_decode_file);
+    CHECK(msg.op == KR_FILE_LIST && msg.id == 17 && msg.path_size == 3);
+    const uint8_t empty[] = {1};
+    ack.id = 17;
+    ack.op = KR_FILE_PAGE;
+    ack.data = empty;
+    ack.size = sizeof empty;
+    transmit(KR_FRAME_FILE, ack, kr_msg_encode_file);
+    transfer::Reply listed;
+    wait_until([&] { return manager_reply(generation, listed); });
+    CHECK(listed.id == 17 && listed.listing.finished && listed.listing.rows.empty());
     terminar_sesion(leer_sesion().generation);
     kr_msg_close close{};
     expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
@@ -734,6 +749,56 @@ void exchange_text(HWND window, const uint8_t* id, bool allowed) {
     fake::fakeEmptyClipboard();
 }
 
+// El asistido autorizado crea una carpeta de prueba sin publicar progreso de 051 ni abrir un gestor.
+void test_manager_receiver(kr_msg_session_request request) {
+    request.features = KR_FEATURE_FILES | KR_FEATURE_FILEMANAGER;
+    request.permissions = KR_PERM_VIEW | KR_PERM_FILES;
+    request.session_id[1] ^= 42;
+    transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);
+    wait_until([] { return leer_sesion().rol == Rol::Preguntado; });
+    const auto generation = leer_sesion().generation;
+    responder_solicitud(request.permissions, generation);
+    start_sharing(generation);
+    kr_msg_session_accept accepted{};
+    expect(KR_FRAME_SESSION_ACCEPT, accepted, kr_msg_decode_session_accept);
+    CHECK(manager_allowed(leer_sesion()) && !manager_request(generation, {1, KR_FILE_LIST, true, {}, {}}));
+    wchar_t tmp[MAX_PATH]{}, path[MAX_PATH]{};
+    CHECK(GetTempPathW(MAX_PATH, tmp) && GetTempFileNameW(tmp, L"k55", 0, path));
+    CHECK(DeleteFileW(path) && CreateDirectoryW(path, nullptr));
+    const auto folder = transfer::utf8(path);
+    kr_msg_file dir{};
+    std::memcpy(dir.session_id, accepted.session_id, sizeof dir.session_id);
+    dir.id = 1;
+    dir.op = KR_FILE_DIR;
+    dir.path = reinterpret_cast<const uint8_t*>(folder.data());
+    dir.path_size = folder.size();
+    dir.data = reinterpret_cast<const uint8_t*>("proyecto");
+    dir.size = 8;
+    dir.job = 21;
+    transmit(KR_FRAME_FILE, dir, kr_msg_encode_file);
+    kr_msg_file response{};
+    expect(KR_FRAME_FILE, response, kr_msg_decode_file);
+    CHECK(response.op == KR_FILE_DONE && response.id == dir.id);
+    kr_msg_file command{};
+    std::memcpy(command.session_id, accepted.session_id, sizeof command.session_id);
+    command.id = dir.job;
+    command.op = KR_FILE_RELEASE;
+    transmit(KR_FRAME_FILE, command, kr_msg_encode_file);
+    command.id++;
+    command.op = KR_FILE_LIST;
+    command.path = dir.path;
+    command.path_size = dir.path_size;
+    transmit(KR_FRAME_FILE, command, kr_msg_encode_file);
+    expect(KR_FRAME_FILE, response, kr_msg_decode_file);
+    CHECK(response.op == KR_FILE_PAGE && response.id == command.id && response.size > 1);
+    transfer::Progress out, in;
+    CHECK(file_progress(out, in, generation) && in.status.empty() && out.status.empty());
+    CHECK(RemoveDirectoryW(transfer::join(path, L"proyecto").c_str()) && RemoveDirectoryW(path));
+    terminar_sesion(generation);
+    kr_msg_close closed{};
+    expect(KR_FRAME_CLOSE, closed, kr_msg_decode_close);
+}
+
 void test_two_technicians(kr_msg_session_request request) {
     request.features = KR_FEATURE_PRIVACY;
     request.permissions = KR_PERM_VIEW | KR_PERM_CONTROL;
@@ -793,10 +858,26 @@ void test_sessions() {
     CHECK(setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof timeout) == 0);
     kr_msg_hello hello{};
     expect(KR_FRAME_HELLO, hello, kr_msg_decode_hello);
-    CHECK(hello.capabilities == KR_CAP_MULTI_SESSION);
+    CHECK(hello.capabilities == (KR_CAP_MULTI_SESSION | KR_CAP_PRECHAT));
     transmit(KR_FRAME_WELCOME, kr_msg_welcome{localCode, 20}, kr_msg_encode_welcome);
     wait_until([] { return leer_sesion().relay == EstadoRelay::Conectado; });
 
+    {
+        kr_msg_prechat m{}, received{};
+        m.id[0] = 3;
+        m.op = KR_PRE_OPEN;
+        m.peer = 123456789;
+        strcpy_s(m.text, "hola");
+        CHECK(send_prechat(m));
+        expect(KR_FRAME_PRECHAT, received, kr_msg_decode_prechat);
+        CHECK(received.peer == m.peer && received.id[0] == 3);
+        received.op = KR_PRE_MESSAGE;
+        strcpy_s(received.name, "CAJA");
+        CHECK(!send_prechat(received));
+        transmit(KR_FRAME_PRECHAT, received, kr_msg_encode_prechat);
+        wait_until([&] { return take_prechat(m); });
+        CHECK(!strcmp(m.name,"CAJA") && leer_sesiones().empty());
+    }
     // Dos destinos y un pedido entrante comparten el socket. Respuestas en orden inverso.
     {
         const auto first = pedir_sesion(123456789, nullptr, 0);
@@ -892,6 +973,20 @@ void test_sessions() {
         wait_until([] { return leer_sesion().rol == Rol::Viendo; });
         CHECK(leer_sesion().platform == reply.platform && leer_sesion().flujo == flujo);
         const uint32_t generation = leer_sesion().generation;
+        kr_msg_settings query{};
+        query.op = KR_SETTINGS_GET;
+        CHECK(!send_settings(generation+1, query));
+        CHECK(send_settings(generation, query) == flujo);
+        if (flujo) {
+            expect(KR_FRAME_SETTINGS, query, kr_msg_decode_settings);
+            CHECK(!std::memcmp(query.session_id, reply.session_id, 16));
+            query.op = KR_SETTINGS_CHECKED;
+            strcpy_s(query.detail, "OK");
+            CHECK(!send_settings(generation, query));
+            transmit(KR_FRAME_SETTINGS, query, kr_msg_encode_settings);
+            wait_until([&] { return take_settings(generation, query); });
+            CHECK(query.op == KR_SETTINGS_CHECKED);
+        }
         CHECK(!send_desktop(generation + 1, KR_SYSTEM_LOCK));
         CHECK(!send_desktop(generation, KR_PRIVACY_ON));
         CHECK(!send_desktop(generation, KR_MONITOR_SELECT, 2, 1));
@@ -1040,6 +1135,7 @@ void test_sessions() {
         expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
     }
     if (!benchmark) test_desktop_sharing(request);
+    if (!benchmark) test_manager_receiver(request);
     if (!benchmark) test_two_technicians(request);
     if (!benchmark) test_flow_sharing(request);
     if (!benchmark) test_flow_scaling(request);

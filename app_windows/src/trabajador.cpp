@@ -35,7 +35,7 @@ struct Compartido {
     std::string note;
     NoteResult result = NoteResult::Failed;
     HANDLE updateEvent = nullptr;     // entrada 047
-    bool updateManual = false;
+    bool updateManual = false, queryOnly = false;
     HANDLE accessEvent = nullptr;
     unsigned accessGeneration = 0;
     unsigned generation = 0;
@@ -417,7 +417,7 @@ void processNote(const Identidad& id) {
     LeaveCriticalSection(&g->cs);
 }
 
-void processUpdate(const Identidad& id, bool manual) {
+void processUpdate(const Identidad& id, bool manual, bool queryOnly = false) {
     const char* arch = sizeof(void*) == 8 ? "x64" : "x86";
     char request[KR_PANEL_MAX_REQUEST]{};
     size_t length = 0;
@@ -441,6 +441,7 @@ void processUpdate(const Identidad& id, bool manual) {
         const std::string version = kr_version();
         return updateStatus(manual ? L"Tenés la última versión (" + std::wstring(version.begin(), version.end()) + L")." : L"", false);
     }
+    if (queryOnly) return updateStatus(L"Versión disponible: " + remote + L".", false);
     // Automática: solo la copia instalada, que se reinicia sola cuando no hay sesión.
     if (!manual && !installation::current()) {
         return updateStatus(L"Hay una versión nueva (" + remote + L"). Instalala desde Ajustes.", false);
@@ -646,7 +647,7 @@ unsigned __stdcall hilo_principal(void*) {
             const DWORD event = WaitForMultipleObjects(6, signals, FALSE, static_cast<DWORD>(wake - now));
             if (event == WAIT_OBJECT_0 + 1) process_account(id);
             else if (event == WAIT_OBJECT_0 + 2) processDevices(id);
-            else if (event == WAIT_OBJECT_0 + 3) processUpdate(id, g->updateManual);
+            else if (event == WAIT_OBJECT_0 + 3) processUpdate(id, g->updateManual, g->queryOnly);
             else if (event == WAIT_OBJECT_0 + 4) processNote(id);
             else if (event == WAIT_OBJECT_0 + 5) access = {};
             else if (event != WAIT_TIMEOUT) break;
@@ -699,12 +700,13 @@ void detener_trabajador(DWORD espera_ms) {
     g = nullptr;
 }
 
-bool check_update(bool manual) {
+bool check_update(bool manual, bool queryOnly) {
     if (!g || !g->updateEvent || !g->config.url.https) return false;
     EnterCriticalSection(&g->cs);
     const bool ready = g->vista.estado == Estado::EnLinea && !g->vista.updateBusy;
     if (ready) {
         g->updateManual = manual;
+        g->queryOnly = queryOnly;
         g->vista.updateBusy = true;
         g->vista.updateMessage = L"Buscando una versión nueva…";
     }

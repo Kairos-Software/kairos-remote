@@ -38,6 +38,8 @@ Reglas del decodificador (`kr_frame_decode_header`):
 | 15 | MONITORS | Lista del asistido y selección del técnico con `FEATURE_MONITORS` |
 | 16 | PRIVACY | Solicitud, vigilancia y estado con `FEATURE_PRIVACY` y CONTROL |
 | 17 | SYSTEM | Acciones de Windows y resultado con `FEATURE_SYSTEM` y CONTROL |
+| 18 | SETTINGS | Preferencias dentro de una sesión con `FEATURE_SETTINGS` y CONTROL |
+| 19 | PRECHAT | Conversación independiente entre dos conexiones con `KR_CAP_PRECHAT` |
 
 Motivos de rechazo (`SessionReject.reason`): 0 sin motivo, 1 rechazada, 2 sin respuesta, 3 ocupado, 4 bloqueado, 5 **no conectado** (agregado en la entrada 031; el relay no distingue «no existe» de «no está conectado») y 6 **contraseña incorrecta** (entrada 037).
 
@@ -198,6 +200,84 @@ Al cambiar de área se reinician captura y codificador con un cuadro clave, incl
 
 **Sistema.** El visor pide confirmación antes de enviar 11. El asistido solicita el cierre sin forzar el descarte de cambios. Los resultados indican que Windows aceptó o rechazó la solicitud, sin garantizar que todos los programas hayan terminado. El cierre puede cortar la conexión antes de que llegue la respuesta.
 
+## Gestor de archivos de Windows (055)
+
+En SESSION_REQUEST y SESSION_ACCEPT se añade `FEATURE_FILEMANAGER = 64`. Se exige sesión activa, VIEW, FILES (permiso 8) y las funciones comunes 2 y 64. El relay y la app receptora comprueban el sentido. No cambia HELLO. Sin 64 solo se usa 051, incluido el destino predeterminado. Incluso con 64 sigue disponible el envío manual de la barra del asistido.
+
+Se reutiliza FILE (14) con el máximo de 32832 bytes. FileTransfer añade el campo 7, `path` (bytes UTF-8 de la ruta en el asistido, hasta 1036 bytes) y el campo 8, `job` (uint32). El técnico elige un id de orden no nulo por sesión. Las respuestas conservan su id. Se omiten los campos sin uso. Las rutas admiten letra de unidad, dos puntos, barra inversa y componentes válidos, hasta 259 unidades UTF-16. Solo la raíz de unidad termina en barra. Se rechazan rutas UNC o relativas, flujos alternativos, segmentos vacíos, puntos finales, nombres de dispositivo y puntos de reanálisis. Las unidades de red se usan por letra asignada. El servicio valida el sobre y la app comprueba componentes y directorios antes de operar.
+
+| op | Sentido | Contenido |
+|---|---|---|
+| 8 LIST | Técnico → asistido | path vacío pide unidades y accesos del usuario. Otra ruta pide su contenido. |
+| 9 PAGE | Asistido → técnico | offset es el índice inicial desde cero. data contiene las banderas y filas completas. |
+| 10 NEXT | Técnico → asistido | Mismo id y offset igual a la siguiente fila esperada. |
+| 11 GET | Técnico → asistido | path del archivo o carpeta. Las selecciones múltiples se encolan, una orden por raíz. |
+| 12 MKDIR | Técnico → asistido | path del padre y data con el nombre. |
+| 13 RENAME | Técnico → asistido | path del elemento y data con un nombre, dentro del mismo padre. |
+| 14 TRASH | Técnico → asistido | path del elemento. Solicita Papelera con SHFileOperationW y FOF_ALLOWUNDO. |
+| 15 RESULT | Asistido → técnico | data vacío al completar una acción o GET. En caso de error, motivo UTF-8 hasta 1020 bytes. |
+| 16 CONFLICT | Asistido → técnico | id del DIR/BEGIN de carga detenido y nombre en data. |
+| 17 CHOICE | Técnico → asistido | Mismo id de objeto. offset 1 reemplazar, 2 omitir o 3 mantener ambos. |
+| 20 RELEASE | Técnico → asistido | id de orden. Libera las carpetas fijadas al acabar o cancelar la orden. |
+
+**Listado.** data ocupa de 1 a 32768 bytes. El primer byte vale 0 si continúa, 1 al terminar y 3 al terminar recortado. Cada registro lleva un byte de tipo (0 archivo, 1 carpeta, 2 fija, 3 extraíble, 4 red, 5 acceso especial), tamaño en bytes y modificación UTC (dos uint64, el segundo en unidades FILETIME de 100 ns desde 1601), dos uint16 para las longitudes en bytes del nombre y la ruta, y ambos textos UTF-8 sin terminador. Todos los enteros del registro van en orden de red. Solo las filas de Inicio llevan ruta. Hasta 20 000 filas. Se valida antes de mostrar, comprobando longitudes, id, índice, tipo de listado y fin. Se espera NEXT antes de emitir otra página.
+
+**Copia.** Cada DIR o BEGIN gestionado lleva job igual al id de la orden. El técnico agrega path de destino solo en el objeto inicial de una carga. Los hijos siempre usan parent. En GET se responde con el flujo de 051 en sentido inverso, sin transmitir el destino local. El técnico solo acepta la raíz pedida y conserva el destino elegido al encolar. Se mantienen la paridad, las cuotas y SHA-256 de 051. La confirmación DONE del último objeto completa la carga y RESULT completa la descarga. El envío manual anterior no lleva job ni path.
+
+Los conflictos de descarga se deciden directamente en el técnico. Omitir responde DONE con job y offset 2 y salta el subárbol. Mantener ambos inserta « (1)», « (2)» y sucesivos antes de la extensión. Reemplazar carpetas combina su contenido sin borrar elementos ajenos. Los archivos se publican desde un temporal verificado. La elección para todos queda en la cola local. El asistido no abre el gestor, el Explorador ni diálogos de progreso para estas órdenes.
+
+## Chat y ajustes remotos (055 B)
+
+Se conserva la cabecera de versión 1. Windows anuncia en HELLO campo 4 la combinación de `KR_CAP_MULTI_SESSION = 1` y `KR_CAP_PRECHAT = 2`. Las funciones de sesión agregan `KR_FEATURE_SETTINGS = 128`. Una conversación previa no concede permisos, no consume una plaza de sesión y no interviene en SESSION_REQUEST, SESSION_ACCEPT ni CLOSE. CHAT (13) conserva el formato de 051.
+
+### SETTINGS (18)
+
+El relay y la app exigen sesión activa, pertenencia, función común 128 y permisos VIEW y CONTROL. El relay admite 10 tramas por segundo, emisor y sesión, con tope total de 40 para conexiones múltiples y 10 para simples. Las tramas de sesiones ajenas también consumen el límite global. Una carga mayor de 1024 bytes o un mensaje inválido corta la conexión del emisor.
+
+`Settings` lleva en el campo 1 el identificador de sesión de 16 bytes, distinto de cero, en 2 la operación uint32, en 3 hasta 34 bytes de pares consecutivos (clave, índice de valor), en 4 el nombre UTF-8 de hasta 64 caracteres y en 5 un detalle UTF-8 de hasta 256 bytes. Nombre y detalle excluyen los controles C0, DEL y C1. Se omiten los campos vacíos. Se rechazan claves duplicadas o desconocidas, pares truncados y valores fuera de rango.
+
+| op | Sentido | Campos adicionales |
+|---|---|---|
+| 1 GET | Técnico → asistido | Ninguno |
+| 2 APPLY | Técnico → asistido | Uno o más pares editables y el nombre si cambia |
+| 3 CHECK | Técnico → asistido | Ninguno. Consulta de versión, sin instalación |
+| 4 VALUES | Asistido → técnico | Pares conocidos, nombre y versión en detalle |
+| 5 RESULT | Asistido → técnico | Cada clave solicitada con su valor efectivo y el resultado común del lote en detalle |
+| 6 CHECKED | Asistido → técnico | Resultado de la consulta en detalle |
+| 7 ACCESS | Técnico → asistido | Contraseña de acceso nueva en el detalle (1 a 128 bytes UTF-8, sin controles) o detalle vacío para quitarla. Sin pares ni nombre. El asistido calcula la prueba y la envía al panel como en 054, y responde RESULT con la clave 8 |
+
+Los índices siguen el orden de `preferences.inc` desde cero. Las opciones binarias usan 0 para No y 1 para Sí. La clave 17 siempre lleva índice 0 y permite borrar el nombre personalizado dejando el campo 4 vacío.
+
+| Clave | Preferencia | Índices | Edición desde el visor |
+|---|---|---|---|
+| 1 | Abrir en Ajustes | 0–1 | Sí |
+| 2 | Instalado | 0–1 | No (solo se informa) |
+| 3 | Inicio con Windows | 0–1 | Sí |
+| 4, 5, 6 | Acento, tamaño del ID, fondo simple | 0–2, 0–2, 0–1 | Sí |
+| 7, 9, 10 | Aceptar solicitudes, permiso sugerido, seguir en bandeja | 0–1 | Sí |
+| 8 | Acceso configurado | 0–1 | Con ACCESS (op 7), nunca en APPLY |
+| 11, 12, 13 | Ocultar ID, impedir copia, permitir modo privacidad | 0–1 | Sí |
+| 14, 15 | Calidad, cuadros por segundo | 0–2, 0–4 | Sí |
+| 16 | Solo actualizar a mano | 0–1 | Sí |
+| 17 | Nombre personalizado | 0 | Sí |
+
+El asistido rechaza el lote si tiene cambios locales sin guardar. La respuesta contiene los valores que quedaron tras aplicar o revertir el lote. La clave 8 informa únicamente si existe acceso configurado. **Decisión del propietario (055):** los ajustes sensibles (inicio con Windows, Seguridad, Privacidad, política de actualización y contraseña de acceso) se aplican desde la sesión sin aviso en el equipo asistido, siempre con CONTROL concedido en esa sesión; los cambios quedan visibles en los Ajustes del propio equipo. La contraseña solo viaja en ACCESS (TLS hasta el relay, como el resto de la sesión), nunca se registra. El relay guarda en `Sesion.ajustes_remotos` la hora y los nombres de los ajustes pedidos (APPLY y ACCESS), sin valores, y el panel los muestra en Sesiones. Nunca se transmiten pruebas de acceso ni datos de Cuenta.
+
+### PRECHAT (19)
+
+`Prechat` admite hasta 8192 bytes. Campo 1, identificador aleatorio de 16 bytes no todos cero que elige quien inicia. Campo 2, operación uint32. Campo 3, ID de nueve cifras del destinatario que el relay reemplaza al entregar por el ID autenticado del emisor. Campo 4, texto plano UTF-8 sin NUL de 1 a 2000 puntos de código y hasta 8000 bytes, solo para las operaciones 1 y 2. Campo 5, nombre verificado por el relay, hasta 128 bytes UTF-8 imprimibles. El cliente omite el nombre al enviar.
+
+| op | Significado |
+|---|---|
+| 1 OPEN | Primer mensaje. Crea una conversación para el par de conexiones |
+| 2 MESSAGE | Mensaje o respuesta en esa conversación y con el mismo interlocutor |
+| 3 READ | El destinatario indica lectura al iniciador. Leer no detiene el recordatorio |
+| 4 CLOSE_CHAT | Fin por cierre, vencimiento o desconexión |
+| 5 UNAVAILABLE | Solo relay. Mismo estado para ID desconocido, desconectado, sin capacidad o conversación no válida |
+| 6 THROTTLED | Solo relay. Se alcanzó un límite de aperturas o mensajes |
+
+El relay mantiene en memoria participantes, marcas de tiempo y vencimiento de 24 h desde la apertura. Admite una conversación por par dirigido y hasta 32 por conexión. Cuenta intentos de apertura por ID verificado aun tras reconectar, hasta 5 por minuto y 30 por hora. Admite 30 mensajes por minuto por conversación entre ambos sentidos, incluida la apertura. El máximo global de PRECHAT es 120 tramas por minuto por conexión. No guarda texto en la base. TLS termina en el relay. Los extremos anteriores que no anuncien la capacidad o la función correspondiente no reciben tramas nuevas.
+
 ## Conexión con el panel web (HTTP)
 
 El alta y la señal de presencia no usan estas tramas: van por HTTPS al panel, con el contrato de [../docs/PANEL.md](../docs/PANEL.md). El motor arma la petición (`kr_panel_build_request`) y valida la respuesta (`kr_panel_parse_response`):
@@ -208,3 +288,12 @@ El alta y la señal de presencia no usan estas tramas: van por HTTPS al panel, c
 ## Inventario 024
 
 El generador kr_panel_build_inventory_request añade los textos opcionales procesador (128) y memoria (32, RAM en MiB). Se mantiene el generador anterior. El inventario no determina el ID.
+
+### Nombre en el chat y marca de verificado (055)
+
+Pedido del propietario: quien recibe el chat ve solo el nombre de quien le escribe, sin el ID, con una marca de verificado. El nombre se elige en Ajustes → Privacidad → «Nombre en el chat» (vacío = nombre del equipo).
+
+- `Prechat.name` (5) ahora lo puede mandar el emisor (hasta 128 bytes UTF-8 imprimibles). El relay lo normaliza (sin controles ni espacios de más) y, si viene vacío, pone el nombre del equipo. `Prechat.verified` (6, 0 o 1) **solo lo pone el relay**: un cliente que lo envíe es rechazado.
+- `SessionRequest.chat_name` (7, hasta 128 bytes) lo manda el técnico; el relay lo normaliza y agrega `verified` (8). Ambos campos solo llegan a receptores que anuncian `KR_CAP_PRECHAT` (Windows 0.8.2 o posterior); Windows 0.8.1 o anterior y Android no los reciben.
+- **Verificado** significa que la app del emisor tiene iniciada la sesión de un usuario activo del panel (`Equipo.sesion_cuenta` activo): personal propio de la empresa. El relay lo consulta en la base y lo guarda 60 s por conexión. El nombre lo elige cada equipo; la marca no certifica el nombre sino que quien escribe es personal con usuario del panel.
+- La app del asistido muestra el nombre y la marca. Sin marca, la cabecera dice «SIN VERIFICAR · ID 111 222 333», para que nadie pueda hacerse pasar por soporte con un nombre falso.

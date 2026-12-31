@@ -4,7 +4,8 @@
 // Todo se dibuja con GDI+ (Windows Vista en adelante) y se adapta a cualquier tamaño y DPI.
 #include "destination.h"
 RectF passwordBox;
-RectF menu[4], requestBox, entryBox, recentBox;
+void openPrechat(uint32_t code);
+RectF menu[4], prechatBox, requestBox, entryBox, recentBox;
 std::wstring target, feedback;
 bool editing = false;
 int hover = 0;  // 1-4 menú, 5 copiar, 6 ID remoto, 7 conectar, 8 ver recientes
@@ -516,7 +517,7 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
                   StringAlignmentNear);
         }
     }
-    if (page) boton = requestBox = entryBox = recentBox = RectF();
+    if (page) boton = prechatBox = requestBox = entryBox = recentBox = RectF();
     const REAL top = y0 + hEnc + 6.f * u;
     const REAL gap = std::max(12.f, 20.f * u);
 
@@ -660,7 +661,10 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
             const bool vacio = target.size() <= static_cast<size_t>(b * 3);
             texto(g, grupo, L"Segoe UI", FontStyleBold, tamDig, vacio ? 0x3d5677 : kTexto, r, StringAlignmentCenter);
         }
-        requestBox = RectF(izq, yB, anchoIn, hBoton);
+        const REAL chatW = std::min(102.f * u, anchoIn * .36f);
+        prechatBox = RectF(izq, yB, chatW, hBoton);
+        requestBox = RectF(prechatBox.GetRight() + 8*u, yB, anchoIn - chatW - 8*u, hBoton);
+        botonMarca(g, prechatBox, chatW < 72*u ? L"" : L"Chat", IcoDar, false, hover == 18, 13*u);
         botonMarca(g, requestBox, L"Conectar", IcoFlecha, true, hover == 7, 14.5f * u);
         const std::wstring aviso = !feedback.empty() ? feedback
                                    : target.empty() && !editing ? L"Hacé clic en las casillas y escribí las 9 cifras."
@@ -699,13 +703,14 @@ int hitTest(REAL x, REAL y) {
         if (boton.Contains(x, y)) return 5;
         if (homeEye.Contains(x, y)) return 9;
         if (entryBox.Contains(x, y)) return 6;
+        if (prechatBox.Contains(x, y)) return 18;
         if (requestBox.Contains(x, y)) return 7;
         if (recentBox.Contains(x, y)) return 8;
     }
     return 0;
 }
 
-void validateTarget() {
+void validateTarget(bool chatOnly = false) {
     editing = true;
     const EstadoSesion s = leer_sesion();
     const auto status = checkDestination(target, leer_vista().codigo);
@@ -714,6 +719,7 @@ void validateTarget() {
     else if (s.relay != EstadoRelay::Conectado) feedback = L"Sin conexión con el servicio de sesiones. Se reintenta solo.";
     else {
         const uint32_t codigo = static_cast<uint32_t>(std::wcstoul(target.c_str(), nullptr, 10));
+        if (chatOnly) { feedback.clear(); openPrechat(codigo); return; }
         Password password;
         if (!password.read(destinationPassword)) {
             feedback = L"Contraseña inválida o de más de 128 bytes.";

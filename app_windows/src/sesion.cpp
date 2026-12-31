@@ -85,10 +85,13 @@ struct Session {
     bool privacyRequested = false;
     DWORD privacyLast = 0;
     std::deque<std::wstring> chat;
+    std::deque<kr_msg_settings> settings;
     HANDLE fileThread = nullptr, fileEvent = nullptr;
     std::deque<std::vector<uint8_t>> incoming;
     std::vector<std::wstring> paths;
-    transfer::Progress progress[2];
+    std::deque<transfer::Request> commands;
+    std::deque<transfer::Reply> replies;
+    transfer::Progress progress[2], managerProgress;
     uint32_t cancel[2]{};
     bool progressPending = false;
     DWORD lastProgress[2]{};
@@ -125,6 +128,7 @@ struct Compartido {
     std::deque<EstadoSesion> ended;
     std::deque<FinishedSession> finished;
     std::deque<Salida> cola;
+    std::deque<kr_msg_prechat> chats;
     AccessAttempts attempts;
     HANDLE privacyStop = nullptr, privacyThread = nullptr;
     bool privacyRunning = false;
@@ -138,6 +142,10 @@ struct Compartido {
 };
 
 Compartido* g = nullptr;
+
+// 055: independiente de g (la interfaz lo fija antes de iniciar las sesiones y al aplicar Ajustes).
+SRWLOCK chatNameLock = SRWLOCK_INIT;
+char chatNameValue[129]{};
 
 struct Bloqueo {
     explicit Bloqueo(CRITICAL_SECTION* c) : cs(c) { EnterCriticalSection(cs); }
@@ -274,7 +282,7 @@ void reset_session(Session* ctx) {
         const uint8_t type = it->datos[3];
         if (it->video || type == KR_FRAME_INPUT || type == KR_FRAME_CLIPBOARD || type == KR_FRAME_VIDEO_ACK ||
             type == KR_FRAME_CURSOR || type == KR_FRAME_CHAT || type == KR_FRAME_FILE ||
-            type == KR_FRAME_MONITORS || type == KR_FRAME_PRIVACY || type == KR_FRAME_SYSTEM) {
+            type == KR_FRAME_MONITORS || type == KR_FRAME_PRIVACY || type == KR_FRAME_SYSTEM || type == KR_FRAME_SETTINGS) {
             if (it->video) --ctx->videos;
             it = g->cola.erase(it);
         } else ++it;
@@ -285,8 +293,12 @@ void reset_session(Session* ctx) {
         g->finished.push_back({id, ctx->vista.generation, ctx->vista.otro, ctx->vista.quien});
     }
     ctx->chat.clear();
+    ctx->settings.clear();
     ctx->incoming.clear();
     ctx->paths.clear();
+    ctx->commands.clear();
+    ctx->replies.clear();
+    ctx->managerProgress = {};
     ctx->cancel[0] = ctx->cancel[1] = 0;
     ctx->progress[0] = ctx->progress[1] = {};
     ctx->progressPending = false;
@@ -328,6 +340,9 @@ void prepare_request(Session* ctx) {
         m.permissions = kSessionPermissions;
         m.features = KR_FEATURES_KNOWN;
         std::memcpy(m.session_id, ctx->sesion, sizeof m.session_id);
+        AcquireSRWLockShared(&chatNameLock);
+        std::memcpy(m.chat_name, chatNameValue, sizeof m.chat_name);
+        ReleaseSRWLockShared(&chatNameLock);
         size = ctx->passwordSize;
         std::memcpy(password, ctx->password, size);
         SecureZeroMemory(ctx->password, sizeof ctx->password);
@@ -704,6 +719,8 @@ void publicar_relay(EstadoRelay e) {
 void fin_por_corte() {
     Bloqueo b(&g->cs);
     g->cola.clear();
+    g->chats.clear();
+    PostMessageW(g->ventana, g->mensaje, 8, 0);
     g->vista.relay = EstadoRelay::Esperando;
     for (auto& item : g->sessions) {
         auto* ctx = item.get();
@@ -797,6 +814,8 @@ struct Procesador {
                 }
                 ctx->vista.rol = m.access_proof_size ? Rol::Preparando : Rol::Preguntado;
                 ctx->vista.quien = ancho(m.technician_name);
+                ctx->vista.chatName = ancho(m.chat_name);
+                ctx->vista.verified = m.verified == 1;
                 ctx->vista.permisos = m.permissions & kSessionPermissions;
                 ctx->flujoPedido = m.features;
                 ctx->vista.features = m.features;  // informar el alcance del control antes de aceptar
@@ -864,6 +883,27 @@ struct Procesador {
                 receive_desktop(ctx, tipo, m);
                 return true;
             }
+            case KR_FRAME_PRECHAT: {
+                kr_msg_prechat m{};
+                if (!bienvenido || kr_msg_decode_prechat(d, c.size(), &m) != KR_OK || m.peer == ownCode) return false;
+                Bloqueo lock(&g->cs);
+                if (g->chats.size() >= 128) return true;
+                g->chats.push_back(m);
+                if (g->chats.size() == 1) PostMessageW(g->ventana, g->mensaje, 7, 0);
+                return true;
+            }
+            case KR_FRAME_SETTINGS: {
+                kr_msg_settings m{};
+                if (!bienvenido || kr_msg_decode_settings(d, c.size(), &m) != KR_OK) return false;
+                Bloqueo lock(&g->cs);
+                auto* ctx = by_wire(m.session_id);
+                if (!ctx || !settings_allowed(ctx->vista) ||
+                    (ctx->vista.rol == Rol::Compartiendo) != KR_SETTINGS_FROM_TECHNICIAN(m.op)) return true;
+                if (ctx->settings.size() >= 32) return true;
+                ctx->settings.push_back(m);
+                if (ctx->settings.size() == 1) PostMessageW(g->ventana, g->mensaje, 6, ctx->vista.generation);
+                return true;
+            }
             case KR_FRAME_CHAT: {
                 kr_msg_chat m{};
                 if (kr_msg_decode_chat(d, c.size(), &m) != KR_OK) return false;
@@ -883,7 +923,7 @@ struct Procesador {
                 Bloqueo lock(&g->cs);
                 auto* ctx = by_wire(m.session_id);
                 if (!ctx) return true;
-                if (!files_allowed(ctx->vista)) return true;
+                if (!file_frame_allowed(ctx->vista, m)) return true;
                 if (ctx->incoming.size() >= 8) return false;
                 ctx->incoming.push_back(c);
                 SetEvent(ctx->fileEvent);
@@ -1003,7 +1043,7 @@ bool conexion(const Identidad& id) {
     if (ok) {
         kr_msg_hello h{};
         h.protocol_version = KR_PROTOCOL_VERSION;
-        h.capabilities = KR_CAP_MULTI_SESSION;
+        h.capabilities = KR_CAP_MULTI_SESSION | KR_CAP_PRECHAT;
         std::memcpy(h.device_token, id.token, KR_DEVICE_TOKEN_SIZE);
         std::snprintf(h.client_version, sizeof h.client_version, "%s", kr_version());
         Bloqueo b(&g->cs);
@@ -1428,6 +1468,34 @@ bool take_chat(std::wstring& text, uint32_t generation) {
     return true;
 }
 
+bool manager_request(uint32_t generation, const transfer::Request& request) {
+    if (!g) return false;
+    Bloqueo lock(&g->cs);
+    auto* ctx = lookup(generation);
+    if (!ctx || !manager_allowed(ctx->vista) || ctx->vista.rol != Rol::Viendo ||
+        ctx->commands.size() >= 16) return false;
+    ctx->commands.push_back(request);
+    SetEvent(ctx->fileEvent);
+    return true;
+}
+
+void manager_progress(uint32_t generation, transfer::Progress& progress) {
+    if (!g) return;
+    Bloqueo lock(&g->cs);
+    auto* ctx = lookup(generation);
+    if (ctx && ctx->vista.rol == Rol::Viendo && manager_allowed(ctx->vista)) progress = ctx->managerProgress;
+}
+
+bool manager_reply(uint32_t generation, transfer::Reply& reply) {
+    if (!g) return false;
+    Bloqueo lock(&g->cs);
+    auto* ctx = lookup(generation);
+    if (!ctx || ctx->replies.empty() || !manager_allowed(ctx->vista)) return false;
+    reply = std::move(ctx->replies.front());
+    ctx->replies.pop_front();
+    return true;
+}
+
 bool send_files(std::vector<std::wstring> paths, uint32_t generation) {
     if (!g || paths.empty() || paths.size() > transfer::maxEntries) return false;
     Bloqueo lock(&g->cs);
@@ -1499,4 +1567,67 @@ bool send_desktop(uint32_t generation, uint32_t op, uint32_t index, uint32_t rev
     m.selected = index;
     m.revision = revision;
     return queue_desktop(ctx, type, m);
+}
+
+bool send_settings(uint32_t generation, kr_msg_settings message) {
+    if (!g) return false;
+    Bloqueo lock(&g->cs);
+    auto* ctx = lookup(generation);
+    if (!ctx || !settings_allowed(ctx->vista) || g->cola.size() >= 512 ||
+        (ctx->vista.rol == Rol::Viendo) != KR_SETTINGS_FROM_TECHNICIAN(message.op)) return false;
+    std::memcpy(message.session_id, ctx->sesion, sizeof message.session_id);
+    uint8_t buf[KR_MAX_SETTINGS_PAYLOAD];
+    size_t n = 0;
+    if (kr_msg_encode_settings(&message, buf, sizeof buf, &n) != KR_OK) return false;
+    encolar(ctx, armar_trama(KR_FRAME_SETTINGS, buf, n));
+    SecureZeroMemory(buf, sizeof buf);
+    SecureZeroMemory(&message, sizeof message);  // ACCESS lleva la contraseña
+    return true;
+}
+
+bool take_settings(uint32_t generation, kr_msg_settings& message) {
+    if (!g) return false;
+    Bloqueo lock(&g->cs);
+    auto* ctx = lookup(generation);
+    if (!ctx || !settings_allowed(ctx->vista) || ctx->settings.empty()) return false;
+    message = ctx->settings.front();
+    ctx->settings.pop_front();
+    return true;
+}
+
+bool send_prechat(const kr_msg_prechat& message) {
+    if (!g || message.name[0] || message.op > KR_PRE_CLOSE) return false;
+    Bloqueo lock(&g->cs);
+    if (g->vista.relay != EstadoRelay::Conectado || g->cola.size() >= 512) return false;
+    uint8_t buf[KR_MAX_PRECHAT_PAYLOAD];
+    size_t n = 0;
+    if (kr_msg_encode_prechat(&message, buf, sizeof buf, &n) != KR_OK) return false;
+    encolar(nullptr, armar_trama(KR_FRAME_PRECHAT, buf, n));
+    return true;
+}
+
+bool take_prechat(kr_msg_prechat& message) {
+    if (!g) return false;
+    Bloqueo lock(&g->cs);
+    if (g->chats.empty()) return false;
+    message = g->chats.front();
+    g->chats.pop_front();
+    return true;
+}
+
+void set_chat_name(const std::string& name) {
+    // Recortar sin partir un carácter UTF-8.
+    size_t size = std::min<size_t>(name.size(), 128);
+    while (size && size < name.size() && (static_cast<unsigned char>(name[size]) & 0xc0) == 0x80) --size;
+    AcquireSRWLockExclusive(&chatNameLock);
+    SecureZeroMemory(chatNameValue, sizeof chatNameValue);
+    std::memcpy(chatNameValue, name.data(), size);
+    ReleaseSRWLockExclusive(&chatNameLock);
+}
+
+std::string chat_name() {
+    AcquireSRWLockShared(&chatNameLock);
+    std::string value(chatNameValue);
+    ReleaseSRWLockShared(&chatNameLock);
+    return value;
 }

@@ -85,5 +85,25 @@ Ejemplos de 053: `ventanas/053-*.png`
 - **Bandeja:** «Buscar actualizaciones» en el menú; el resultado aparece como globo con el título «Kairos Remote · Actualizaciones».
 - **Acceso sin confirmación:** una línea más de ayuda, «Se guarda cifrada en el panel de Kairos Remote para el personal autorizado.»
 - **Android, Ajustes → Acerca de:** «Historial de versiones» con las cuatro más recientes y «Ver todo».
-- **Panel:** todo campo de contraseña lleva un botón de ojo a la derecha (cian al mostrar, ícono tachado) y Descargas muestra «Actualizada el dd/mm/aaaa a las hh:mm» en cada paquete. La ficha del equipo suma número de serie y de parte, Microsoft Office e inicio con el sistema.
+- **Panel:** todo campo de contraseña lleva un botón de ojo a la derecha (cian al mostrar, ícono tachado) y Descargas muestra «Actualizada el dd/mm/aaaa a las hh:mm» en cada paquete.
 
+## 055 · Gestor de archivos
+
+Ventana independiente por conexión del técnico con el nombre del equipo en el título. Dos tarjetas Nébula de igual ancho, «Este equipo» a la izquierda y «Equipo remoto» a la derecha. El anillo de marca identifica los equipos, con nombre e ID agrupado. El borde cian marca el panel activo para Nueva carpeta, Renombrar y Eliminar. El asistido conserva el aviso de sesión. El gestor y sus preguntas aparecen únicamente en el técnico.
+
+Cada tarjeta ofrece Atrás, Arriba, Inicio y Actualizar. El cuadro de ruta acepta escritura y despliega unidades e historial. La lista ordena por columna, distingue unidades, carpetas y archivos con trazos propios y muestra las fechas en hora local. En el ancho reducido la última cabecera se acorta a «Fecha». La selección múltiple se resalta con fondo y línea de acento. Cargar y Descargar indican el sentido con flechas. La franja inferior identifica la copia actual, la cantidad en cola, el progreso, la velocidad y el tiempo restante. Los conflictos se resuelven sobre la ventana del gestor.
+
+Vistas de prueba en [1366 × 715](ventanas/055-archivos-1366.png), [800 × 600](ventanas/055-archivos-800.png) y [150 %](ventanas/055-archivos-150.png). También se muestran [las unidades](ventanas/055-archivos-unidades.png) y [un conflicto de nombres](ventanas/055-archivos-conflicto.png). La ficha del equipo suma número de serie y de parte, Microsoft Office e inicio con el sistema.
+
+
+## 055 · Chat y ajustes remotos
+
+El chat comparte una ventana Nébula para sesiones y conversaciones previas. La cabecera identifica el modo y el equipo. Las burbujas propias van a la derecha con degradado cian y texto oscuro, las recibidas a la izquierda sobre vidrio azul. Cada una lleva autor y hora local. Las fechas separan los días. El campo inferior mantiene Enviar a la derecha, atajos visibles y contador desde 1800 caracteres. La rueda desplaza el historial sin mover la cabecera ni el campo.
+
+Inicio reúne Chat y Conectar junto al ID. Mis equipos ofrece ambas acciones con clic derecho. La conversación previa del técnico conserva Conectar y la del asistido muestra «Mensaje de» y reaparece sin activar el teclado cada cinco minutos si no hubo respuesta. El chat de sesión marca los no leídos en el visor y en la barra local, incluso contraída.
+
+La pestaña del visor muestra Ajustes solo con control y función 128. El título incluye ID y nombre. General, Seguridad, Pantalla, Privacidad, Apariencia y Acerca de usan las etiquetas de los ajustes locales. Solo la instalación es de lectura; la contraseña de acceso abre el diálogo «Acceso del equipo remoto» (mismo diseño que el local) y se envía al aplicarlo. Volver y Esc regresan al visor sin enviar pulsaciones al asistido.
+
+Muestras en [chat previo](ventanas/055-chat-1366.png), [mensaje recibido](ventanas/055-chat-800.png), [chat de sesión al 150 %](ventanas/055-chat-150.png), [General](ventanas/055-ajustes-remotos-1366.png), [Pantalla](ventanas/055-ajustes-remotos-800.png) y [Acerca de al 150 %](ventanas/055-ajustes-remotos-150.png).
+
+**055 · Nombre y marca de verificado.** En el chat del asistido (previo y de sesión) la cabecera muestra solo el nombre de quien escribe, en blanco y negrita, seguido de la marca de verificado: círculo con degradado cian a azul y una tilde blanca. Sin verificación, la línea superior pasa a ámbar: «CHAT PREVIO · SIN VERIFICAR · ID 111 222 333». Ejemplos: `ventanas/055-chat-verificado.png` y `055-chat-sin-verificar.png`. Ajustes → Privacidad suma «Nombre en el chat» con el botón «Cambiar», igual que el nombre del equipo.

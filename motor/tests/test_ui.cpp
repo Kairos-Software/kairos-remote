@@ -25,7 +25,91 @@ void render(int w, int h, const std::wstring& name, Paint paint) {
     ReleaseDC(nullptr, screen);
 }
 
-// Entrada 054: la primera entrada del historial es la versión que se compila, y el orden es de más nueva a más vieja.
+// Entrada 055: el asistido no puede abrir el gestor.
+void testManager() {
+    auto view = std::make_shared<FileWindow>();
+    EstadoSesion assisted;
+    assisted.rol = Rol::Compartiendo;
+    assisted.features = KR_FEATURES_KNOWN;
+    assisted.permisos = 15;
+    view->open(assisted, L"Asistido");
+    CHECK(!view->hwnd);
+    SessionUI ui;
+    ui.updateProgress();
+    CHECK(!ui.progressWindow);
+    auto& local = view->panes[0];
+    auto& remote = view->panes[1];
+    local.device = L"SOPORTE";
+    remote.device = L"RECEPCIÓN";
+    local.code = L"111 222 333";
+    remote.code = L"444 555 666";
+    local.path = L"C:\\Documentos";
+    remote.path = L"D:\\Proyectos";
+    uint64_t stamp = 134422500000000000ull;
+    const uint64_t sizes[] = {115343360, 865221, 5467856, 7625432, 74300};
+    for (auto name : {L"Administración", L"Clientes", L"Facturación", L"Manuales", L"Presupuestos"})
+        local.rows.push_back({transfer::Folder, name, {}, 0, stamp -= 890000000000ull});
+    for (auto name : {L"Informe anual.pdf", L"Inventario.xlsx", L"Presentación.pptx", L"Resumen.zip", L"Servicios.docx"})
+        local.rows.push_back({transfer::File, name, {}, sizes[local.rows.size() - 5], stamp -= 432000000000ull});
+    for (auto name : {L"Archivo", L"Comercial", L"Diseño", L"Proveedores"})
+        remote.rows.push_back({transfer::Folder, name, {}, 0, stamp -= 110110000000ull});
+    remote.rows.push_back({transfer::File, L"Catálogo.pdf", {}, 3712234, stamp});
+    remote.rows.push_back({transfer::File, L"Listado.xlsx", {}, 87654, stamp});
+    local.reset();
+    remote.reset();
+    local.selected[5] = local.selected[6] = true;
+    view->copy(0);
+    CHECK(view->queue.size() == 2 && view->queue[0].name == remote.path);
+    CHECK(view->queue.front().batch == view->queue.back().batch && view->queue.front().id != view->queue.back().id);
+    FileWindow other;
+    CHECK(other.queue.empty() && !other.running);
+    view->progress = {L"Informe anual.pdf", L"Enviando", 115343360, 52428800, 1, GetTickCount64() - 5000};
+    for (int i = 0; i < 3; ++i) {
+        const int w = i == 1 ? 800 : 1366, h = i == 1 ? 600 : 715;
+        render(w, h, i == 0 ? L"055-archivos-1366" : i == 1 ? L"055-archivos-800" : L"055-archivos-150",
+               [&](HDC dc) { view->paint(dc, static_cast<REAL>(w), static_cast<REAL>(h), i == 2 ? 1.5f : 1.f); });
+        CHECK(local.card.GetRight() < remote.card.X && local.card.Width == remote.card.Width);
+        CHECK(remote.card.GetRight() < view->width && remote.card.GetBottom() < view->height - 87);
+        CHECK(local.visible > 2 && local.address.Width > 100 && remote.columns[1] - remote.columns[0] > 90);
+        for (const auto& hit : view->hits)
+            CHECK(hit.box.X >= 0 && hit.box.GetRight() <= view->width && hit.box.GetBottom() <= view->height);
+    }
+    view->prompt = FileWindow::Replace;
+    view->question = L"Informe anual.pdf";
+    render(800, 600, L"055-archivos-conflicto", [&](HDC dc) { view->paint(dc, 800, 600, 1); });
+    CHECK(view->hits.size() == 4);
+    view->prompt = 0;
+    local.select(1, false, false);
+    local.select(3, true, false);
+    CHECK(local.marked() == 2);
+    local.select(5, false, true);
+    CHECK(local.marked() == 3 && local.selected[4]);
+    local.column = 2;
+    local.descending = true;
+    local.sortRows();
+    CHECK(local.rows.front().size && !local.marked());
+    view->cancel();
+    CHECK(view->queue.empty());
+    view->acceptDrop({L"C:\\archivo.txt"}, true);
+    CHECK(!view->dropped.empty() && view->queue.empty());
+    view->copy(0);
+    CHECK(view->dropped.empty() && view->queue.size() == 1);
+    view->cancel();
+    CHECK(!view->enqueue(KR_FILE_BEGIN, true, {}, remote.path));
+    CHECK(!view->enqueue(KR_FILE_BEGIN, true, std::vector<std::wstring>(4097), remote.path));
+    remote.path.clear();
+    remote.rows = {{transfer::Fixed, L"C:\\  Sistema", L"C:\\"}, {transfer::Fixed, L"D:\\  Datos", L"D:\\"},
+                   {transfer::Removable, L"E:\\  USB", L"E:\\"}, {transfer::Shortcut, L"Escritorio", L"C:\\Escritorio"},
+                   {transfer::Shortcut, L"Documentos", L"C:\\Documentos"}, {transfer::Shortcut, L"Descargas", L"C:\\Descargas"}};
+    remote.reset();
+    view->status.clear();
+    local.selected[0] = true;
+    render(1366, 715, L"055-archivos-unidades", [&](HDC dc) { view->paint(dc, 1366, 715, 1); });
+    view->copy(0);
+    CHECK(view->queue.empty());
+}
+
+// Entrada 054: historial de la versión que se compila.
 void testChangelog() {
     const std::string running = kr_version();
     CHECK(std::wstring(kChangelog[0].version) == std::wstring(running.begin(), running.end()));
@@ -302,6 +386,26 @@ void testPreferences() {
     CHECK(applyPreferences([](SessionOptions) { return true; }));
     loadPreferences();
     CHECK(savedName.empty() && nombre_visible() == utf8(systemName));
+    kr_msg_settings batch{};
+    batch.op = KR_SETTINGS_APPLY;
+    addSetting(batch, 15, 4);
+    addSetting(batch, 17, 0);
+    strcpy_s(batch.name, "Caja norte");
+    CHECK(applyRemote(batch, [](SessionOptions o){return o.autoFps;}) == L"Cambios guardados");
+    loadPreferences();
+    CHECK(savedName == L"Caja norte" && sessionOptions().autoFps);
+    // 055: nombre en el chat (Privacidad), distinto del nombre del equipo; vacío vuelve al del equipo.
+    draftChatName = L"Ana de Soporte";
+    CHECK(pendingPreferences() && applyPreferences([](SessionOptions) { return true; }));
+    loadPreferences();
+    CHECK(savedChatName == L"Ana de Soporte" && chatDisplayName() == L"Ana de Soporte" && chat_name() == "Ana de Soporte");
+    draftChatName.clear();
+    CHECK(applyPreferences([](SessionOptions) { return true; }));
+    CHECK(chatDisplayName() == L"Caja norte" && chat_name() == "Caja norte");
+    batch.pairs[1] = 5;
+    CHECK(applyRemote(batch) == L"Valor inválido." && !pendingPreferences());
+    batch.pairs[0] = 2;  // la instalación solo se informa
+    CHECK(applyRemote(batch) == L"Opción no permitida." && !pendingPreferences());
     CHECK(DeleteFileW(preferences.c_str()) && RemoveDirectoryW(g_config.carpeta.c_str()));
     g_config.carpeta.clear();
 }
@@ -613,7 +717,14 @@ void testTabs() {
         CHECK(GetDIBits(dc, content.bmp, 0, h - 52, ui->visible.pixels.data(), &info, DIB_RGB_COLORS));
         SelectObject(content.dc, content.bmp);
         ui->dibujarVisor(content.dc, 1280, static_cast<REAL>(h), &state);
-        CHECK(ui->viewerHome.Width && ui->viewerHome.X > 0);
+        CHECK(ui->viewerHome.Width && ui->viewerHome.X > 0 && ui->settingsButton.Width > 0);
+        CHECK(!ui->settingsButton.IntersectsWith(ui->chatButton));
+        auto old = state;
+        old.features &= ~KR_FEATURE_SETTINGS;
+        CHECK(!settings_allowed(old));
+        old = state;
+        old.permisos = KR_PERM_VIEW;
+        CHECK(!settings_allowed(old));
         BitBlt(dc, 0, top, 1280, h, content.dc, 0, 0, SRCCOPY);
         content.reset();
         drawStrip(dc, 1280, 1);
@@ -687,14 +798,96 @@ int main(int argc, char** argv) {
     CHECK(g_principal);
     {
         SessionUI ui;
-        HWND chat = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(200), g_principal, SessionUI::chatProc, reinterpret_cast<LPARAM>(&ui));
-        CHECK(chat && SendDlgItemMessageW(chat, 202, EM_GETLIMITTEXT, 0, 0) == 2000);
-        ui.appendChat(chat, L"Yo · prueba");
-        ui.appendChat(chat, L"Remoto · <hola>");
-        wchar_t chatText[128]{};
-        GetDlgItemTextW(chat, 201, chatText, 128);
-        CHECK(std::wstring(chatText) == L"Yo · prueba\r\nRemoto · <hola>\r\n");
-        DestroyWindow(chat);
+        ChatReminder reminder;
+        CHECK(!reminder.due(600000));
+        reminder.received(100);
+        reminder.received(200);
+        CHECK(!reminder.due(300099) && reminder.due(300100) && !reminder.due(600099) && reminder.due(600100));
+        reminder.stop();
+        CHECK(!reminder.due(1000000));
+        auto& chat = ui.chat;
+        chat.peer = 111222333;
+        chat.name = L"Estudio Sur";
+        chat.sender = L"Vos · Recepción";
+        HWND dialog = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(200), nullptr, ChatWindow::proc,
+                                          reinterpret_cast<LPARAM>(&chat));
+        CHECK(dialog && SendDlgItemMessageW(dialog, 202, EM_GETLIMITTEXT, 0, 0) == 4000);
+        CHECK(ChatWindow::count(L"Hola 😀") == 6);
+        chat.destroy();
+        chat.lines = {{L"Hola, soy Ana de soporte. ¿Te viene bien que me conecte ahora?", L"30/12/2026", L"16:58", false},
+                      {L"¡Hola! Mañana a primera hora, por favor.", L"30/12/2026", L"17:02", true},
+                      {L"Buenos días. Ya puedo revisar la impresora.", L"31/12/2026", L"09:04", false},
+                      {L"Perfecto, ya cerré la planilla. Podés entrar.", L"31/12/2026", L"09:05", true}};
+        {   // 055: quien recibe ve solo el nombre elegido y la marca de verificado; sin marca, el ID y el aviso.
+            ChatWindow received = chat;
+            received.receiver = true;
+            received.generation = 0;
+            received.name = L"Ana de Soporte";
+            for (int verifiedCase = 1; verifiedCase >= 0; --verifiedCase) {
+                received.verified = verifiedCase == 1;
+                CHECK(received.title() == L"Mensaje de Ana de Soporte");
+                render(800, 600, verifiedCase ? L"055-chat-verificado" : L"055-chat-sin-verificar", [&](HDC dc) {
+                    received.paint(dc, 800.f, 600.f, 1.f);
+                    CHECK(received.connect.Width == 0);
+                });
+            }
+            ChatWindow technician = chat;
+            technician.receiver = technician.assisted = false;
+            CHECK(technician.title() == L"Chat · 111 222 333 · Estudio Sur");  // el técnico sigue viendo el ID
+        }
+        for (int i = 0; i < 3; ++i) {
+            const int w = i == 1 ? 800 : 1366, h = i == 1 ? 600 : 715;
+            const std::wstring suffix = i == 0 ? L"1366" : i == 1 ? L"800" : L"150";
+            if (i == 2) chat.lines.erase(chat.lines.begin());
+            chat.receiver = i == 1;
+            chat.generation = i == 2 ? 4 : 0;
+            render(w,h,L"055-chat-" + suffix, [&](HDC dc) {
+                chat.paint(dc, static_cast<REAL>(w), static_cast<REAL>(h), i == 2 ? 1.5f : 1.f);
+                CHECK(chat.send.X > chat.input.GetRight() && chat.send.GetRight() < w);
+                CHECK((chat.connect.Width > 0) == (i == 0));
+            });
+            RemoteSettings panel;
+            kr_msg_settings demo{};
+            demo.op = KR_SETTINGS_VALUES;
+            for (int k = 1; k <= 17; ++k) addSetting(demo,k,k == 2 || k == 7 ? 1 : 0);
+            strcpy_s(demo.detail, kr_version());
+            strcpy_s(demo.name, "Estudio Sur");
+            panel.receive(demo);
+            panel.section = i == 1 ? Display : i == 2 ? About : General;
+            if (i == 1) panel.draft[15] = 4;
+            render(w,h,L"055-ajustes-remotos-" + suffix,[&](HDC dc) {
+                panel.paint(dc,static_cast<REAL>(w),static_cast<REAL>(h),i == 2 ? 1.5f : 1.f,L"111 222 333 · Estudio Sur");
+                CHECK(panel.nav[Account].Width == 0 && panel.nav[About].GetBottom() < h);
+                CHECK(panel.fields[0].X > panel.nav[General].GetRight());
+                CHECK(panel.fields[1].GetRight() < w && panel.fields[1].GetBottom() < h);
+                CHECK(panel.dirty() == (i == 1));
+                if (panel.dirty()) CHECK(panel.changes().size == 2 && panel.changes().pairs[0] == 15);
+            });
+        }
+        {   // 055, decisión del propietario: Seguridad e inicio con Windows se aplican desde la sesión;
+            // la contraseña de acceso va aparte (ACCESS) y la instalación solo se informa.
+            RemoteSettings panel;
+            kr_msg_settings demo{};
+            demo.op = KR_SETTINGS_VALUES;
+            for (int k = 1; k <= 17; ++k) addSetting(demo,k,k == 2 || k == 7 || k == 8 ? 1 : 0);
+            strcpy_s(demo.detail, kr_version());
+            panel.receive(demo);
+            panel.section = Security;
+            panel.draft[3] = 1;
+            panel.draft[7] = 0;
+            panel.draft[2] = 0;  // nunca viaja en APPLY
+            render(1366,715,L"055-ajustes-remotos-seguridad",[&](HDC dc) {
+                panel.paint(dc,1366.f,715.f,1.f,L"111 222 333 · Estudio Sur");
+                for (int f = 0; f < 4; ++f) CHECK(panel.fields[f].Width > 0 && panel.fields[f].GetBottom() < 715);
+            });
+            const auto m = panel.changes();
+            CHECK(m.op == KR_SETTINGS_APPLY && m.size == 4 && m.pairs[0] == 3 && m.pairs[1] == 1 && m.pairs[2] == 7);
+            uint8_t buf[KR_MAX_SETTINGS_PAYLOAD];
+            size_t n = 0;
+            kr_msg_settings wire = m;
+            wire.session_id[0] = 1;
+            CHECK(kr_msg_encode_settings(&wire, buf, sizeof buf, &n) == KR_OK);
+        }
         HWND progress = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(210), g_principal, SessionUI::progressProc, reinterpret_cast<LPARAM>(&ui));
         CHECK(progress && GetDlgItem(progress, 215));
         CHECK(ui.progressText({L"uno", L"Enviando", 200, 100, 1, GetTickCount64()}).find(L"50%") != std::wstring::npos);
@@ -745,6 +938,8 @@ int main(int argc, char** argv) {
         CHECK(entryBox.X == passwordBox.X && entryBox.Width == passwordBox.Width &&
               entryBox.Height == passwordBox.Height && passwordBox.Y >= entryBox.GetBottom());
         CHECK(passwordBox.GetBottom() <= requestBox.Y && requestBox.GetBottom() <= h);
+        CHECK(prechatBox.Width > 0 && prechatBox.GetRight() < requestBox.X);
+        CHECK(hitTest(prechatBox.X+2, prechatBox.Y+2) == 18);
         settingsOpen = true;
         for (selected = 0; selected < SectionCount; ++selected) {
             render(w, h, L"ajustes-" + std::to_wstring(w) + L"-" + std::to_wstring(selected),
@@ -768,6 +963,11 @@ int main(int argc, char** argv) {
     testDevicePage();
     registrarVentanasSesion(wc.hInstance);
     testTabs();
+    cargar_icono(wc.hInstance);
+    testManager();
+    delete icono;
+    icono = nullptr;
+    if (datosIcono) datosIcono->Release();
     {  // Entrada 050: con el ícono en la bandeja, cerrar oculta la ventana y la app sigue conectada.
         discardPreferences();
         settingsOpen = false;

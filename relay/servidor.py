@@ -34,7 +34,8 @@ log = logging.getLogger('kairos.relay')
 
 MAX_SESIONES_POR_CONEXION = 16
 MAX_CONTROL = 4096
-MAX_ESPECIAL = {Tipo.CLIPBOARD: p.MAX_PORTAPAPELES + 64, Tipo.CHAT: p.MAX_CHAT + 64,
+MAX_ESPECIAL = {Tipo.SETTINGS: p.MAX_SETTINGS, Tipo.PRECHAT: p.MAX_PRECHAT,
+                Tipo.CLIPBOARD: p.MAX_PORTAPAPELES + 64, Tipo.CHAT: p.MAX_CHAT + 64,
                 Tipo.FILE: p.MAX_BLOQUE + 64, **dict.fromkeys(p.ESCRITORIO, p.MAX_ESCRITORIO)}
 MAX_INPUT_POR_SEGUNDO = 400
 MAX_FLUJO_POR_SEGUNDO = 240         # por sesión y por tipo (VIDEO_ACK y CURSOR)
@@ -55,6 +56,9 @@ class Conexion:
         self.equipo = None      # basedatos.EquipoRelay tras un HELLO válido
         self.sesiones = set()
         self.multi = False
+        self.prechat = False
+        self.chats = set()
+        self.verificado, self.verificado_hasta = False, 0.0  # 055: sesión del panel en la app (cacheada 60 s)
         self.solicitudes = collections.deque()
         self.marcas = collections.defaultdict(collections.deque)
         self.cerrada = False
@@ -118,6 +122,8 @@ class Relay:
         self.total = 0
         self.tareas = set()
         self.acepta_sesiones = True
+        self.chats = {}
+        self.openings = {}  # ID verificado -> intentos, incluso después de reconectar
 
     # ---- utilidades ---------------------------------------------------------------
 
@@ -189,6 +195,7 @@ class Relay:
         if tipo != Tipo.HELLO:
             raise ErrorProtocolo('se esperaba HELLO')
         version, token, _, capacidades = p.leer_hello(carga)
+        c.prechat = bool(capacidades & p.KR_CAP_PRECHAT)
         c.multi = bool(capacidades & p.KR_CAP_MULTI_SESSION)
         if version != p.VERSION:
             raise ErrorProtocolo('versión del protocolo no soportada')
@@ -235,6 +242,10 @@ class Relay:
                 self._portapapeles(c, carga)
             elif tipo in (Tipo.CHAT, Tipo.FILE):
                 self._herramientas(c, tipo, carga)
+            elif tipo == Tipo.PRECHAT:
+                await self._prechat(c, carga)
+            elif tipo == Tipo.SETTINGS:
+                self._settings(c, carga)
             elif tipo in p.ESCRITORIO:
                 self._escritorio(c, tipo, carga)
             elif tipo in manejadores:
@@ -249,6 +260,8 @@ class Relay:
             del self.conectados[c.equipo.codigo]
             log.info('%s desconectado', formatear(c.equipo.codigo))
             tareas.append(self._bd(basedatos.marcar_conexion, c.equipo.id, None))
+        for cid in list(c.chats):
+            self._close_chat(cid, c)
         tareas.extend(self._cortar(c, sv) for sv in c.sesiones)
         if tareas:
             await asyncio.gather(*tareas)
@@ -337,7 +350,14 @@ class Relay:
         if sv.terminada:  # alguno se desconectó mientras se guardaba
             return
         nombre = f'{formatear(c.equipo.codigo)} · {c.equipo.nombre}'
-        receptor.enviar(Tipo.SESSION_REQUEST, p.solicitud(sesion, destino, permisos, nombre, prueba, funciones))
+        extra = {}
+        if receptor.prechat:  # 055: nombre para el chat y marca de verificado, solo a Windows 0.8.2 o posterior
+            extra = dict(nombre_chat=p.leer_nombre_chat(carga) or p.nombre_visible(c.equipo.nombre),
+                         verificado=await self._verificado(c))
+            if sv.terminada:
+                return
+        receptor.enviar(Tipo.SESSION_REQUEST, p.solicitud(sesion, destino, permisos, nombre, prueba, funciones,
+                                                          **extra))
         sv.temporizador = asyncio.get_running_loop().call_later(self.espera_respuesta, self._programar_vencimiento, sv)
         log.info('sesion %s: %s pide asistir a %s%s', sesion.hex()[:8], formatear(c.equipo.codigo), formatear(destino),
                  ' (con contraseña)' if prueba else '')
@@ -432,9 +452,98 @@ class Relay:
             return
         sv.otro(c).enviar(tipo, carga)
 
+    def _settings(self, c, data):
+        sid, op, pairs, name, detail = p.leer_settings(data)
+        sv = self._sesion_de(c, sid)
+        self._limitar(c, sv, 'ajustes', 10)
+        if (sv and sv.activa and sv.funciones & p.FEATURE_SETTINGS and sv.concedidos & p.PERM_VER
+                and sv.concedidos & p.PERM_CONTROL and (c is sv.tecnico) == (op in p.DEL_TECNICO)):
+            # Reemitir solo los campos que se validaron.
+            sv.otro(c).enviar(Tipo.SETTINGS, p.codificar((1, sid), (2, op), (3, pairs), (4, name), (5, detail)))
+            # Historial del panel: qué ajustes pidió cambiar el técnico, nunca los valores ni la contraseña.
+            if op in (p.APPLY, p.ACCESS):
+                claves = [8] if op == p.ACCESS else sorted(set(pairs[::2]))
+                cambio = {'hora': timezone.localtime().isoformat(timespec='seconds'),
+                          'ajustes': [p.AJUSTES.get(k, str(k)) for k in claves]}
+                if op == p.ACCESS:
+                    cambio['ajustes'] = ['contraseña de acceso (quitada)' if not detail else 'contraseña de acceso']
+                tarea = asyncio.ensure_future(self._bd(basedatos.registrar_ajustes, sid, cambio))
+                self.tareas.add(tarea)
+                tarea.add_done_callback(self.tareas.discard)
+
+    def _close_chat(self, cid, sender=None):
+        entry = self.chats.pop(cid, None)
+        if entry:
+            a, b, _, timer = entry
+            timer.cancel()
+            for peer, other in ((a, b), (b, a)):
+                peer.chats.discard(cid)
+                if peer is not sender:
+                    peer.enviar(Tipo.PRECHAT, p.prechat(cid, p.CLOSE_CHAT, other.equipo.codigo))
+
+    def _forget_openings(self, code):
+        marks = self.openings[code]
+        remaining = 3600 + marks[-1] - time.monotonic()
+        if remaining > 0:
+            asyncio.get_running_loop().call_later(remaining, self._forget_openings, code)
+        else:
+            del self.openings[code]
+
+    async def _verificado(self, c) -> bool:
+        """055: el emisor tiene iniciada en la app la sesión de un usuario activo del panel (personal propio).
+        Solo así el chat muestra la marca de verificado; el nombre lo elige cada equipo en Ajustes."""
+        ahora = time.monotonic()
+        if ahora >= c.verificado_hasta:
+            c.verificado = await self._bd(basedatos.verificado, c.equipo.id)
+            c.verificado_hasta = ahora + 60
+        return c.verificado
+
+    async def _prechat(self, c, data):
+        if not c.prechat:
+            return
+        cid, op, code, text, propio = p.leer_prechat(data)
+        if not self._ventana(c.marcas['prechat'], 120):
+            return
+        origin = c.equipo.codigo
+        peer = self.conectados.get(code)
+
+        def reject(reason=p.UNAVAILABLE):
+            c.enviar(Tipo.PRECHAT, p.prechat(cid, reason, code))
+
+        if op == p.OPEN:
+            marks = self.openings.setdefault(origin, collections.deque())
+            if not marks:
+                asyncio.get_running_loop().call_later(3600, self._forget_openings, origin)
+            now = time.monotonic()
+            if sum(now - stamp < 60 for stamp in marks) >= 5 or not self._ventana(marks, 30, 3600):
+                return reject(p.THROTTLED)
+            if (not peer or not peer.prechat or peer is c or peer.cerrada or cid in self.chats
+                    or len(peer.chats) >= 32 or len(c.chats) >= 32
+                    or any(self.chats[key][:2] == (c, peer) for key in c.chats)):
+                return reject()
+            timer = asyncio.get_running_loop().call_later(86400, self._close_chat, cid)
+            self.chats[cid] = c, peer, collections.deque(), timer
+            c.chats.add(cid)
+            peer.chats.add(cid)
+        entry = self.chats.get(cid)
+        if not entry or not ((entry[0] is c and entry[1] is peer) or (entry[1] is c and entry[0] is peer)):
+            return reject()
+        if op == p.CLOSE_CHAT:
+            return self._close_chat(cid, c)
+        if op == p.READ and c is entry[0]:
+            return
+        if op != p.READ and not self._ventana(entry[2], 30):
+            return reject(p.THROTTLED)
+        name = p.nombre_visible(propio) or p.nombre_visible(c.equipo.nombre)
+        verified = op in (p.OPEN, p.MESSAGE) and await self._verificado(c)
+        if c.cerrada or self.chats.get(cid) is not entry:
+            return
+        if not peer.enviar(Tipo.PRECHAT, p.prechat(cid, op, origin, text, name, verified)):
+            self._close_chat(cid, peer)
+
     def _herramientas(self, c, tipo, carga):
         chat = tipo == Tipo.CHAT
-        sesion = p.leer_chat(carga)[0] if chat else p.leer_archivo(carga)
+        sesion, technician = (p.leer_chat(carga)[0], None) if chat else p.leer_archivo(carga)
         sv = self._sesion_de(c, sesion)
         if not sv or not sv.activa or not sv.concedidos & p.PERM_VER:
             return
@@ -442,6 +551,8 @@ class Relay:
             if not sv.funciones & p.FUNCION_CHAT:
                 return
         elif not (sv.funciones & p.FUNCION_ARCHIVOS and sv.concedidos & p.PERM_ARCHIVOS):
+            return
+        elif technician is not None and (not sv.funciones & p.FUNCION_GESTOR or technician != (c is sv.tecnico)):
             return
         destino = sv.otro(c)
         if chat or (destino not in sv.archivos and destino.pendiente() + len(carga) + p.CABECERA <= LIMITE_COLA_VIDEO):

@@ -2,6 +2,7 @@
 #include "sesion.h"
 #include "transfer.h"
 #include <cstdio>
+#include <winioctl.h>
 #include <cstdlib>
 
 #define CHECK(c) do { if (!(c)) { std::printf("FALLA en %d: %s, Windows %lu\n", __LINE__, #c, GetLastError()); std::exit(1); } } while (0)
@@ -87,6 +88,152 @@ void exchange(const std::wstring& source, const std::wstring& dest, uint32_t dam
     CHECK(!sent.id && !received.id && sent.complete == !damage && received.complete == !damage);
     CHECK(rounds > 0);
 }
+// Unión NTFS creada y retirada exclusivamente en la carpeta temporal de la prueba.
+void junctionTest(const std::wstring& root, const std::wstring& target) {
+    const auto path = transfer::join(root, L"union");
+    CHECK(CreateDirectoryW(path.c_str(), nullptr));
+    transfer::Handle link;
+    link.value = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                             FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    CHECK(link.value != INVALID_HANDLE_VALUE);
+    struct Mount {
+        DWORD tag;
+        WORD length, reserved, offset, bytes, printOffset, printBytes;
+        wchar_t names[MAX_PATH + 8];
+    } mount{};
+    const auto nt = L"\\??\\" + target;
+    mount.tag = IO_REPARSE_TAG_MOUNT_POINT;
+    mount.bytes = static_cast<WORD>(nt.size() * sizeof(wchar_t));
+    mount.printOffset = mount.bytes + 2;
+    mount.length = mount.bytes + 12;
+    std::memcpy(mount.names, nt.data(), mount.bytes);
+    DWORD used = 0;
+    CHECK(DeviceIoControl(link.value, FSCTL_SET_REPARSE_POINT, &mount, mount.length + 8,
+                          nullptr, 0, &used, nullptr));
+    link.close();
+    transfer::Listing list;
+    CHECK(!transfer::browse(path, list).empty());
+    CHECK(!transfer::change(KR_FILE_MKDIR, path, L"bloqueada").empty());
+    CHECK(!transfer::change(KR_FILE_RENAME, path, L"otro").empty());
+    CHECK(!transfer::change(KR_FILE_TRASH, path, {}).empty());
+    CHECK(GetFileAttributesW(transfer::join(target, L"bloqueada").c_str()) == INVALID_FILE_ATTRIBUTES);
+    CHECK(RemoveDirectoryW(path.c_str()));
+}
+
+void managerTests(const std::wstring& root, const std::wstring& source, const std::wstring& dest,
+                  const std::string& data) {
+    using namespace transfer;
+    CHECK(!absolute(L"C:\\..\\a") && !absolute(L"C:\\con") && !absolute(L"tmp") && absolute(root));
+    CHECK(!change(KR_FILE_MKDIR, root, L"NUL").empty());
+    Pins pins;
+    CHECK(!pinFolder(source, pins));
+    pins.clear();
+    EstadoSesion state;
+    state.rol = Rol::Compartiendo;
+    state.permisos = 15;
+    state.features = KR_FEATURE_FILES;
+    kr_msg_file msg{};
+    msg.op = KR_FILE_LIST;
+    CHECK(!file_frame_allowed(state, msg));
+    state.features |= KR_FEATURE_FILEMANAGER;
+    CHECK(file_frame_allowed(state, msg));
+    state.rol = Rol::Viendo;
+    CHECK(!file_frame_allowed(state, msg));
+    msg.op = KR_FILE_PAGE;
+    CHECK(file_frame_allowed(state, msg));
+    state.permisos = 7;
+    CHECK(!file_frame_allowed(state, msg));
+
+    Listing list, received;
+    for (int i = 0; i < 3000; ++i) list.rows.push_back({File, L"Datos " + std::to_wstring(i), {}, 123, 456});
+    list.clipped = true;
+    size_t index = 0;
+    while (index < list.rows.size()) {
+        msg.offset = static_cast<uint32_t>(index);
+        const auto bytes = page(list, index);
+        CHECK(bytes.size() <= KR_FILE_BLOCK && index > msg.offset);
+        msg.data = bytes.data();
+        msg.size = bytes.size();
+        msg.id = 1;
+        Wire wire;
+        writeTo(wire)(msg);
+        CHECK(appendPage(received, msg, false));
+        CHECK(!appendPage(received, msg, false));
+        Listing truncated;
+        msg.offset = 0;
+        --msg.size;
+        CHECK(!appendPage(truncated, msg, false));
+    }
+    CHECK(received.finished && received.clipped && received.rows.size() == 3000 && received.rows[123].modified == 456);
+    Wire toA, toB;
+    std::deque<Reply> output;
+    auto progress = [](bool, const Progress&) {};
+    Endpoint a(true, L"", writeTo(toB), progress, [] { return false; });
+    Endpoint b(false, L"", writeTo(toA), progress, [] { return false; });
+    a.enableManager([&](Reply r) { output.push_back(std::move(r)); });
+    b.enableManager([](Reply) { CHECK(false); });
+    auto run = [&](Request request, uint32_t choice = 0) {
+        a.request(request);
+        for (int i = 0; i < 100; ++i) {
+            if (!output.empty() && output.front().op == KR_FILE_CONFLICT) {
+                CHECK(choice);
+                a.request({output.front().id, KR_FILE_CHOICE, false, {}, {}, choice});
+                output.pop_front();
+            }
+            if (toA.empty() && toB.empty()) break;
+            auto& wire = toB.empty() ? toA : toB;
+            auto& peer = toB.empty() ? a : b;
+            kr_msg_file m{};
+            CHECK(kr_msg_decode_file(wire.front().data(), wire.front().size(), &m) == KR_OK);
+            peer.handle(m);
+            wire.pop_front();
+        }
+        CHECK(output.size() == 1 && output.front().id == request.id);
+        Reply reply = std::move(output.front());
+        output.pop_front();
+        return reply;
+    };
+    // Cancelar mientras se espera la decisión conserva el original y permite continuar.
+    a.request({50, KR_FILE_BEGIN, true, source, dest});
+    deliver(toB, b);
+    deliver(toA, a);
+    CHECK(output.size() == 1 && output.front().op == KR_FILE_CONFLICT);
+    output.clear();
+    const auto cancelled = run({50, KR_FILE_RELEASE, false, {}, {}});
+    CHECK(!cancelled.error.empty());
+    verify(join(dest, L"ñ.txt"), "original");
+    CHECK(run({1, KR_FILE_LIST, true, dest, {}}).listing.rows.size() == 1);
+    CHECK(run({2, KR_FILE_MKDIR, true, dest, L"prueba"}).error.empty());
+    CHECK(run({3, KR_FILE_RENAME, true, join(dest, L"prueba"), L"nueva"}).error.empty());
+    CHECK(!run({4, KR_FILE_MKDIR, true, dest, L"nueva"}).error.empty());
+    CHECK(run({5, KR_FILE_BEGIN, true, source, dest}, KR_FILE_SKIP).error.empty());
+    verify(join(dest, L"ñ.txt"), "original");
+    CHECK(run({6, KR_FILE_BEGIN, true, source, dest}, KR_FILE_KEEP).error.empty());
+    verify(join(dest, L"ñ (1).txt"), data);
+    CHECK(run({7, KR_FILE_BEGIN, true, source, dest}, KR_FILE_REPLACE).error.empty());
+    verify(join(dest, L"ñ.txt"), data);
+    CHECK(run({8, KR_FILE_GET, true, source, dest}, KR_FILE_KEEP).error.empty());
+    verify(join(dest, L"ñ (2).txt"), data);
+    CHECK(run({9, KR_FILE_GET, true, source, join(dest, L"nueva")}).error.empty());
+    verify(join(dest, L"nueva\\ñ.txt"), data);
+    CHECK(!run({10, KR_FILE_GET, true, join(root, L"no-existe"), dest}).error.empty());
+    for (auto name : {L"ñ (1).txt", L"ñ (2).txt", L"ñ.txt", L"nueva\\ñ.txt"})
+        CHECK(DeleteFileW(join(dest, name).c_str()));
+    CHECK(RemoveDirectoryW(join(dest, L"nueva").c_str()));
+    uint32_t ticketId = 11;
+    for (uint32_t op : {KR_FILE_GET, KR_FILE_BEGIN}) {
+        CHECK(run({ticketId++, op, true, parentOf(source), dest}).error.empty());
+        const auto copy = join(dest, L"carpeta");
+        verify(join(copy, L"ñ.txt"), data);
+        CHECK(run({ticketId++, op, true, parentOf(source), dest}, KR_FILE_SKIP).error.empty());
+        CHECK(DeleteFileW(join(copy, L"ñ.txt").c_str()));
+        CHECK(DeleteFileW(join(copy, L"cero").c_str()));
+        CHECK(RemoveDirectoryW(join(copy, L"vacía").c_str()));
+        CHECK(RemoveDirectoryW(copy.c_str()));
+    }
+    create(join(dest, L"ñ.txt"), "original");
+}
+
 void limits(const std::wstring& dest) {
     Wire replies;
     transfer::Endpoint b(false, dest, writeTo(replies), [](bool, const transfer::Progress&) {}, [] { return false; });
@@ -141,6 +288,8 @@ int main() {
     }
     CHECK(CreateDirectoryW(dest.c_str(), nullptr));
     create(dest + L"\\ñ.txt", "original");
+    junctionTest(root, dest);
+    managerTests(root, file, dest, data);
     exchange(file, dest, 0);
     verify(copy, data);
     verify(dest + L"\\ñ.txt", "original");

@@ -37,6 +37,12 @@ def autenticar(token: bytes):
     return _equipo(e) if e else None
 
 
+def verificado(equipo_id) -> bool:
+    """Entrada 055: la app de ese equipo tiene iniciada la sesión de un usuario activo del panel."""
+    _renovar()
+    return Equipo.objects.filter(pk=equipo_id, baja__isnull=True, sesion_cuenta__is_active=True).exists()
+
+
 def buscar_codigo(codigo: int):
     """Equipo activo con ese ID público, o None."""
     _renovar()
@@ -66,6 +72,16 @@ def aceptar_sesion(sesion: bytes, permisos: int):
     _renovar()
     Sesion.objects.filter(id=uuid.UUID(bytes=sesion), estado='solicitada').update(
         estado='activa', aceptada=timezone.now(), permisos_concedidos=permisos)
+
+
+def registrar_ajustes(sesion: bytes, cambio: dict):
+    """Entrada 055: ajustes que el técnico cambió desde la sesión (sin valores). Hasta 50 por sesión."""
+    _renovar()
+    with transaction.atomic():
+        fila = Sesion.objects.select_for_update().filter(id=uuid.UUID(bytes=sesion)).only('ajustes_remotos').first()
+        if fila is not None and len(fila.ajustes_remotos) < 50:
+            fila.ajustes_remotos.append(cambio)
+            fila.save(update_fields=['ajustes_remotos'])
 
 
 def terminar_sesion(sesion: bytes, estado: str, fin_por: str):

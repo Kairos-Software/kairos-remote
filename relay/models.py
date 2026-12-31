@@ -35,6 +35,8 @@ class Sesion(models.Model):
     aceptada = models.DateTimeField('aceptada', null=True, blank=True)
     finalizada = models.DateTimeField('finalizada', null=True, blank=True)
     nota = models.TextField(blank=True)
+    # Entrada 055: ajustes que el técnico cambió desde la sesión, [{"hora", "ajustes": [nombres]}], sin valores.
+    ajustes_remotos = models.JSONField('ajustes cambiados desde la sesión', default=list, blank=True)
     fin_por = models.CharField('terminó', max_length=8, choices=LADOS, blank=True)
     ip_tecnico = models.GenericIPAddressField('IP del técnico', null=True, blank=True)
     ip_receptor = models.GenericIPAddressField('IP del equipo asistido', null=True, blank=True)

@@ -703,3 +703,4 @@ dialog .acciones { justify-content: flex-end; margin-top: 18px; }
 .ver-clave:focus-visible { outline: 2px solid var(--cian); outline-offset: 1px; }
 .ingreso .forma .campo .ver-clave .ico { position: static; color: inherit; }
 .paquete .actualizado { display: flex; align-items: center; gap: 6px; }
+.ajustes-remotos { margin: 8px 0 0; padding-left: 18px; }

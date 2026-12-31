@@ -81,7 +81,8 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dp
             if (v.updateBusy) value = L"En curso…";
         }
         const bool toggle = !wcscmp(field.values[0], L"No");
-        const bool name = selected == General && i == nameField;
+        const bool chatField = selected == Privacy && i == chatNameField;
+        const bool name = (selected == General && i == nameField) || chatField;
         const REAL inset = narrow ? 10.f : 18.f * u;
         const REAL action = toggle ? 48 * u : std::min((name ? 102 : 204) * u, width * .43f);
         const REAL available = width - 3 * inset - action;
@@ -96,7 +97,9 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dp
         if (name) {
             const RectF area = stacked ? RectF(x + inset, r.Y + r.Height * .5f, cap, r.Height * .46f) :
                 RectF(x + inset + cap, r.Y + (r.Height - 23 * u) / 2, available - cap, 23 * u);
-            texto(g, draftName.empty() ? systemName : draftName, L"Segoe UI", FontStyleRegular, 14 * u,
+            const std::wstring shown = chatField ? (draftChatName.empty() ? (draftName.empty() ? systemName : draftName) : draftChatName)
+                                                 : (draftName.empty() ? systemName : draftName);
+            texto(g, shown, L"Segoe UI", FontStyleRegular, 14 * u,
                   kTexto, area, stacked ? StringAlignmentNear : StringAlignmentFar);
         }
         if (toggle) {

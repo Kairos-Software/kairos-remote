@@ -561,6 +561,7 @@ RectF hoverBox(int id) {
     if (page == 0) {
         const RectF boxes[] = {boton, entryBox, requestBox, recentBox, homeEye};
         if (id >= 5 && id <= 9) return boxes[id - 5];
+        if (id == 18) return prechatBox;
     } else if (page == 2) {
         const RectF boxes[] = {devices.login, devices.prev, devices.next, devices.search, devices.toggle, devices.add, devices.own,
                                devices.logout};
@@ -710,6 +711,16 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             static bool accountKnown = false;
             static std::wstring account;
             const auto current = leer_vista();
+            if (!current.updateBusy) for (auto& entry : views) {
+                if (!entry.second->remoteSettings.checking) continue;
+                entry.second->remoteSettings.checking = false;
+                kr_msg_settings reply{};
+                reply.op = KR_SETTINGS_CHECKED;
+                const auto result = utf8(current.updateMessage);
+                strcpy_s(reply.detail, result.empty() || result.size() >= sizeof reply.detail ?
+                         "No se pudo consultar el panel." : result.c_str());
+                send_settings(entry.first, reply);
+            }
             if (current.account != account) {
                 if (accountKnown) terminar_sesiones();
                 account = current.account;
@@ -729,6 +740,8 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             displays_changed();
             return 0;
         case WM_APP_SESION:
+            if (wp == 7 || wp == 8 || wp == 9) { processPrechat(wp); return 0; }
+            if (wp == 10) { refreshBadges(); return 0; }
             alCambiarSesion(hwnd, wp, static_cast<uint32_t>(lp));
             return 0;
         case WM_SIZE:
@@ -819,6 +832,21 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             RECT area{};
             GetClientRect(hwnd, &area);
             client.y -= stripHeight(area.right);
+            if (page == 2 && !settingsOpen && devices.active) {
+                const int hit = deviceHit(static_cast<REAL>(client.x), static_cast<REAL>(client.y));
+                if (hit >= 20) {
+                    const uint32_t code = devices.list[static_cast<size_t>((hit - 20) / kSlots)].code;
+                    HMENU popup = CreatePopupMenu();
+                    AppendMenuW(popup, MF_STRING, 1, L"Chat");
+                    AppendMenuW(popup, MF_STRING, 2, L"Conectar");
+                    const int choice = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                                      point.x, point.y, 0, hwnd, nullptr);
+                    DestroyMenu(popup);
+                    if (choice == 1) openPrechat(code);
+                    if (choice == 2) openTab(code, nullptr, 0);
+                    return 0;
+                }
+            }
             if (!page && !settingsOpen && entryBox.Contains(static_cast<REAL>(client.x), static_cast<REAL>(client.y))) {
                 SetFocus(hwnd);
                 HMENU popup = CreatePopupMenu();
@@ -902,6 +930,7 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     if(entryBox.Contains(x,y))editing=true;
                     if(homeEye.Contains(x,y)) toggleEye(destinationPassword);
                     else if(passwordBox.Contains(x,y)) SetFocus(destinationPassword);
+                    if(prechatBox.Contains(x,y))validateTarget(true);
                     if(requestBox.Contains(x,y))validateTarget();
                 }
                 InvalidateRect(hwnd,nullptr,FALSE);
@@ -1010,6 +1039,8 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_DESTROY:
+            for (auto& item : prechats) item.second->destroy();
+            prechats.clear();
             decoration.reset();
             plainHeader.reset();
             respaldo.reset();
@@ -1117,6 +1148,8 @@ bool configurar(Configuracion* c) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
+    // No abrir diálogos del sistema al consultar una unidad extraíble sin medio (también en Vista).
+    SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS);
     // El manifiesto ya declara el DPI; esto cubre a Vista/7 si no interpretan su valor.
     if (!IsProcessDPIAware()) SetProcessDPIAware();
     if (!configurar(&g_config)) return 2;
@@ -1260,7 +1293,7 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
         bool handled = false;
         for (const auto& entry : views) {
             auto ui = entry.second;
-            if ((ui->chatWindow && IsDialogMessageW(ui->chatWindow, &m)) ||
+            if ((ui->chat.window && IsDialogMessageW(ui->chat.window, &m)) ||
                 (ui->progressWindow && IsDialogMessageW(ui->progressWindow, &m))) { handled = true; break; }
         }
         if (handled) continue;

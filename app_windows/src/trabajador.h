@@ -45,7 +45,7 @@ void detener_trabajador(DWORD espera_ms);
 Vista leer_vista();
 // Entrada 047: busca una versión nueva en el panel. manual = el botón de Ajustes (instala también una copia
 // portable); automática = cada 6 h, solo si la app instalada está en uso y no se pidió actualizar a mano.
-bool check_update(bool manual);
+bool check_update(bool manual, bool queryOnly = false);
 void set_auto_update(bool enabled);
 
 // Guarda localmente antes de volver al diálogo. Solo el hilo del panel hace el envío.

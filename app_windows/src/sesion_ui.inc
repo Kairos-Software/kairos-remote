@@ -40,8 +40,17 @@ WINDOWPLACEMENT colocacionVisor{sizeof(WINDOWPLACEMENT)};
 void arrangeTabs();
 void selectTab(uint32_t id);
 
+#include "file_window.inc"
+#include "chat_ui.inc"
+#include "remote_settings.inc"
+
 struct SessionUI : std::enable_shared_from_this<SessionUI> {
 HWND g_visor = nullptr;
+std::shared_ptr<FileWindow> managerWindow;
+void openManager(const EstadoSesion& state) {
+    if (!managerWindow) managerWindow = std::make_shared<FileWindow>();
+    managerWindow->open(state, peerLabel);
+}
 std::wstring peerLabel;
 EstadoSesion snapshot() const {
     EstadoSesion state;
@@ -52,7 +61,10 @@ EstadoSesion snapshot() const {
 static constexpr uint32_t kFinish = 1;
 static constexpr uint32_t kScreens = 5, kPrivacy = 6, kSystem = 7, kDesktopMenu = 8;
 static constexpr UINT_PTR kPrivacyTimer = 53, kTimerBarra = 52;
-RectF screenButton, privacyButton, systemButton, desktopButton;
+RectF screenButton, privacyButton, systemButton, desktopButton, settingsButton;
+static constexpr uint32_t kRemoteSettings = 10;
+static constexpr UINT_PTR kSettingsTimeout = 56;
+RemoteSettings remoteSettings;
 uint32_t hoverVisor = 0;
 bool androidControl = false;
 AndroidText androidText;
@@ -188,6 +200,7 @@ uint32_t viewerButton(LPARAM lp) {
     if (privacyButton.Contains(x, y)) return kPrivacy;
     if (systemButton.Contains(x, y)) return kSystem;
     if (desktopButton.Contains(x, y)) return kDesktopMenu;
+    if (settingsButton.Contains(x, y)) return kRemoteSettings;
     if (chatButton.Contains(x, y)) return kChat;
     if (filesButton.Contains(x, y)) return kFiles;
     if (visorFin.Contains(x, y)) return kFinish;
@@ -228,6 +241,17 @@ void alternarPantallaCompleta(HWND child) {
 void dibujarVisor(HDC hdc, REAL W, REAL H, const EstadoSesion* preview = nullptr) {
     const EstadoSesion s = preview ? *preview : snapshot();
     const REAL u = std::min(escalaDe(g_visor), W / 330.f);
+    if (remoteSettings.visible && settings_allowed(s)) {
+        imageRect = {};
+        latest_frame(visible, viewerGeneration);
+        if (visible.width && (!hayMostrado || ultimoMostrado != visible.sequence)) {
+            ultimoMostrado = visible.sequence;
+            hayMostrado = true;
+            video_shown(visible.sequence, viewerGeneration);
+        }
+        remoteSettings.paint(hdc, W, H, escalaDe(g_visor), chatId(s.otro, s.quien.empty() ? peerLabel : s.quien));
+        return;
+    }
     const REAL barra = 52.f * u;
     // En pantalla completa la imagen usa todo el monitor y la barra aparece encima al llevar el
     // mouse arriba de todo.
@@ -262,7 +286,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H, const EstadoSesion* preview = nullptr
     }
     [&](const std::vector<uint8_t>& bgra, uint32_t fw, uint32_t fh) {
         if (fw == 0 || fh == 0 || bgra.size() < static_cast<size_t>(fw) * fh * 4) return;
-        const REAL available = W - static_cast<REAL>(chatWidth(static_cast<int>(W)));
+        const REAL available = W;
         if (available <= 0) return;
         imageRect = viewer_image_rect(available, H, reservada, fw, fh);
         const int dx = imageRect.left, dy = imageRect.top;
@@ -346,7 +370,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H, const EstadoSesion* preview = nullptr
         texto(g, L"Esperando la imagen del otro equipo…", L"Segoe UI", FontStyleRegular, 16.f * u, kTenue,
               RectF(0, reservada, W, H - reservada), StringAlignmentCenter);
     }
-    viewerHome = chatButton = filesButton = RectF();
+    viewerHome = chatButton = filesButton = settingsButton = RectF();
     screenButton = privacyButton = systemButton = desktopButton = RectF();
     if (pantallaCompleta && !mostrarBarra) {
         visorFin = visorPantalla = RectF();
@@ -364,9 +388,10 @@ void dibujarVisor(HDC hdc, REAL W, REAL H, const EstadoSesion* preview = nullptr
     const bool privacy = desktop_allowed(s, KR_FRAME_PRIVACY);
     const bool systemActions = desktop_allowed(s, KR_FRAME_SYSTEM);
     const bool desktop = screens || privacy || systemActions;
-    const bool collapse = desktop && W < 1090.f * u;
-    const bool compact = W < (desktop ? 810.f : androidControl ? 730.f : 640.f) * u;
-    const bool iconsOnly = W < (desktop ? 590.f : 460.f) * u;
+    const bool settings = settings_allowed(s);
+    const bool collapse = desktop && W < (settings ? 1220.f : 1090.f) * u;
+    const bool compact = W < (settings ? 950.f : desktop ? 810.f : androidControl ? 730.f : 640.f) * u;
+    const bool iconsOnly = W < (settings ? 728.f : desktop ? 590.f : 460.f) * u;
     const REAL bw = iconsOnly ? 36.f * u : 124.f * u, hb = barra - 16.f * u;
     visorFin = RectF(W - m - bw, (barra - hb) / 2, bw, hb);
     const REAL fsw = iconsOnly || compact ? 36.f * u : 170.f * u;
@@ -378,6 +403,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H, const EstadoSesion* preview = nullptr
         chatButton = RectF(left, visorFin.Y, width, hb);
         botonMarca(g, chatButton, iconsOnly ? L"" : L"Chat", IcoDar, false, hoverVisor == kChat, 13.f * u);
     }
+    if (chatButton.Width) chat.badge(g, chatButton, u);
     if (files_allowed(s)) {
         const REAL width = (iconsOnly ? 36.f : 114.f) * u;
         left -= width + 8.f * u;
@@ -389,6 +415,8 @@ void dibujarVisor(HDC hdc, REAL W, REAL H, const EstadoSesion* preview = nullptr
         box = RectF(left, visorFin.Y, width * u, hb);
         botonMarca(g, box, label.c_str(), icon, active, hoverVisor == key, 13.f * u);
     };
+    if (settings) addButton(settingsButton, iconsOnly ? 36.f : 103.f, iconsOnly ? L"" : L"Ajustes",
+                            IcoAjustes, kRemoteSettings, false);
     if (collapse) {
         addButton(desktopButton, iconsOnly ? 36.f : 112.f, iconsOnly ? L"" : L"Opciones", IcoAjustes,
                   kDesktopMenu, s.privacy == KR_PRIVACY_ON);
@@ -587,11 +615,31 @@ static LRESULT CALLBACK procVisor(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 LRESULT viewerMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (remoteSettings.visible) {
+        if (msg == WM_LBUTTONUP || (msg == WM_KEYDOWN && wp == VK_ESCAPE)) {
+            if (msg == WM_KEYDOWN) remoteSettings.visible = false;
+            else remoteSettings.click(LOWORD(lp), HIWORD(lp), viewerGeneration);
+            if (remoteSettings.waiting && IsWindow(hwnd)) SetTimer(hwnd, kSettingsTimeout, 1000, nullptr);
+            if (!remoteSettings.visible) { hoverVisor = 0; mostrarBarra = true; }
+            if (IsWindow(hwnd)) InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        if ((msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || (msg >= WM_KEYFIRST && msg <= WM_KEYLAST)) return 0;
+        if (msg == WM_SETCURSOR) return DefWindowProcW(hwnd, msg, wp, lp);
+    }
     switch (msg) {
         case WM_ERASEBKGND:
             return 1;
         case WM_TIMER:
-            if (wp == kPrivacyTimer) {
+            if (wp == kSettingsTimeout) {
+                if (!remoteSettings.waiting) KillTimer(hwnd, kSettingsTimeout);
+                else if (GetTickCount64() - remoteSettings.pendingSince >= 30000) {
+                    KillTimer(hwnd, kSettingsTimeout);
+                    remoteSettings.waiting = false;
+                    remoteSettings.message = L"Sin respuesta. Volvé a abrir Ajustes para consultar el estado.";
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+            } else if (wp == kPrivacyTimer) {
                 send_desktop(viewerGeneration, KR_PRIVACY_KEEPALIVE);
             } else if (wp == kTimerNitidez) {
                 KillTimer(hwnd, kTimerNitidez);
@@ -657,7 +705,6 @@ LRESULT viewerMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             droppedFiles(hwnd, reinterpret_cast<HDROP>(wp));
             return 0;
         case WM_SIZE:
-            positionChat();
             if (wp == SIZE_MINIMIZED) releaseViewer(hwnd);
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
@@ -718,13 +765,24 @@ LRESULT viewerMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_LBUTTONUP: {
             const uint32_t button = sent.buttons[1] ? 0 : viewerButton(lp);
-            if (button == kHomeTab) selectTab(0);
+            if (button == kRemoteSettings && settings_allowed(snapshot())) {
+                releaseViewer(hwnd);
+                remoteSettings.visible = true;
+                if (!remoteSettings.dirty() && !remoteSettings.waiting) {
+                    remoteSettings.loaded = false;
+                    remoteSettings.request(viewerGeneration, KR_SETTINGS_GET);
+                    if (remoteSettings.waiting) SetTimer(hwnd, kSettingsTimeout, 1000, nullptr);
+                }
+                InvalidateRect(hwnd, nullptr, FALSE);
+            } else if (button == kHomeTab) selectTab(0);
             else if (button == kFinish) {
                 terminar_sesion(viewerGeneration);
             } else if (button >= kScreens && button <= kDesktopMenu) {
                 desktopMenu(hwnd, button);
             } else if (button == kFiles) {
-                selectFiles(hwnd, viewerGeneration);
+                const auto state = snapshot();
+                if (manager_allowed(state)) openManager(state);
+                else selectFiles(hwnd, viewerGeneration);
             } else if (button == kChat) {
                 showChat(false);
             } else if (button == kFullscreen) {
@@ -750,20 +808,52 @@ bool createViewer(const EstadoSesion& state) {
 }
 
 void closeWindows() {
-    if (chatWindow) DestroyWindow(chatWindow);
+    if (managerWindow && managerWindow->hwnd) DestroyWindow(managerWindow->hwnd);
+    managerWindow.reset();
+    chat.destroy();
     if (progressWindow) DestroyWindow(progressWindow);
     if (g_visor) DestroyWindow(g_visor);
-    g_visor = chatWindow = progressWindow = nullptr;
+    g_visor = progressWindow = nullptr;
     buferVisor.liberar();
     escalada.liberar();
 }
 
 void event(WPARAM fotograma) {
+    if (fotograma == 6) {
+        kr_msg_settings m{};
+        while (take_settings(viewerGeneration, m)) {
+            if (m.op == KR_SETTINGS_GET) send_settings(viewerGeneration, currentSettings());
+            else if (m.op == KR_SETTINGS_APPLY) {
+                const auto result = applyRemote(m);
+                send_settings(viewerGeneration, currentSettings(&m, result));
+            } else if (m.op == KR_SETTINGS_ACCESS) {
+                const auto result = applyRemoteAccess(m);
+                SecureZeroMemory(m.detail, sizeof m.detail);
+                kr_msg_settings request{};
+                request.op = KR_SETTINGS_APPLY;
+                addSetting(request, 8, 0);
+                send_settings(viewerGeneration, currentSettings(&request, result));
+            } else if (m.op == KR_SETTINGS_CHECK) {
+                if (!remoteSettings.checking && check_update(true, true)) remoteSettings.checking = true;
+                else {
+                    kr_msg_settings reply{};
+                    reply.op = KR_SETTINGS_CHECKED;
+                    strcpy_s(reply.detail, "Panel no disponible o consulta en curso.");
+                    send_settings(viewerGeneration, reply);
+                }
+            } else {
+                remoteSettings.receive(m);
+                if (g_visor) KillTimer(g_visor, kSettingsTimeout);
+                if (g_visor) InvalidateRect(g_visor, nullptr, FALSE);
+            }
+        }
+        return;
+    }
     if (fotograma == 4) {
         std::wstring incoming;
         while (take_chat(incoming, viewerGeneration)) {
             showChat(true);
-            if (chatWindow) appendChat(chatWindow, L"Remoto · " + incoming);
+            chat.append(incoming, false);
         }
         return;
     }
@@ -775,6 +865,7 @@ void event(WPARAM fotograma) {
             cursorRemoto = c;
             hayCursorRemoto = true;
             if (g_visor) {
+                if (remoteSettings.visible) return;
                 if (cambioForma) {
                     POINT p;
                     GetCursorPos(&p);
@@ -786,7 +877,7 @@ void event(WPARAM fotograma) {
         return;
     }
     if (fotograma && g_visor) {
-        if (IsWindowVisible(g_visor)) invalidarImagen(g_visor);
+        if (IsWindowVisible(g_visor) && !remoteSettings.visible) invalidarImagen(g_visor);
         else {
             // Descartar el cuadro anterior de una pestaña oculta sin frenar al emisor.
             latest_frame(visible, viewerGeneration);
@@ -877,4 +968,10 @@ void registrarVentanasSesion(HINSTANCE instancia) {
     wc.lpfnWndProc = SessionUI::procVisor;
     wc.lpszClassName = kClaseVisor;
     RegisterClassExW(&wc);
+}
+
+void refreshBadges() {
+    if (localBar.g_aviso) InvalidateRect(localBar.g_aviso, nullptr, FALSE);
+    for (const auto& view : views)
+        if (view.second->g_visor) InvalidateRect(view.second->g_visor, nullptr, FALSE);
 }

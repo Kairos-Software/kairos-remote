@@ -159,7 +159,6 @@ void arrangeTabs() {
         if (entry.first != activeTab) ShowWindow(child, SW_HIDE);
         else {
             SetWindowPos(child, HWND_TOP, 0, top, r.right, r.bottom - top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            entry.second->positionChat();
         }
     }
     const int i = tabIndex(activeTab);

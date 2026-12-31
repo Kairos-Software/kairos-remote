@@ -17,11 +17,11 @@ class TramasTests(SimpleTestCase):
 
     def test_cabeceras_invalidas(self):
         for mala in [b'XR\x01\x01\x00\x00\x00\x00', b'KR\x02\x01\x00\x00\x00\x00', b'KR\x01\x00\x00\x00\x00\x00',
-                     b'KR\x01\x12\x00\x00\x00\x00', b'KR\x01\x05\x00\x40\x00\x01', b'KR\x01']:
+                     b'KR\x01\x14\x00\x00\x00\x00', b'KR\x01\x05\x00\x40\x00\x01', b'KR\x01']:
             with self.subTest(mala=mala), self.assertRaises(ErrorProtocolo):
                 p.leer_cabecera(mala)
         with self.assertRaises(ValueError):
-            p.cabecera(18, 0)
+            p.cabecera(20, 0)
         with self.assertRaises(ValueError):
             p.cabecera(Tipo.VIDEO, p.MAX_CARGA + 1)
 
@@ -63,7 +63,7 @@ class MensajesTests(SimpleTestCase):
         aceptacion = p.aceptacion(SESION, 1, p.Plataforma.WINDOWS, funciones=1)
         self.assertEqual(solicitud, p.solicitud(SESION, 123456789, 1, '') + b'\x30\x01')
         self.assertEqual(aceptacion, p.aceptacion(SESION, 1, p.Plataforma.WINDOWS) + b'\x20\x01')
-        for bits, esperadas in [(1, 1), (0x80000000, 0), (0xffffffff, 63)]:
+        for bits, esperadas in [(1, 1), (0x80000000, 0), (0xffffffff, 255)]:
             with self.subTest(bits=bits):
                 carga = p.solicitud(SESION, 123456789, 1, '', funciones=bits)
                 self.assertEqual(p.leer_solicitud(carga)[-1], esperadas)
@@ -86,7 +86,7 @@ class MensajesTests(SimpleTestCase):
     def test_hello_y_welcome(self):
         token = bytes(range(32))
         self.assertEqual(p.leer_hello(p.hello(token, '0.1.0')), (1, token, '0.1.0', 0))
-        self.assertEqual(p.leer_hello(p.hello(token, capabilities=3))[-1], p.KR_CAP_MULTI_SESSION)
+        self.assertEqual(p.leer_hello(p.hello(token, capabilities=3))[-1], p.KR_CAP_MULTI_SESSION | p.KR_CAP_PRECHAT)
         for value in (b'x', 2**32):
             with self.assertRaises(p.ErrorProtocolo):
                 p.leer_hello(p.hello(token) + p.codificar((4, value)))

@@ -5,6 +5,7 @@ void progress_changed(Session* ctx) {
 
 unsigned __stdcall file_worker(void* data) {
     auto* ctx = static_cast<Session*>(data);
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     HANDLE events[] = {g->parar, ctx->fileEvent};
     std::unique_ptr<transfer::Endpoint> endpoint;
     uint32_t current = 0;
@@ -12,13 +13,20 @@ unsigned __stdcall file_worker(void* data) {
         std::vector<std::wstring> paths;
         std::vector<uint8_t> bytes;
         uint32_t generation, cancel[2]{};
-        bool allowed, technician;
+        bool allowed, technician, manager;
+        transfer::Request command;
         {
             Bloqueo lock(&g->cs);
             if (ctx->vista.rol == Rol::Ninguno) break;
             generation = ctx->vista.generation;
             allowed = files_allowed(ctx->vista);
             technician = ctx->vista.rol == Rol::Viendo;
+            manager = manager_allowed(ctx->vista);
+            if (manager && !ctx->commands.empty()) {
+                command = std::move(ctx->commands.front());
+                ctx->commands.pop_front();
+                if (!ctx->commands.empty()) SetEvent(ctx->fileEvent);
+            }
             if (allowed) {
                 paths.swap(ctx->paths);
                 for (int i = 0; i < 2; ++i) std::swap(cancel[i], ctx->cancel[i]);
@@ -42,9 +50,15 @@ unsigned __stdcall file_worker(void* data) {
             if (kr_msg_encode_file(&m, buf, sizeof buf, &n) == KR_OK)
                 encolar(ctx, armar_trama(KR_FRAME_FILE, buf, n));
         };
-        auto update = [ctx, generation](bool sending, const transfer::Progress& progress) {
+        auto update = [ctx, generation, &endpoint](bool sending, const transfer::Progress& progress) {
             Bloqueo lock(&g->cs);
             if (generation != ctx->vista.generation || !files_allowed(ctx->vista)) return;
+            const bool managed = endpoint && endpoint->managedCopy();
+            // El gestor se actualiza por su temporizador. Nunca disparar el diálogo de 051.
+            if (managed) {
+                if (ctx->vista.rol == Rol::Viendo) ctx->managerProgress = progress;
+                return;
+            }
             const bool changed = ctx->progress[sending].id != progress.id;
             ctx->progress[sending] = progress;
             if (changed || !progress.id || GetTickCount() - ctx->lastProgress[sending] >= 100) {
@@ -54,9 +68,19 @@ unsigned __stdcall file_worker(void* data) {
         };
         auto interrupted = [ctx, generation]() {
             Bloqueo lock(&g->cs);
-            return generation != ctx->vista.generation || !files_allowed(ctx->vista) || ctx->cancel[1] != 0;
+            return generation != ctx->vista.generation || !files_allowed(ctx->vista) || ctx->cancel[1] != 0 ||
+                   (!ctx->commands.empty() && ctx->commands.front().op == KR_FILE_RELEASE);
         };
-        if (!endpoint) endpoint = std::make_unique<transfer::Endpoint>(technician, L"", output, update, interrupted);
+        if (!endpoint) {
+            endpoint = std::make_unique<transfer::Endpoint>(technician, L"", output, update, interrupted);
+            if (manager) endpoint->enableManager([ctx, generation](transfer::Reply reply) {
+                Bloqueo lock(&g->cs);
+                if (ctx->vista.generation != generation || ctx->vista.rol != Rol::Viendo ||
+                    !manager_allowed(ctx->vista) || ctx->replies.size() >= 32) return;
+                ctx->replies.push_back(std::move(reply));
+            });
+        }
+        if (command.id) endpoint->request(command);
         if (cancel[0]) endpoint->cancel(false, cancel[0]);
         if (cancel[1]) {
             if (cancel[1] == UINT32_MAX) {
@@ -69,8 +93,16 @@ unsigned __stdcall file_worker(void* data) {
         }
         kr_msg_file m{};
         if (!bytes.empty() && kr_msg_decode_file(bytes.data(), bytes.size(), &m) == KR_OK) endpoint->handle(m);
-        if (!paths.empty()) endpoint->submit(paths);
+        if (!paths.empty()) {
+            if (endpoint->managedCopy()) {
+                Bloqueo lock(&g->cs);
+                ctx->progress[1] = {L"", L"Hay una transferencia en curso"};
+                if (files_allowed(ctx->vista)) progress_changed(ctx);
+            } else endpoint->submit(paths);
+        }
         endpoint->checkTimeout();
     }
+    endpoint.reset();
+    if (SUCCEEDED(com)) CoUninitialize();
     return 0;
 }

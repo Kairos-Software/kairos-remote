@@ -1,6 +1,6 @@
 // Herramientas de la sesión. Solo se accede a las ventanas desde el hilo de interfaz.
-HWND chatWindow = nullptr, progressWindow = nullptr;
-bool chatDocked = false;
+ChatWindow chat;
+HWND progressWindow = nullptr;
 transfer::Progress transfers[2];
 RectF chatButton, filesButton;
 static constexpr uint32_t kChat = 3, kFiles = 4;
@@ -48,105 +48,24 @@ void droppedFiles(HWND owner, HDROP drop) {
         paths.emplace_back(path);
     }
     DragFinish(drop);
-    offerFiles(owner, viewerGeneration, std::move(paths));
-}
-
-void appendChat(HWND hwnd, const std::wstring& line) {
-    HWND history = GetDlgItem(hwnd, 201);
-    if (GetWindowTextLengthW(history) > 55000) {
-        // Conservar los mensajes recientes, recortando al comienzo de una línea.
-        const LRESULT first = SendMessageW(history, EM_LINEFROMCHAR, 20000, 0);
-        const LRESULT cut = SendMessageW(history, EM_LINEINDEX, first + 1, 0);
-        SendMessageW(history, EM_SETSEL, 0, cut);
-        SendMessageW(history, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(L""));
-    }
-    SendMessageW(history, EM_SETSEL, static_cast<WPARAM>(-1), -1);
-    SendMessageW(history, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>((line + L"\r\n").c_str()));
-    SendMessageW(history, EM_SCROLLCARET, 0, 0);
-}
-
-int chatWidth(int width) {
-    if (!chatWindow || !chatDocked || !IsWindowVisible(chatWindow)) return 0;
-    return std::min(width, static_cast<int>(340 * escalaDe(g_visor)));
-}
-
-void positionChat() {
-    if (!g_visor || !chatDocked || !chatWindow) return;
-    RECT area{};
-    GetClientRect(g_visor, &area);
-    const int width = chatWidth(area.right);
-    const int top = static_cast<int>(52 * escalaDe(g_visor));
-    if (width) MoveWindow(chatWindow, area.right - width, top, width, std::max(1, static_cast<int>(area.bottom) - top), TRUE);
-    InvalidateRect(g_visor, nullptr, FALSE);
-}
-
-static INT_PTR CALLBACK chatProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == WM_INITDIALOG) SetWindowLongPtrW(hwnd, DWLP_USER, lp);
-    auto* ui = reinterpret_cast<SessionUI*>(GetWindowLongPtrW(hwnd, DWLP_USER));
-    if (!ui) return FALSE;
-    if (msg == WM_INITDIALOG) SetWindowTextW(hwnd, (L"Chat · " + ui->peerLabel).c_str());
-    return ui->chatMessage(hwnd, msg, wp, lp);
-}
-
-INT_PTR chatMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == WM_INITDIALOG) {
-        SendDlgItemMessageW(hwnd, 202, EM_SETLIMITTEXT, 2000, 0);
-        SendDlgItemMessageW(hwnd, 201, EM_SETLIMITTEXT, 64000, 0);
-        return TRUE;
-    }
-    if (msg == WM_SIZE && chatDocked) {
-        const int w = LOWORD(lp), h = HIWORD(lp), u = static_cast<int>(8 * escalaDe(hwnd));
-        const int bottom = std::max(0, h - 10 * u);
-        MoveWindow(GetDlgItem(hwnd, 201), u, u, std::max(1, w - 2 * u), std::max(1, bottom - 2 * u), TRUE);
-        MoveWindow(GetDlgItem(hwnd, 202), u, bottom, std::max(1, w - 2 * u), 4 * u, TRUE);
-        MoveWindow(GetDlgItem(hwnd, IDCANCEL), u, bottom + 5 * u, (w - 3 * u) / 2, 4 * u, TRUE);
-        MoveWindow(GetDlgItem(hwnd, IDOK), (w + u) / 2, bottom + 5 * u, (w - 3 * u) / 2, 4 * u, TRUE);
-        return TRUE;
-    }
-    if (msg == WM_CLOSE || (msg == WM_COMMAND && LOWORD(wp) == IDCANCEL)) {
-        ShowWindow(hwnd, SW_HIDE);
-        if (chatDocked) { positionChat(); SetFocus(g_visor); }
-        return TRUE;
-    }
-    if (msg == WM_COMMAND && LOWORD(wp) == IDOK) {
-        wchar_t text[2001]{};
-        if (GetDlgItemTextW(hwnd, 202, text, 2001)) {
-            if (send_chat(utf8(text), viewerGeneration)) {
-                appendChat(hwnd, std::wstring(L"Yo · ") + text);
-                SetDlgItemTextW(hwnd, 202, L"");
-            } else MessageBeep(MB_ICONWARNING);
-        }
-        SetFocus(GetDlgItem(hwnd, 202));
-        return TRUE;
-    }
-    return FALSE;
+    const auto state = snapshot();
+    if (manager_allowed(state) && state.rol == Rol::Viendo) {
+        openManager(state);
+        if (managerWindow->hwnd) managerWindow->acceptDrop(std::move(paths), true);
+    } else offerFiles(owner, viewerGeneration, std::move(paths));
 }
 
 void showChat(bool incoming) {
     const auto state = snapshot();
     if (!chat_allowed(state) || viewerGeneration != state.generation) return;
-    if (!chatWindow) {
-        chatDocked = state.rol == Rol::Viendo;
-        if (chatDocked && !g_visor) return;
-        chatWindow = CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(200),
-                                        chatDocked ? g_visor : nullptr, chatProc, reinterpret_cast<LPARAM>(this));
-        if (!chatWindow) return;
-        if (chatDocked) {
-            SetWindowLongPtrW(chatWindow, GWL_STYLE, WS_CHILD | WS_CLIPCHILDREN | DS_CONTROL);
-            SetParent(chatWindow, g_visor);
-            SetWindowPos(chatWindow, HWND_TOP, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        }
-    } else if (!incoming && IsWindowVisible(chatWindow) && !IsIconic(chatWindow)) {
-        SendMessageW(chatWindow, WM_CLOSE, 0, 0);
-        return;
-    }
-    if (IsIconic(chatWindow)) ShowWindow(chatWindow, SW_RESTORE);
-    else ShowWindow(chatWindow, incoming ? SW_SHOWNOACTIVATE : SW_SHOW);
-    positionChat();
-    if (incoming) {
-        FLASHWINFO flash = {sizeof flash, chatDocked ? g_visor : chatWindow, FLASHW_TRAY, 4, 0};
-        FlashWindowEx(&flash);
-    } else SetFocus(GetDlgItem(chatWindow, 202));
+    chat.generation = viewerGeneration;
+    chat.peer = state.otro;
+    // 055: en el equipo asistido, el nombre que eligió el técnico para el chat y la marca del relay.
+    chat.assisted = state.rol == Rol::Compartiendo;
+    chat.verified = chat.assisted && state.verified;
+    if (chat.assisted && !state.chatName.empty()) chat.name = state.chatName;
+    else chat.name = state.quien.empty() ? peerLabel : state.quien;
+    if (!incoming) chat.show(false);
 }
 
 std::wstring progressText(const transfer::Progress& item) {

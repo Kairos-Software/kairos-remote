@@ -30,8 +30,12 @@ FUNCION_CHAT = 4
 FUNCION_MONITORES = 8
 FUNCION_PRIVACIDAD = 16
 FUNCION_SISTEMA = 32
-FUNCIONES_CONOCIDAS = (FUNCION_FLUJO | FUNCION_ARCHIVOS | FUNCION_CHAT |
-                       FUNCION_MONITORES | FUNCION_PRIVACIDAD | FUNCION_SISTEMA)
+FUNCION_GESTOR = 64
+FEATURE_SETTINGS = 128
+MAX_SETTINGS = 1024
+MAX_PRECHAT = 8192
+FUNCIONES_CONOCIDAS = (FUNCION_FLUJO | FUNCION_ARCHIVOS | FUNCION_CHAT | FUNCION_MONITORES | FUNCION_PRIVACIDAD |
+                       FUNCION_SISTEMA | FUNCION_GESTOR | FEATURE_SETTINGS)
 MAX_ESCRITORIO = 192
 MAX_CHAT = 8000
 MAX_BLOQUE = 32768
@@ -55,6 +59,8 @@ class Tipo(enum.IntEnum):
     MONITORS = 15
     PRIVACY = 16
     SYSTEM = 17
+    SETTINGS = 18
+    PRECHAT = 19
 
 
 ESCRITORIO = {Tipo.MONITORS: FUNCION_MONITORES, Tipo.PRIVACY: FUNCION_PRIVACIDAD, Tipo.SYSTEM: FUNCION_SISTEMA}
@@ -118,7 +124,7 @@ def leer_cabecera(datos: bytes):
     if datos[2] != VERSION:
         raise ErrorProtocolo('versión no soportada')
     tipo = datos[3]
-    if not Tipo.HELLO <= tipo <= Tipo.SYSTEM:
+    if not Tipo.HELLO <= tipo <= Tipo.PRECHAT:
         raise ErrorProtocolo('tipo de trama desconocido')
     longitud = struct.unpack('>I', datos[4:8])[0]
     if longitud > MAX_CARGA:
@@ -256,6 +262,7 @@ def recortar_utf8(texto: str, maximo: int) -> str:
 # ---- Mensajes ------------------------------------------------------------------------
 
 KR_CAP_MULTI_SESSION = 1
+KR_CAP_PRECHAT = 2
 
 
 def leer_hello(carga: bytes):
@@ -264,7 +271,7 @@ def leer_hello(carga: bytes):
     token = _bytes(c, 2)
     if len(token) != TAM_TOKEN or not any(token):
         raise ErrorProtocolo('token inválido')
-    return _entero(c, 1), token, _texto(c, 3, 32), _entero(c, 4) & KR_CAP_MULTI_SESSION
+    return _entero(c, 1), token, _texto(c, 3, 32), _entero(c, 4) & (KR_CAP_MULTI_SESSION | KR_CAP_PRECHAT)
 
 
 def hello(token: bytes, version_app: str = '', version=VERSION, capabilities=0) -> bytes:
@@ -304,9 +311,20 @@ def leer_solicitud(carga: bytes):
 
 
 def solicitud(sesion: bytes, destino: int, permisos: int, tecnico: str, prueba: bytes = b'',
-              funciones: int = 0) -> bytes:
+              funciones: int = 0, nombre_chat: str = '', verificado: bool = False) -> bytes:
+    # Campos 7 y 8 (055): solo para receptores con KR_CAP_PRECHAT; los demás no los reciben.
     return codificar((1, sesion), (2, destino), (3, permisos), (4, recortar_utf8(tecnico, 64)),
-                     (5, prueba), (6, funciones))
+                     (5, prueba), (6, funciones), (7, recortar_utf8(nombre_chat, 128)), (8, int(verificado)))
+
+
+def nombre_visible(texto: str) -> str:
+    """Nombre para mostrar en el chat (055): solo imprimibles, sin espacios de más, hasta 128 bytes."""
+    return recortar_utf8(' '.join(''.join(ch for ch in texto if ch.isprintable()).split()), 128)
+
+
+def leer_nombre_chat(carga: bytes) -> str:
+    """Campo 7 de SessionRequest: nombre que el técnico eligió para el chat (vacío si no lo manda)."""
+    return nombre_visible(_texto(campos(carga, enteros=(6,)), 7, 256))
 
 
 def prueba_acceso(clave: str, destino: int) -> bytes:
@@ -448,12 +466,46 @@ def leer_chat(carga: bytes):
 
 def leer_archivo(carga: bytes):
     """El relay solo comprueba el sobre. La app valida los nombres, el orden y el SHA."""
-    c = campos(carga, enteros=(2, 3, 4, 6))
-    if not _entero(c, 2) or not 1 <= _entero(c, 3) <= 7 or len(_bytes(c, 5)) > MAX_BLOQUE:
+    c = campos(carga, enteros=(2, 3, 4, 6, 8))
+    ident, op = _entero(c, 2), _entero(c, 3)
+    offset, parent, job = _entero(c, 4, 1 << 31), _entero(c, 6), _entero(c, 8)
+    size, path = len(_bytes(c, 5)), len(_bytes(c, 7))
+    if (not ident or len(carga) > MAX_BLOQUE + 64 or size > MAX_BLOQUE or
+            (path and not 3 <= path <= 1036)):
         raise ErrorProtocolo('mensaje de archivo inválido')
-    _entero(c, 4, 1 << 31)
-    _entero(c, 6)
-    return _sesion(c)
+    # None mantiene las operaciones de 051 en ambos sentidos.
+    technician = None
+    if op in (1, 2):
+        valid = 0 < size <= 1020 and (op == 2 or not offset)
+        if job or path:
+            technician = bool(ident & 1)
+            valid = valid and job and bool(path) == (technician and not parent)
+    elif op == 6 and job:
+        technician = not ident & 1
+        valid = not (path or parent or size) and offset == 2
+    elif op in (3, 4, 5, 6, 7):
+        valid = not (job or path or parent) and {
+            3: 0 < size <= (1 << 31) - offset, 4: size == 32 and not offset,
+            5: not size, 6: not (size or offset), 7: not (size or offset),
+        }[op]
+    else:
+        technician = op in (8, 10, 11, 12, 13, 14, 17, 20)
+        valid = not (parent or job) and {
+            8: not (size or offset),
+            9: not path and offset < 20000 and size and _bytes(c, 5)[0] in (0, 1, 3),
+            10: not (size or path) and 0 < offset < 20000,
+            11: path > 3 and not (size or offset),
+            12: path and not offset and 0 < size <= 1020,
+            13: path > 3 and not offset and 0 < size <= 1020,
+            14: path > 3 and not (size or offset),
+            15: not (path or offset) and size <= 1020,
+            16: not (path or offset) and 0 < size <= 1020,
+            17: not (path or size) and 1 <= offset <= 3,
+            20: not (path or size or offset),
+        }.get(op, False)
+    if not valid:
+        raise ErrorProtocolo('operación de archivo inválida')
+    return _sesion(c), technician
 
 
 def leer_escritorio(tipo, carga):
@@ -478,3 +530,62 @@ def leer_escritorio(tipo, carga):
           not (tipo == Tipo.PRIVACY and 3 <= op <= 9 or tipo == Tipo.SYSTEM and 10 <= op <= 14)):
         raise ErrorProtocolo('acción de escritorio inválida')
     return _sesion(c), op, indice, revision, cantidad
+
+
+# 055. El primer mensaje abre la conversación. Un envío posterior nunca la crea.
+OPEN, MESSAGE, READ, CLOSE_CHAT, UNAVAILABLE, THROTTLED = range(1, 7)
+
+
+def prechat(cid, op, peer, text='', name='', verified=False):
+    return codificar((1, cid), (2, op), (3, peer), (4, text), (5, name), (6, int(verified)))
+
+
+def leer_prechat(data, *, server=False):
+    if len(data) > MAX_PRECHAT:
+        raise ErrorProtocolo('PRECHAT demasiado grande')
+    c = campos(data, enteros=(2, 3, 6))
+    op, peer = _entero(c, 2), _entero(c, 3)
+    text, name = _texto(c, 4, MAX_CHAT), _texto(c, 5, 128)
+    # 055: el emisor puede mandar su nombre para el chat (hasta 64 bytes); la marca de verificado (6) la pone el relay.
+    if (not codigo_valido(peer) or not OPEN <= op <= (THROTTLED if server else CLOSE_CHAT)
+            or bool(text) != (op in (OPEN, MESSAGE)) or len(text) > 2000 or '\0' in text
+            or (name and not name.isprintable()) or (not server and _entero(c, 6))
+            or _entero(c, 6) > 1):
+        raise ErrorProtocolo('PRECHAT inválido')
+    return _sesion(c), op, peer, text, name
+
+
+GET, APPLY, CHECK, VALUES, RESULT, CHECKED, ACCESS = range(1, 8)
+DEL_TECNICO = (GET, APPLY, CHECK, ACCESS)
+# Clave 1..17, máximo inclusive. El nombre se marca con la clave 17.
+SETTING_MAX = (0, 1, 1, 1, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 2, 4, 1, 0)
+# 055, decisión del propietario: todo se aplica desde la sesión salvo la instalación (2) y el acceso (8, con ACCESS).
+EDITABLE = set(range(1, 18)) - {2, 8}
+AJUSTES = {1: 'abrir en Ajustes', 3: 'iniciar con Windows', 4: 'color de acento', 5: 'tamaño del ID',
+           6: 'fondo simple', 7: 'aceptar solicitudes', 8: 'contraseña de acceso', 9: 'permiso sugerido',
+           10: 'seguir en la bandeja', 11: 'ocultar el ID', 12: 'impedir copiar el ID',
+           13: 'permitir modo privacidad', 14: 'calidad', 15: 'cuadros por segundo',
+           16: 'solo actualizar a mano', 17: 'nombre del equipo'}
+
+
+def leer_settings(data):
+    if len(data) > MAX_SETTINGS:
+        raise ErrorProtocolo('SETTINGS demasiado grande')
+    c = campos(data, enteros=(2,))
+    op, pairs = _entero(c, 2), _bytes(c, 3)
+    name, detail = _texto(c, 4, 512), _texto(c, 5, 256)
+    keys = set(pairs[::2])
+    if op == ACCESS:  # contraseña nueva (hasta 128 bytes) o vacío para quitarla; nada más
+        if keys or name or len(detail.encode('utf-8')) > 128 or any(ord(ch) < 32 or 127 <= ord(ch) <= 159
+                                                                    for ch in detail):
+            raise ErrorProtocolo('SETTINGS inválido')
+        return _sesion(c), op, pairs, name, detail
+    if (not GET <= op <= CHECKED or len(keys) * 2 != len(pairs)
+            or bool(keys) != (op in (APPLY, VALUES, RESULT))
+            or any(not 1 <= k <= 17 or v > SETTING_MAX[k] for k, v in zip(pairs[::2], pairs[1::2]))
+            or (op == APPLY and not keys <= EDITABLE)
+            or (name and 17 not in keys) or len(name) > 64
+            or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in name + detail)
+            or bool(detail) != (op in (VALUES, RESULT, CHECKED))):
+        raise ErrorProtocolo('SETTINGS inválido')
+    return _sesion(c), op, pairs, name, detail

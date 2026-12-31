@@ -88,6 +88,20 @@ void test_session_request() {
     CHECK(kr_msg_encode_session_request(&in, buf, sizeof buf, &n) == KR_OK);
     kr_msg_session_request out{};
     CHECK(kr_msg_decode_session_request(buf, n, &out) == KR_OK);
+    CHECK(!out.chat_name[0] && !out.verified);  // como las apps anteriores
+    {   // 055: nombre del chat y marca de verificado
+        kr_msg_session_request named = in;
+        strcpy_s(named.chat_name, "Ana · Soporte");
+        named.verified = 1;
+        uint8_t nb[256];
+        size_t nn = 0;
+        CHECK(kr_msg_encode_session_request(&named, nb, sizeof nb, &nn) == KR_OK);
+        kr_msg_session_request back{};
+        CHECK(kr_msg_decode_session_request(nb, nn, &back) == KR_OK && back.verified == 1 &&
+              !std::strcmp(back.chat_name, "Ana · Soporte"));
+        named.verified = 2;
+        CHECK(kr_msg_encode_session_request(&named, nb, sizeof nb, &nn) == KR_ERR_ARGUMENT);
+    }
     CHECK(out.target_code == 123456789 && out.permissions == (KR_PERM_VIEW | KR_PERM_CONTROL));
     CHECK(std::memcmp(out.session_id, in.session_id, KR_SESSION_ID_SIZE) == 0);
     CHECK(std::strcmp(out.technician_name, "Técnico Kairos") == 0);
@@ -412,10 +426,10 @@ void test_flow() {  // entrada 041: funciones negociadas, VIDEO_ACK y CURSOR
     kr_msg_session_accept ac{}, ac2{};
     fill(ac.session_id, KR_SESSION_ID_SIZE, 3);
     ac.granted_permissions = KR_PERM_VIEW;
-    ac.features = KR_FEATURE_FLOW | 64u;
+    ac.features = KR_FEATURE_FLOW | 0x80000000u;
     CHECK(kr_msg_encode_session_accept(&ac, buf, sizeof buf, &n) == KR_OK);
     CHECK(kr_msg_decode_session_accept(buf, n, &ac2) == KR_OK && ac2.features == KR_FEATURE_FLOW);
-    const uint8_t extra[] = {0x0a, 0x10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0x10, 1, 0x20, 0x7f};
+    const uint8_t extra[] = {0x0a, 0x10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0x10, 1, 0x20, 0xff, 1};
     CHECK(kr_msg_decode_session_accept(extra, sizeof extra, &ac2) == KR_OK && ac2.features == KR_FEATURES_KNOWN);
 
     kr_msg_video_ack a{}, a2{};
@@ -499,7 +513,7 @@ void test_flow() {  // entrada 041: funciones negociadas, VIDEO_ACK y CURSOR
     const uint8_t cur_hdr[] = {'K', 'R', 1, KR_FRAME_CURSOR, 0, 0, 0, 4};
     CHECK(kr_frame_decode_header(cur_hdr, sizeof cur_hdr, &h) == KR_OK && h.type == KR_FRAME_CURSOR);
     const uint8_t t18[] = {'K', 'R', 1, 18, 0, 0, 0, 4};
-    CHECK(kr_frame_decode_header(t18, sizeof t18, &h) == KR_ERR_TYPE);
+    CHECK(kr_frame_decode_header(t18, sizeof t18, &h) == KR_OK);
 }
 
 void test_tools() {
@@ -544,6 +558,39 @@ void test_tools() {
     file.offset = 0;
     file.op = KR_FILE_END;
     CHECK(kr_msg_encode_file(&file, buffer, sizeof buffer, &n) == KR_ERR_ARGUMENT);
+    auto manager = [&](uint32_t op, const char* path, const char* text, uint32_t offset, uint32_t job = 0) {
+        file.op = op;
+        file.path = reinterpret_cast<const uint8_t*>(path);
+        file.path_size = std::strlen(path);
+        file.data = reinterpret_cast<const uint8_t*>(text);
+        file.size = std::strlen(text);
+        file.offset = offset;
+        file.job = job;
+        if (kr_msg_encode_file(&file, buffer, sizeof buffer, &n) != KR_OK) return false;
+        return kr_msg_decode_file(buffer, n, &parsed) == KR_OK && parsed.op == op && parsed.job == job &&
+            parsed.offset == offset && parsed.size == file.size && parsed.path_size == file.path_size &&
+            (!file.path_size || !std::memcmp(parsed.path, path, file.path_size));
+    };
+    CHECK(manager(KR_FILE_LIST, "", "", 0));
+    CHECK(manager(KR_FILE_PAGE, "", "\1", 0));
+    CHECK(manager(KR_FILE_NEXT, "", "", 1));
+    CHECK(manager(KR_FILE_GET, "D:\\a", "", 0));
+    CHECK(manager(KR_FILE_MKDIR, "C:\\", "niños", 0));
+    CHECK(manager(KR_FILE_RENAME, "C:\\datos", "otros", 0));
+    CHECK(manager(KR_FILE_TRASH, "E:\\carpeta", "", 0));
+    CHECK(manager(KR_FILE_RESULT, "", "Acceso denegado", 0));
+    CHECK(manager(KR_FILE_CONFLICT, "", "x.txt", 0));
+    CHECK(manager(KR_FILE_CHOICE, "", "", KR_FILE_SKIP));
+    CHECK(manager(KR_FILE_RELEASE, "", "", 0));
+    CHECK(manager(KR_FILE_BEGIN, "C:\\Destino", "x", KR_FILE_LIMIT, 12));
+    CHECK(manager(KR_FILE_DIR, "C:\\Destino", "x", 0, 12));
+    CHECK(!manager(KR_FILE_DIR, "C:\\Destino", "x", 0));
+    CHECK(!manager(KR_FILE_PAGE, "", "\1abc", 0));
+    CHECK(!manager(KR_FILE_NEXT, "", "", KR_FILE_ROWS));
+    CHECK(!manager(KR_FILE_CHOICE, "", "", 4));
+    for (auto bad : {"..", "C:rel", "C:\\..\\x", "C:\\NUL", "C:\\COM¹.txt", "\\\\equipo\\ruta",
+                     "C:\\datos\\", "C:\\d:flujo", "C:\\.\\x", "D:\\datos "})
+        CHECK(!manager(KR_FILE_LIST, bad, "", 0));
     file.id = 0;
     file.op = KR_FILE_DIR;
     CHECK(kr_msg_encode_file(&file, buffer, sizeof buffer, &n) == KR_ERR_ARGUMENT);
@@ -587,6 +634,79 @@ void test_desktop() {
     }
 }
 
+void test_chat_settings() {
+    uint8_t buf[8192]{};
+    size_t n = 0;
+    kr_msg_prechat a{}, b{};
+    a.id[0] = 1;
+    a.peer = 111222333;
+    a.op = KR_PRE_OPEN;
+    std::memset(a.text, 'a', 2000);
+    CHECK(kr_msg_encode_prechat(&a, buf, sizeof buf, &n) == KR_OK);
+    CHECK(kr_msg_decode_prechat(buf, n, &b) == KR_OK && b.peer == a.peer && !std::strcmp(a.text, b.text));
+    buf[n-1] = 0;
+    CHECK(kr_msg_decode_prechat(buf, n, &b) == KR_ERR_ARGUMENT);
+    a.text[2000] = 'a';
+    CHECK(kr_msg_encode_prechat(&a, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    a.op = KR_PRE_READ;
+    CHECK(kr_msg_encode_prechat(&a, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    a.text[0] = 0;
+    CHECK(kr_msg_encode_prechat(&a, buf, sizeof buf, &n) == KR_OK);
+    // 055: nombre del chat y marca de verificado (solo 0 o 1).
+    kr_msg_prechat verifiedIn{}, verifiedOut{};
+    verifiedIn.id[0] = 9;
+    verifiedIn.peer = 123456789;
+    verifiedIn.op = KR_PRE_OPEN;
+    strcpy_s(verifiedIn.text, "hola");
+    strcpy_s(verifiedIn.name, "Ana de Soporte");
+    verifiedIn.verified = 1;
+    CHECK(kr_msg_encode_prechat(&verifiedIn, buf, sizeof buf, &n) == KR_OK);
+    CHECK(kr_msg_decode_prechat(buf, n, &verifiedOut) == KR_OK && verifiedOut.verified == 1 &&
+          !std::strcmp(verifiedOut.name, "Ana de Soporte"));
+    verifiedIn.verified = 2;
+    CHECK(kr_msg_encode_prechat(&verifiedIn, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    kr_msg_settings in{}, out{};
+    in.session_id[0] = 2;
+    in.op = KR_SETTINGS_APPLY;
+    in.size = 2;
+    in.pairs[0] = 15;
+    in.pairs[1] = 4;
+    CHECK(kr_msg_encode_settings(&in, buf, sizeof buf, &n) == KR_OK);
+    CHECK(kr_msg_decode_settings(buf, n, &out) == KR_OK && out.pairs[1] == 4);
+    buf[n-1] = 5;
+    CHECK(kr_msg_decode_settings(buf, n, &out) == KR_ERR_ARGUMENT);
+    for (int key : {0, 2, 8, 18, 255}) {
+        in.pairs[0] = static_cast<uint8_t>(key);
+        in.pairs[1] = 0;
+        CHECK(kr_msg_encode_settings(&in, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    }
+    // 055, decisión del propietario: los ajustes sensibles también se aplican desde la sesión.
+    for (int key : {3, 7, 9, 10, 11, 12, 13, 16}) {
+        in.pairs[0] = static_cast<uint8_t>(key);
+        in.pairs[1] = 1;
+        CHECK(kr_msg_encode_settings(&in, buf, sizeof buf, &n) == KR_OK);
+    }
+    kr_msg_settings access{};
+    access.session_id[0] = 2;
+    access.op = KR_SETTINGS_ACCESS;
+    strcpy_s(access.detail, "Nueva-clave-1");
+    CHECK(kr_msg_encode_settings(&access, buf, sizeof buf, &n) == KR_OK);
+    CHECK(kr_msg_decode_settings(buf, n, &out) == KR_OK && !std::strcmp(out.detail, "Nueva-clave-1"));
+    access.detail[0] = 0;  // quitar
+    CHECK(kr_msg_encode_settings(&access, buf, sizeof buf, &n) == KR_OK);
+    std::memset(access.detail, 'x', 129);
+    access.detail[129] = 0;
+    CHECK(kr_msg_encode_settings(&access, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    strcpy_s(access.detail, "con\ncontrol");
+    CHECK(kr_msg_encode_settings(&access, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    strcpy_s(access.detail, "ok-clave-1");
+    access.size = 2;
+    access.pairs[0] = 8;
+    CHECK(kr_msg_encode_settings(&access, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    const uint32_t accessOp = access.op, resultOp = KR_SETTINGS_RESULT;  // variables: evita C4127
+    CHECK(KR_SETTINGS_FROM_TECHNICIAN(accessOp) && !KR_SETTINGS_FROM_TECHNICIAN(resultOp));
+}
+
 void test_arguments() {
     uint8_t buf[16] = {1};
     size_t n = 0;
@@ -615,6 +735,7 @@ int main() {
     test_tools();
     test_desktop();
     test_arguments();
+    test_chat_settings();
     if (failures == 0) std::printf("OK: todas las pruebas de mensajes\n");
     return failures == 0 ? 0 : 1;
 }

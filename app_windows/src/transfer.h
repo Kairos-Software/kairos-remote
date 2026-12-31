@@ -4,6 +4,7 @@
 #include "kairos/kairos.h"
 #include <windows.h>
 #include <bcrypt.h>
+#include <shellapi.h>
 #pragma warning(push)
 #pragma warning(disable:4091)  // typedef sin nombre en shlobj.h del SDK 7.1A
 #include <shlobj.h>
@@ -75,6 +76,8 @@ struct Handle {
     }
 };
 
+#include "file_browser.inc"
+
 struct Digest {
     BCRYPT_ALG_HANDLE provider = nullptr;
     BCRYPT_HASH_HANDLE hash = nullptr;
@@ -115,6 +118,8 @@ struct Stream {
     Digest digest;
     Progress progress;
     std::wstring parent, temp;
+    bool replace = false, directory = false, waiting = false;
+    unsigned depth = 0;
     bool finishing = false;
     ULONGLONG last = GetTickCount64();
     ~Stream() {
@@ -137,13 +142,24 @@ class Endpoint {
     uint32_t next, lastReceived = 0;
     uint64_t sent = 0, received = 0;
     size_t offered = 0, accepted = 0;
-    std::wstring root;
+    std::wstring root, legacyRoot;
     std::function<void(const kr_msg_file&)> emit;
     std::function<void(bool, const Progress&)> report;
     std::function<bool()> interrupted;
 
+    bool manager = false, technicianSide = false;
+    Request job;
+    Pins destinationPins;
+    std::function<void(Reply)> publish;
+    Listing listing;
+    uint32_t listId = 0;
+    size_t listIndex = 0;
+    bool gotRoot = false;
+
     void send(uint32_t id, uint32_t op, uint32_t offset = 0, const uint8_t* data = nullptr,
-              size_t size = 0, uint32_t parent = 0) {
+              size_t size = 0, uint32_t parent = 0, const std::wstring& path = {}, uint32_t ticket = 0) {
+        const auto wire = utf8(path);
+        if (!path.empty() && wire.empty()) return;
         kr_msg_file m{};
         m.id = id;
         m.op = op;
@@ -151,21 +167,29 @@ class Endpoint {
         m.data = data;
         m.size = size;
         m.parent = parent;
+        m.path = reinterpret_cast<const uint8_t*>(wire.data());
+        m.path_size = wire.size();
+        m.job = ticket;
         emit(m);
     }
 
     void stop(bool sending, const wchar_t* status, bool success = false, bool notify = true) {
         auto& stream = sending ? tx : rx;
         if (!stream) return;
+        jobActivity = GetTickCount64();
         Progress p = stream->progress;
-        if (!success && notify) send(p.id, KR_FILE_CANCEL);
+        // En operaciones del gestor el asistido devuelve el motivo en RESULT.
+        if (!success && notify && (!job.id || technicianSide)) send(p.id, KR_FILE_CANCEL);
         if (!success && sending) queue.clear();
         if (sending && queue.empty()) sourceFolders.clear();
         stream.reset();
         p.id = 0;
         p.status = status;
         p.complete = success;
-        if (!sending || queue.empty()) report(sending, p);
+        if (!sending || queue.empty()) {
+            report(sending, p);
+            if (job.id && (sending || !success)) finishJob(success ? L"" : status);
+        }
     }
 
     bool collect(const std::wstring& path, uint32_t parent, unsigned depth) {
@@ -217,15 +241,26 @@ class Endpoint {
         }
         tx->finishing = e.directory;
         send(e.id, e.directory ? KR_FILE_DIR : KR_FILE_BEGIN, e.size, reinterpret_cast<uint8_t*>(name),
-             static_cast<size_t>(n), e.parent);
+             static_cast<size_t>(n), e.parent, job.id && technicianSide && !e.parent ? job.name : L"", job.id);
         queue.pop_front();
         report(true, tx->progress);
     }
 
     bool advance(const kr_msg_file& m) {
         auto& p = tx->progress;
+        if (m.op == KR_FILE_DONE && m.job && m.job == job.id && m.offset == KR_FILE_SKIP && !p.bytes) {
+            // El recorrido es en profundidad. Descartar también los hijos de una carpeta omitida.
+            std::map<uint32_t, bool> skipped{{m.id, true}};
+            while (!queue.empty() && skipped.count(queue.front().parent)) {
+                skipped.emplace(queue.front().id, true);
+                queue.pop_front();
+            }
+            stop(true, L"Omitido", true);
+            begin();
+            return true;
+        }
         if (tx->finishing) {
-            if (m.op != KR_FILE_DONE) return false;
+            if (m.op != KR_FILE_DONE || m.job) return false;
             stop(true, L"Envío confirmado", true);
             begin();
             return true;
@@ -257,6 +292,14 @@ class Endpoint {
         lastReceived = m.id;
         ++accepted;
         received += m.offset;
+        if (job.id && !m.parent) {
+            if (gotRoot || !job.id || m.job != job.id) return false;
+            if (technicianSide && job.path.substr(job.path.rfind(L'\\') + 1) != leaf) return false;
+            gotRoot = true;
+            root = job.name;
+            if (!pinFolder(root, destinationPins)) return false;
+            folders[0].path = root;
+        }
         if (folders.empty()) {
             if (root.empty()) root = downloads();
             if (root.empty() || (!CreateDirectoryW(root.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS))
@@ -270,33 +313,79 @@ class Endpoint {
         const auto& parent = it->second.path;
         rx->parent = parent;
         rx->progress = {leaf, L"Recibiendo", m.offset, 0, m.id, rx->last};
-        if (parent.size() + 1 + std::wcslen(leaf) >= MAX_PATH) return false;
-        if (m.op == KR_FILE_DIR) {
+        if (join(parent, leaf).size() >= MAX_PATH) return false;
+        rx->directory = m.op == KR_FILE_DIR;
+        rx->depth = it->second.depth + 1;
+        if (job.id) {
+            const auto attr = GetFileAttributesW(join(parent, leaf).c_str());
+            if (attr != INVALID_FILE_ATTRIBUTES) {
+                if (attr & FILE_ATTRIBUTE_REPARSE_POINT) return false;
+                rx->waiting = true;
+                if (technicianSide) publish({m.id, KR_FILE_CONFLICT, leaf, {}});
+                else send(m.id, KR_FILE_CONFLICT, 0, m.data, m.size);
+                return true;
+            }
+            if (GetLastError() != ERROR_FILE_NOT_FOUND) return false;
+        }
+        return startIncoming(0);
+    }
+
+    bool startIncoming(uint32_t choice) {
+        auto& progress = rx->progress;
+        const auto id = progress.id;
+        const auto& parent = rx->parent;
+        rx->waiting = false;
+        rx->last = progress.started = GetTickCount64();
+        if (choice == KR_FILE_SKIP) {
+            send(id, KR_FILE_DONE, KR_FILE_SKIP, nullptr, 0, 0, {}, job.id);
+            stop(false, L"Omitido", true);
+            return true;
+        }
+        if (choice == KR_FILE_KEEP) {
+            const auto original = progress.name;
+            const auto dot = original.rfind(L'.');
+            const auto split = rx->directory || !dot || dot == original.npos ? original.size() : dot;
             for (unsigned i = 1; i <= maxEntries; ++i) {
-                const auto path = uniquePath(parent, leaf, i, true);
-                if (CreateDirectoryW(path.c_str(), nullptr)) {
-                    auto& dir = folders[m.id];
-                    if (!dir.pin.pin(path, true)) { folders.erase(m.id); return false; }
+                auto candidate = original;
+                candidate.insert(split, L" (" + std::to_wstring(i) + L")");
+                const auto target = join(parent, candidate);
+                if (!validName(candidate) || target.size() >= MAX_PATH) return false;
+                if (GetFileAttributesW(target.c_str()) == INVALID_FILE_ATTRIBUTES) {
+                    if (GetLastError() != ERROR_FILE_NOT_FOUND) return false;
+                    progress.name = candidate;
+                    break;
+                }
+            }
+            if (progress.name == original) return false;
+        }
+        rx->replace = choice == KR_FILE_REPLACE;
+        const auto leaf = progress.name;
+        if (rx->directory) {
+            for (unsigned i = 1; i <= maxEntries; ++i) {
+                const auto path = job.id ? join(parent, leaf) : uniquePath(parent, leaf, i, true);
+                if (CreateDirectoryW(path.c_str(), nullptr) || (rx->replace && GetLastError() == ERROR_ALREADY_EXISTS)) {
+                    auto& dir = folders[id];
+                    if (!dir.pin.pin(path, true)) { folders.erase(id); return false; }
                     dir.path = path;
-                    dir.depth = it->second.depth + 1;
-                    send(m.id, KR_FILE_DONE);
+                    dir.depth = rx->depth;
+                    send(id, KR_FILE_DONE);
                     stop(false, L"Carpeta recibida", true);
                     return true;
                 }
-                if (GetLastError() != ERROR_ALREADY_EXISTS) return false;
+                if (job.id || GetLastError() != ERROR_ALREADY_EXISTS) return false;
             }
             return false;
         }
         uint64_t nonce = 0;
         if (!rx->digest.start() || kr_random_bytes(reinterpret_cast<uint8_t*>(&nonce), sizeof nonce) != KR_OK)
             return false;
-        const auto path = parent + L"\\kr-" + std::to_wstring(nonce) + L".part";
+        const auto path = join(parent, L"kr-" + std::to_wstring(nonce) + L".part");
         rx->file.value = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                                      FILE_ATTRIBUTE_NORMAL, nullptr);
         if (rx->file.value == INVALID_HANDLE_VALUE) return false;
         rx->temp = path;
         report(false, rx->progress);
-        send(m.id, KR_FILE_ACK);
+        send(id, KR_FILE_ACK);
         return true;
     }
 
@@ -317,6 +406,19 @@ class Endpoint {
         if (m.op != KR_FILE_END || p.total != p.bytes || !rx->digest.finish(sha) ||
             std::memcmp(sha, m.data, sizeof sha) || !FlushFileBuffers(rx->file.value)) return false;
         rx->file.close();
+        if (job.id) {
+            const auto path = join(rx->parent, p.name);
+            if (rx->replace) {
+                const DWORD attr = GetFileAttributesW(path.c_str());
+                if (attr == INVALID_FILE_ATTRIBUTES || (attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+                    return false;
+            }
+            if (!MoveFileExW(rx->temp.c_str(), path.c_str(), rx->replace ? MOVEFILE_REPLACE_EXISTING : 0)) return false;
+            rx->temp.clear();
+            send(p.id, KR_FILE_DONE);
+            stop(false, L"Archivo recibido y verificado", true);
+            return true;
+        }
         for (unsigned i = 1; i <= maxEntries; ++i) {
             const auto path = uniquePath(rx->parent, p.name, i, false);
             // MoveFile no reemplaza destinos, tampoco si aparecen después de elegir el nombre.
@@ -333,23 +435,28 @@ class Endpoint {
         return false;
     }
 
+#include "file_manager.inc"
+
 public:
     Endpoint(bool technician, std::wstring destination, std::function<void(const kr_msg_file&)> output,
              std::function<void(bool, const Progress&)> update, std::function<bool()> cancel)
-        : next(technician ? 1u : 2u), root(std::move(destination)), emit(std::move(output)),
-          report(std::move(update)), interrupted(std::move(cancel)) {}
+        : next(technician ? 1u : 2u), root(destination), legacyRoot(std::move(destination)), emit(std::move(output)),
+          report(std::move(update)), interrupted(std::move(cancel)), technicianSide(technician) {}
+
+    bool managedCopy() const { return job.id != 0; }
 
     void submit(const std::vector<std::wstring>& paths) {
         if (tx || paths.empty()) return;
         const auto previous = sent;
         const auto count = offered;
         for (const auto& path : paths) {
-            if (!collect(path, 0, 0)) {
+            if ((job.id && (!absolute(path) || !pinFolder(parentOf(path), sourceFolders))) || !collect(path, 0, 0)) {
                 queue.clear();
                 sourceFolders.clear();
                 sent = previous;
                 offered = count;
                 report(true, {L"", interrupted() ? L"Envío cancelado" : L"Ruta no válida, inaccesible o fuera de límite"});
+                if (job.id) finishJob(L"Ruta inaccesible, inválida o fuera de límite");
                 return;
             }
         }
@@ -357,6 +464,7 @@ public:
             queue.clear();
             sourceFolders.clear();
             report(true, {L"", L"Envío cancelado"});
+            if (job.id) finishJob(L"Envío cancelado");
             return;
         }
         begin();
@@ -364,6 +472,22 @@ public:
 
     // Solo recibe mensajes que pasaron kr_msg_decode_file y pertenecen a esta sesión.
     void handle(const kr_msg_file& m) {
+        if (m.op >= KR_FILE_LIST) {
+            if (manager) control(m);
+            return;
+        }
+        if (!manager && (m.job || m.path_size)) return;
+        if (manager && (job.id || m.job) && (m.op == KR_FILE_BEGIN || m.op == KR_FILE_DIR)) {
+            if (!m.job || !!(m.id & 1) == technicianSide || rx || tx) { send(m.id, KR_FILE_CANCEL); return; }
+            if (!technicianSide && !m.parent && !job.id) {
+                folders.clear();
+                job = {m.job, KR_FILE_BEGIN, true, {}, wide(m.path, m.path_size)};
+            }
+            if (!job.id || job.id != m.job || (technicianSide && job.op != KR_FILE_GET)) {
+                send(m.id, KR_FILE_CANCEL);
+                return;
+            }
+        }
         const bool sending = (m.id & 1) == (next & 1);
         auto& stream = sending ? tx : rx;
         if (m.op == KR_FILE_CANCEL) {
@@ -371,9 +495,9 @@ public:
             return;
         }
         if (sending) {
-            if (tx && tx->progress.id == m.id && !advance(m)) stop(true, L"Falló el envío");
+            if (tx && tx->progress.id == m.id && (tx->waiting || !advance(m))) stop(true, L"Falló el envío");
         } else if (rx && rx->progress.id == m.id) {
-            if (!receive(m)) stop(false, L"Error de escritura, orden o SHA-256");
+            if (rx->waiting || !receive(m)) stop(false, L"Error de escritura, orden o SHA-256");
         } else if (!rx && (m.op == KR_FILE_BEGIN || m.op == KR_FILE_DIR)) {
             rx = std::make_unique<Stream>();
             rx->progress.id = m.id;
@@ -387,9 +511,15 @@ public:
     }
 
     void checkTimeout() {
+        if (listId && GetTickCount64() - listActivity > 30000) {
+            if (technicianSide) publish({listId, KR_FILE_LIST, L"Tiempo de espera agotado", {}});
+            listing = {};
+            listId = 0;
+        }
+        if (job.id && !tx && !rx && GetTickCount64() - jobActivity > 30000) finishJob(L"Tiempo de espera agotado");
         for (bool sending : {false, true}) {
             auto& stream = sending ? tx : rx;
-            if (stream && GetTickCount64() - stream->last > 30000) stop(sending, L"Tiempo de espera agotado");
+            if (stream && GetTickCount64() - stream->last > ((stream->waiting || (job.id && sending && !stream->progress.bytes)) ? 180000u : 30000u)) stop(sending, L"Tiempo de espera agotado");
         }
     }
 };

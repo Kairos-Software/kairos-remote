@@ -3,6 +3,7 @@ kairos.v1.Hello.device_token            max_size:32 fixed_length:true
 kairos.v1.Hello.client_version          max_size:33
 kairos.v1.SessionRequest.session_id     max_size:16 fixed_length:true
 kairos.v1.SessionRequest.technician_name max_size:65
+kairos.v1.SessionRequest.chat_name      max_size:129
 kairos.v1.SessionAccept.receiver_name   max_size:128
 kairos.v1.SessionAccept.session_id      max_size:16 fixed_length:true
 kairos.v1.SessionReject.session_id      max_size:16 fixed_length:true
@@ -20,5 +21,14 @@ kairos.v1.Chat.session_id               max_size:16 fixed_length:true
 kairos.v1.Chat.text                     type:FT_CALLBACK
 kairos.v1.FileTransfer.session_id       max_size:16 fixed_length:true
 kairos.v1.FileTransfer.data             type:FT_CALLBACK
+kairos.v1.FileTransfer.path             type:FT_CALLBACK
 kairos.v1.Desktop.session_id           max_size:16 fixed_length:true
 kairos.v1.Desktop.rectangles           max_size:128
+
+kairos.v1.Settings.session_id max_size:16 fixed_length:true
+kairos.v1.Settings.pairs max_size:34
+kairos.v1.Settings.name max_size:256
+kairos.v1.Settings.detail max_size:256
+kairos.v1.Prechat.id max_size:16 fixed_length:true
+kairos.v1.Prechat.name max_size:128
+kairos.v1.Prechat.text max_size:8000

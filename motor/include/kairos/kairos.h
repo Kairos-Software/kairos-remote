@@ -70,7 +70,9 @@ typedef enum kr_frame_type {
     KR_FRAME_MONITORS = 15,
     KR_FRAME_PRIVACY = 16,
     KR_FRAME_SYSTEM = 17,
-    KR_FRAME_TYPE_MAX = KR_FRAME_SYSTEM
+    KR_FRAME_SETTINGS = 18,
+    KR_FRAME_PRECHAT = 19,
+    KR_FRAME_TYPE_MAX = KR_FRAME_PRECHAT
 } kr_frame_type;
 
 typedef struct kr_frame_header {
@@ -131,7 +133,7 @@ enum {
     KR_PERM_ALL = 31
 };
 
-enum { KR_CAP_MULTI_SESSION = 1 };
+enum { KR_CAP_MULTI_SESSION = 1, KR_CAP_PRECHAT = 2 };
 
 typedef struct kr_msg_hello {
     uint32_t protocol_version;
@@ -170,6 +172,8 @@ typedef struct kr_msg_session_request {
     uint8_t access_proof[32];
     uint32_t access_proof_size;       /* 0 o 32 */
     uint32_t features;                /* KR_FEATURE_* que entiende el técnico (bits desconocidos: 0) */
+    char chat_name[129];              /* 055: nombre para el chat (opcional), terminado en cero */
+    uint32_t verified;                /* 055: 1 si el relay verificó al técnico (solo lo pone el relay) */
 } kr_msg_session_request;
 
 /* Funciones negociadas por sesión (entrada 041). */
@@ -179,7 +183,9 @@ typedef struct kr_msg_session_request {
 #define KR_FEATURE_MONITORS 8u
 #define KR_FEATURE_PRIVACY 16u
 #define KR_FEATURE_SYSTEM 32u
-#define KR_FEATURES_KNOWN (KR_FEATURE_FLOW | KR_FEATURE_FILES | KR_FEATURE_CHAT | KR_FEATURE_MONITORS | KR_FEATURE_PRIVACY | KR_FEATURE_SYSTEM)
+#define KR_FEATURE_FILEMANAGER 64u
+#define KR_FEATURE_SETTINGS 128u
+#define KR_FEATURES_KNOWN (KR_FEATURE_FLOW | KR_FEATURE_FILES | KR_FEATURE_CHAT | KR_FEATURE_MONITORS | KR_FEATURE_PRIVACY | KR_FEATURE_SYSTEM | KR_FEATURE_FILEMANAGER | KR_FEATURE_SETTINGS)
 
 #define KR_MAX_MONITORS 16u
 #define KR_MAX_DESKTOP_PAYLOAD 192u
@@ -225,17 +231,50 @@ typedef struct kr_msg_clipboard {
 } kr_msg_clipboard;
 
 /* Entrada 051. Al decodificar, text y data apuntan a la carga del llamador. */
+#define KR_MAX_SETTINGS_PAYLOAD 1024u
+#define KR_MAX_PRECHAT_PAYLOAD 8192u
+enum { KR_SETTINGS_GET = 1, KR_SETTINGS_APPLY, KR_SETTINGS_CHECK, KR_SETTINGS_VALUES,
+       KR_SETTINGS_RESULT, KR_SETTINGS_CHECKED,
+       KR_SETTINGS_ACCESS };  /* 055, decisión del propietario: fijar (detail) o quitar (vacío) la contraseña de acceso */
+/* Operaciones que envía el técnico; el resto las responde el equipo asistido. */
+#define KR_SETTINGS_FROM_TECHNICIAN(op) ((op) <= KR_SETTINGS_CHECK || (op) == KR_SETTINGS_ACCESS)
+enum { KR_PRE_OPEN = 1, KR_PRE_MESSAGE, KR_PRE_READ, KR_PRE_CLOSE, KR_PRE_UNAVAILABLE, KR_PRE_LIMIT };
+typedef struct kr_msg_settings {
+    uint8_t session_id[16];
+    uint32_t op;
+    uint8_t pairs[34];  /* pares de clave e índice, sin repetir */
+    size_t size;
+    char name[257], detail[257];
+} kr_msg_settings;
+typedef struct kr_msg_prechat {
+    uint8_t id[16];
+    uint32_t op, peer;
+    char text[8001], name[129];
+    uint32_t verified;  /* 055: 1 si el relay verificó al emisor */
+} kr_msg_prechat;
+KR_API kr_status kr_msg_encode_settings(const kr_msg_settings*, uint8_t*, size_t, size_t*);
+KR_API kr_status kr_msg_decode_settings(const uint8_t*, size_t, kr_msg_settings*);
+KR_API kr_status kr_msg_encode_prechat(const kr_msg_prechat*, uint8_t*, size_t, size_t*);
+KR_API kr_status kr_msg_decode_prechat(const uint8_t*, size_t, kr_msg_prechat*);
+
 #define KR_MAX_CHAT_PAYLOAD 8064u
 #define KR_FILE_BLOCK 32768u
 #define KR_MAX_FILE_PAYLOAD (KR_FILE_BLOCK + 64u)
 #define KR_FILE_LIMIT 2147483648u
 typedef kr_msg_clipboard kr_msg_chat;
-enum { KR_FILE_DIR = 1, KR_FILE_BEGIN, KR_FILE_DATA, KR_FILE_END, KR_FILE_ACK, KR_FILE_DONE, KR_FILE_CANCEL };
+enum { KR_FILE_DIR = 1, KR_FILE_BEGIN, KR_FILE_DATA, KR_FILE_END, KR_FILE_ACK, KR_FILE_DONE, KR_FILE_CANCEL,
+       KR_FILE_LIST, KR_FILE_PAGE, KR_FILE_NEXT, KR_FILE_GET, KR_FILE_MKDIR, KR_FILE_RENAME,
+       KR_FILE_TRASH, KR_FILE_RESULT, KR_FILE_CONFLICT, KR_FILE_CHOICE, KR_FILE_RELEASE = 20 };
+enum { KR_FILE_REPLACE = 1, KR_FILE_SKIP, KR_FILE_KEEP };
+#define KR_FILE_ROWS 20000u
 typedef struct kr_msg_file {
     uint8_t session_id[KR_SESSION_ID_SIZE];
     uint32_t id, op, offset, parent;
     const uint8_t* data;
     size_t size;
+    const uint8_t* path;
+    size_t path_size;
+    uint32_t job;
 } kr_msg_file;
 KR_API kr_status kr_msg_encode_chat(const kr_msg_chat* m, uint8_t* out, size_t out_size, size_t* written);
 KR_API kr_status kr_msg_decode_chat(const uint8_t* data, size_t size, kr_msg_chat* m);

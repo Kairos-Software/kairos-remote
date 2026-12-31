@@ -70,6 +70,13 @@
         <details><summary class="tenue">Nota de la sesión</summary>{{ s.nota|linebreaksbr }}</details>
       </td></tr>
       {% endif %}
+      {% if s.ajustes_remotos %}
+      <tr><td colspan="6" data-rotulo="Ajustes cambiados" class="suave">
+        <details><summary class="tenue">Ajustes cambiados desde la sesión ({{ s.ajustes_remotos|length }})</summary>
+          <ul class="ajustes-remotos">{% for c in s.ajustes_remotos %}<li>{{ c.hora|slice:"11:16" }} · {{ c.ajustes|join:", " }}</li>{% endfor %}</ul>
+        </details>
+      </td></tr>
+      {% endif %}
     {% empty %}
       <tr><td colspan="6"><div class="vacio">
         <div class="icono-caja"><svg class="ico"><use href="#i-reloj"/></svg></div>

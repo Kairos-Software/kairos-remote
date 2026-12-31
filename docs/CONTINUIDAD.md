@@ -4,7 +4,14 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 054 · Claude (con ChatGPT/Codex) · 2026-12-31
+**Actualizado:** entrada 055 · Claude (con ChatGPT/Codex) · 2026-12-31
+
+**Novedad 055 (Windows 0.8.2):**
+- **Gestor de archivos de dos paneles** (como AnyDesk, diseño Nébula): «Este equipo» y «Equipo remoto» con unidades, ruta, columnas ordenables, Cargar y Descargar directo a la carpeta elegida, nueva carpeta, renombrar, eliminar a la Papelera, arrastrar, conflictos (reemplazar, omitir, mantener ambos) y cola con progreso. El equipo asistido no abre ninguna ventana. Función `FEATURE_FILEMANAGER = 64`; con equipos anteriores sigue el envío de 051.
+- **Ajustes del equipo remoto** desde la barra de la sesión (función 128, trama 18): General, Seguridad, Pantalla, Privacidad, Apariencia y Acerca de. **Decisión del propietario:** también los sensibles (inicio con Windows, Seguridad, Privacidad, «Solo actualizar a mano» y la contraseña de acceso, con la operación ACCESS) se cambian sin aviso en el asistido, siempre con permiso de control; cada cambio queda en Sesiones del panel (`Sesion.ajustes_remotos`, sin valores). Cuenta queda afuera.
+- **Chat nuevo** con burbujas y colores de Kairos, que se abre solo en ambos lados, y **chat antes de conectar** por ID (trama 19, capacidad de HELLO 2): la ventana del cliente aparece encima de todo y vuelve cada 5 minutos hasta que responda; nunca impide conectar.
+- **Nombre en el chat** (pedido del propietario): Ajustes → Privacidad → «Nombre en el chat». El cliente ve solo ese nombre con una marca de verificado, que pone el relay únicamente si la app del técnico tiene iniciada la sesión de un usuario activo del panel; si no, la cabecera dice «SIN VERIFICAR · ID».
+
 
 **Novedad 054 (Windows 0.8.1, Android 0.5.1, panel):**
 - **Ficha del equipo:** sistema operativo, arquitectura del sistema, versión de Kairos Remote, número de serie y de parte (SMBIOS en Windows; se descartan textos de relleno como «Default string»), Microsoft Office e «Inicia con Windows / con el teléfono». El formulario propone serie y parte informadas sin pisar las cargadas a mano (migración `dispositivos.0014_inventario_ampliado`).
@@ -199,7 +206,7 @@
 - Instalación por usuario sin elevación (039).
 
 **Próximo paso:**
-1. Seguir con la 055 (gestor de archivos de dos paneles, ajustes remotos, chat nuevo y chat antes de conectar); después portapapeles directo. Que el propietario pruebe Windows 0.8.0 con dos o tres PC (pestañas, varias conexiones, cadena A→B→C, dos técnicos en un equipo) y 0.7.0 (archivos, chat, nota, monitores, privacidad, bloquear y cerrar sesión), asigne dueño a los clientes existentes y pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
+1. Que el propietario pruebe Windows 0.8.2 entre dos PC (gestor de archivos, ajustes remotos, chat, chat previo y su aviso cada 5 minutos, marca de verificado). Después, portapapeles directo de texto e imágenes y archivos por portapapeles. Que el propietario pruebe Windows 0.8.0 con dos o tres PC (pestañas, varias conexiones, cadena A→B→C, dos técnicos en un equipo) y 0.7.0 (archivos, chat, nota, monitores, privacidad, bloquear y cerrar sesión), asigne dueño a los clientes existentes y pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
 2. Que el propietario pruebe la 0.5.6 con dos PC y pase una captura de la barra del visor (resolución, Mbps y FPS). Si con eso todavía no alcanza, el paso siguiente es la conexión directa en la misma red (LAN) y después UDP.
 3. Llevar el flujo a Android (VIDEO_ACK, CURSOR, codificador por hardware) y seguir la lista del propietario (entrada 041):
    - portapapeles de texto y archivos;
@@ -2413,3 +2420,20 @@ Despliegue (pedido del propietario: cada etapa se publica al terminarla), en e32
 - Respaldo `20261231-182550` (18 tablas). Migración `dispositivos.0014_inventario_ampliado` aplicada.
 - Se reiniciaron gunicorn y el relay: las sesiones en curso se cortaron y las apps se reconectan solas (3 equipos reconectados, sin errores en el registro). Servicios activos, `/salud/` ok, el 8443 responde con TLS 1.3 y sigue en firewalld. `/api/v1/equipo/clave-acceso` sin token responde 401; el ingreso carga `ver-clave.js`.
 - Descargas sirve Windows 0.8.1 (`40a4d27f…` x86 y `317dc24c…` x64) y Android 0.5.1 (`ecd08323…`), con fecha de actualización y hashes de lo descargado iguales a los locales. El complemento de control sigue en 0.4.1 (no se volvió a subir).
+
+
+## 055 · Claude (con ChatGPT/Codex) · Gestor de archivos, ajustes remotos, chat nuevo y chat previo (Windows 0.8.2)
+Pedido del usuario: (1) gestor de archivos como el de AnyDesk (captura de referencia) pero moderno y con la esencia de Kairos; (2) ver y cambiar todos los ajustes del equipo conectado desde la barra de la sesión, sin que el otro vea lo que se configura; (3) chat más intuitivo para ambas partes, con colores de Kairos; (4) chat con el ID antes de conectar, que si no se responde vuelva a aparecer encima de todo cada 5 minutos, sin impedir la conexión; (5) en el chat del cliente, solo el nombre de quien escribe (sin ID) con una marca de verificado, nombre personalizable en Ajustes. «No quites ni rompas nada.»
+Decisiones del propietario: los ajustes sensibles (contraseña de acceso, inicio con Windows, Seguridad, Privacidad y política de actualización) se cambian desde la sesión **sin aviso** en el equipo asistido (opción elegida entre «con aviso breve», «sin aviso» y «solo consulta»); queda registro en Sesiones del panel. Diseño de Claude para la marca de verificado: la pone el relay solo si la app del emisor tiene iniciada la sesión de un usuario activo del panel; sin marca se muestra «SIN VERIFICAR · ID» para evitar suplantaciones.
+Cambios y archivos:
+- Gestor (Codex A): ops FILE 8 a 17 y 20 con `path` y `job` (`FEATURE_FILEMANAGER = 64`), validación de rutas (sin UNC, relativas, flujos alternativos, dispositivos ni reanálisis), Papelera con `SHFileOperationW`; `file_browser.inc`, `file_input.inc`, `file_manager.inc`, `file_paint.inc`, `file_window.inc`; `transfer.h`, `transfer_worker.inc`; relay y pruebas (`test_herramientas.py`, `test_transfer.cpp` con unión NTFS, `test_control.cpp` con el asistido simulado).
+- Chat y ajustes (Codex B): tramas 18 SETTINGS y 19 PRECHAT, capacidad `KR_CAP_PRECHAT = 2`, función 128; `chat_ui.inc`, `remote_settings.inc`; relay con conversaciones en memoria, límites y `test_chat_settings.py`.
+- Claude: integración de A y B (conflictos en `kairos.h`, `protocolo.py`, `PROTOCOLO.md`, `sesion_ui.inc`, pruebas); ajustes sensibles editables y operación ACCESS (`KR_SETTINGS_ACCESS`, `applyRemoteAccess`, diálogo «Acceso del equipo remoto»); registro `Sesion.ajustes_remotos` (migración `relay.0006_sesion_ajustes_remotos`, `basedatos.registrar_ajustes`, Sesiones del panel); nombre en el chat (`Prechat.name`/`verified`, `SessionRequest.chat_name`/`verified`, `basedatos.verificado`, Ajustes → Privacidad → «Nombre en el chat», `set_chat_name`); cabecera del chat con marca o «SIN VERIFICAR · ID»; versión 0.8.2 e historial.
+- Documentación: `motor/PROTOCOLO.md`, `app_windows/README.md`, `relay/README.md`, `docs/PLAN-INTEGRACION.md`, `GUIA-INTERFAZ.md` (055) y vistas previas `diseno_kairos_remote/ventanas/055-*.png`.
+Pruebas ejecutadas y resultado real: `probar-todo.ps1` → `TODO OK` (24 pasos). Panel `Ran 267 tests … OK`; Android `45 pruebas, 0 fallas` y `Ran 12 tests … OK`; los cuatro motores `100% tests passed, 0 tests failed out of 11`, compatibles con Vista y 7. Se revisaron las vistas previas del gestor, el chat (verificado y sin verificar), los ajustes remotos (General, Pantalla, Seguridad) y Privacidad. Codex B se quedó con cuota; Codex A la agotó en la compilación final (sus pruebas parciales pasaban). En sus copias `app` e `instalacion` fallaban por DPAPI; en la principal pasan.
+Límites, riesgos o pendientes:
+- Sin probar con dos PC reales: transferencias en ambos sentidos con carpetas grandes y conflictos, la Papelera remota, los ajustes remotos (incluida la contraseña que se sube al panel), el chat en ambos lados, el chat previo con la ventana encima de todo y el recordatorio real a los 5 minutos con la app en la bandeja, y la marca de verificado con un técnico con sesión iniciada.
+- Android no tiene gestor nuevo, ajustes remotos ni chat previo (el botón avisa «no disponible»).
+- La marca de verificado no certifica el nombre elegido: indica que quien escribe tiene un usuario activo del panel.
+Próximo paso: el propietario prueba la 0.8.2 entre dos PC. Después, portapapeles directo de texto e imágenes y archivos por portapapeles.
+

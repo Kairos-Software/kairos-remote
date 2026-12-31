@@ -33,6 +33,8 @@ App de Django que hace de **intermediario** entre los dos equipos de una sesión
 
 10. **Sesiones simultáneas (053)**. HELLO admite `capabilities` en el campo 4. Con el bit `KR_CAP_MULTI_SESSION` la conexión admite hasta 16 sesiones en total, incluidas las solicitudes pendientes, como técnico o asistido. Sin el bit sigue admitiendo una. Un segundo pedido del mismo técnico al mismo receptor o un extremo lleno produce OCUPADO y se registra como ocupado. Tras aceptar, el relay puede informar al técnico multi el alias o nombre de la ficha en SESSION_ACCEPT. Los permisos y las funciones se negocian por sesión.
 
+11. **Gestor de archivos (055)**. FILE mantiene el límite de 32832 bytes. En sesión activa con VIEW, permiso 8 y funciones 2 y 64, se admiten LIST, NEXT, GET, MKDIR, RENAME, TRASH, CHOICE y RELEASE desde el técnico. PAGE, RESULT y CONFLICT vuelven desde el asistido. DIR y BEGIN gestionados llevan una orden y solo el técnico puede indicar destino. Los bloques, acuses y envíos manuales de 051 mantienen su contrato. Se comprueban dirección y tamaño antes de encolar. Las rutas y listados no se persisten. El detalle de las operaciones está en [el protocolo](../motor/PROTOCOLO.md).
+
 El cierre individual libera solo el par correspondiente. Al perder o reemplazar la conexión se termina cada sesión y se notifica al otro participante. El descarte de video, la espera del próximo cuadro clave y la cola de archivos son independientes por sesión. Los límites de eventos se cuentan por sesión y emisor, con un techo global por conexión de cuatro veces cada límite para equipos multi. Las conexiones simples mantienen sus límites anteriores.
 
 La tabla `Sesion` conserva el técnico, el equipo asistido (o el ID pedido), permisos pedidos y concedidos, estado, horarios, quién terminó, las IP y la nota opcional del técnico. La migración `0005_sesion_nota` agrega el campo. El panel muestra el texto escapado en un desplegable de Sesiones.
@@ -105,3 +107,11 @@ Después: `manage.py relay --puerto 7444 --certificado relay.pem --clave relay.k
 - **Cifrado de punta a punta:** hoy el TLS termina en el relay, así que el servidor podría ver la imagen. Se prevé X25519 con libsodium entre los dos equipos (DECISION-TECNOLOGIA.md).
 - Conexión directa entre equipos cuando la red lo permita; hoy todo pasa por el relay.
 - Medir CPU, memoria y tráfico con 5 y 10 sesiones en la VPS.
+
+## 055 B · Conversaciones previas y ajustes
+
+PRECHAT (19) usa el bit 2 de HELLO en ambos extremos. El relay asigna el ID y nombre verificados. Solo OPEN crea una conversación y las respuestas requieren las mismas dos conexiones y el mismo identificador. La desconexión o sustitución de una conexión y el vencimiento a las 24 h liberan el estado y notifican el cierre. El texto no se registra. Los límites por emisor son 5 aperturas por minuto y 30 por hora, incluso si se reconecta. Cada conversación admite 30 mensajes por minuto.
+
+SETTINGS (18) requiere sesión activa, función común 128 y permisos VIEW y CONTROL. Se validan sentido, claves, índices y tamaños antes de reenviar. El relay reconstruye las tramas con los campos validados. Los límites y operaciones se detallan en [el protocolo de 055 B](../motor/PROTOCOLO.md). Las pruebas están en `tests/test_chat_settings.py`. ACCESS (op 7) lleva la contraseña de acceso nueva o vacía; APPLY y ACCESS se registran en `Sesion.ajustes_remotos` (hora y nombres de los ajustes, sin valores) y el panel los muestra en Sesiones.
+
+**Nombre en el chat (055).** PRECHAT y SESSION_REQUEST llevan el nombre que eligió el emisor para el chat; el relay lo normaliza y agrega la marca de verificado solo si la app del emisor tiene iniciada la sesión de un usuario activo del panel (`basedatos.verificado`, caché de 60 s por conexión). Solo se envían a conexiones con `KR_CAP_PRECHAT`.

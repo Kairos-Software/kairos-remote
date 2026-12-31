@@ -110,7 +110,7 @@ extern "C" kr_status kr_msg_decode_hello(const uint8_t* data, size_t size, kr_ms
     if (st != KR_OK) return st;
     if (all_zero(pb.device_token, KR_DEVICE_TOKEN_SIZE)) return KR_ERR_ARGUMENT;
     m->protocol_version = pb.protocol_version;
-    m->capabilities = pb.capabilities & KR_CAP_MULTI_SESSION;
+    m->capabilities = pb.capabilities & (KR_CAP_MULTI_SESSION | KR_CAP_PRECHAT);
     std::memcpy(m->device_token, pb.device_token, KR_DEVICE_TOKEN_SIZE);
     std::memcpy(m->client_version, pb.client_version, sizeof m->client_version);
     return KR_OK;
@@ -150,7 +150,8 @@ extern "C" kr_status kr_msg_encode_session_request(const kr_msg_session_request*
     if (all_zero(m->session_id, KR_SESSION_ID_SIZE) || !valid_code(m->target_code) ||
         m->permissions == 0 || !valid_permissions(m->permissions) ||
         (m->access_proof_size != 0 && m->access_proof_size != 32) ||
-        !terminated(m->technician_name, sizeof m->technician_name)) {
+        !terminated(m->technician_name, sizeof m->technician_name) ||
+        !terminated(m->chat_name, sizeof m->chat_name) || m->verified > 1) {
         return KR_ERR_ARGUMENT;
     }
     kairos_v1_SessionRequest pb = kairos_v1_SessionRequest_init_zero;
@@ -161,6 +162,8 @@ extern "C" kr_status kr_msg_encode_session_request(const kr_msg_session_request*
     pb.permissions = m->permissions;
     std::memcpy(pb.technician_name, m->technician_name, sizeof pb.technician_name);
     pb.features = m->features & KR_FEATURES_KNOWN;
+    std::memcpy(pb.chat_name, m->chat_name, sizeof pb.chat_name);
+    pb.verified = m->verified;
     return encode(kairos_v1_SessionRequest_fields, &pb, out, out_size, written);
 }
 
@@ -170,7 +173,8 @@ extern "C" kr_status kr_msg_decode_session_request(const uint8_t* data, size_t s
     const kr_status st = decode(kairos_v1_SessionRequest_fields, &pb, data, size);
     if (st != KR_OK) return st;
     if (all_zero(pb.session_id, KR_SESSION_ID_SIZE) || !valid_code(pb.target_code) || pb.permissions == 0 ||
-        !valid_permissions(pb.permissions) || (pb.access_proof.size != 0 && pb.access_proof.size != 32)) {
+        !valid_permissions(pb.permissions) || (pb.access_proof.size != 0 && pb.access_proof.size != 32) ||
+        pb.verified > 1) {
         return KR_ERR_ARGUMENT;
     }
     std::memcpy(m->session_id, pb.session_id, KR_SESSION_ID_SIZE);
@@ -180,6 +184,8 @@ extern "C" kr_status kr_msg_decode_session_request(const uint8_t* data, size_t s
     m->permissions = pb.permissions;
     std::memcpy(m->technician_name, pb.technician_name, sizeof m->technician_name);
     m->features = pb.features & KR_FEATURES_KNOWN;
+    std::memcpy(m->chat_name, pb.chat_name, sizeof m->chat_name);
+    m->verified = pb.verified;
     return KR_OK;
 }
 
@@ -494,14 +500,87 @@ bool valid_chat(const uint8_t* data, size_t size) {
     return chars <= 2000;
 }
 
+bool file_text(const uint8_t* s, size_t n) {
+    return n && n <= 1020 && valid_utf8(s, n) && !std::memchr(s, 0, n);
+}
+
+bool file_name(const uint8_t* s, size_t n) {
+    if (!file_text(s, n) || s[n - 1] == '.' || s[n - 1] == ' ') return false;
+    size_t base = n, units = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (s[i] < 32 || std::strchr("\\/:*?\"<>|", s[i]) ||
+            (s[i] == '.' && i && s[i - 1] == '.') ||
+            (s[i] == 0xe2 && i + 2 < n && s[i+1] == 0x80 && s[i+2] >= 0xaa && s[i+2] <= 0xae)) return false;
+        if ((s[i] & 0xc0) != 0x80) units += s[i] >= 0xf0 ? 2 : 1;
+        if (s[i] == '.' && base == n) base = i;
+    }
+    if (units > 255) return false;
+    while (base && s[base - 1] == ' ') --base;
+    if (base > 7) return true;
+    char word[8]{};
+    for (size_t i = 0; i < base; ++i)
+        word[i] = static_cast<char>(s[i] >= 'a' && s[i] <= 'z' ? s[i] - 32 : s[i]);
+    if (!std::strcmp(word, "CON") || !std::strcmp(word, "NUL") || !std::strcmp(word, "AUX") ||
+        !std::strcmp(word, "PRN") || !std::strcmp(word, "CLOCK$") || !std::strcmp(word, "CONIN$") ||
+        !std::strcmp(word, "CONOUT$")) return false;
+    if (std::strncmp(word, "COM", 3) && std::strncmp(word, "LPT", 3)) return true;
+    return !(base == 4 && s[3] >= '0' && s[3] <= '9') &&
+           !(base == 5 && s[3] == 0xc2 && (s[4] == 0xb9 || s[4] == 0xb2 || s[4] == 0xb3));
+}
+
+bool file_path(const uint8_t* s, size_t n) {
+    if (!s || n < 3 || n > 1036 || !((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) ||
+        s[1] != ':' || s[2] != '\\') return false;
+    size_t units = 3;
+    for (size_t i = 3, start = 3; i <= n && n > 3; ++i) {
+        if (i < n && (s[i] & 0xc0) != 0x80) units += s[i] >= 0xf0 ? 2 : 1;
+        if (i == n || s[i] == '\\') {
+            if (!file_name(s + start, i - start)) return false;
+            start = i + 1;
+        }
+    }
+    return units < 260;
+}
+
+// Cada página empieza con sus banderas y contiene solo registros enteros.
+bool file_page(const uint8_t* s, size_t n, uint32_t first) {
+    if (!n || n > KR_FILE_BLOCK || first >= KR_FILE_ROWS ||
+        (s[0] != 0 && s[0] != 1 && s[0] != 3) || (n == 1 && (!s[0] || first))) return false;
+    size_t pos = 1;
+    while (pos < n) {
+        if (n - pos < 21 || ++first > KR_FILE_ROWS) return false;
+        const auto kind = s[pos];
+        const size_t name = s[pos+17] * 256u + s[pos+18], path = s[pos+19] * 256u + s[pos+20];
+        pos += 21;
+        if (kind > 5 || name + path > n - pos || (kind < 2 ? (path || !file_name(s + pos, name)) :
+            (!file_text(s + pos, name) || !file_path(s + pos + name, path)))) return false;
+        pos += name + path;
+    }
+    return first < KR_FILE_ROWS || s[0] != 0;
+}
+
 bool valid_file(const kr_msg_file& m) {
     if (all_zero(m.session_id, KR_SESSION_ID_SIZE) || !m.id || m.offset > KR_FILE_LIMIT ||
-        (m.size && !m.data)) return false;
+        (m.size && !m.data) || (m.path_size && !file_path(m.path, m.path_size))) return false;
     if (m.op == KR_FILE_DIR || m.op == KR_FILE_BEGIN)
-        return (m.op != KR_FILE_DIR || !m.offset) && m.size && m.size <= 1020 &&
-               valid_utf8(m.data, m.size) && !std::memchr(m.data, 0, m.size);
+        return (m.op != KR_FILE_DIR || !m.offset) && file_name(m.data, m.size) &&
+               (!m.path_size || (m.job && !m.parent && (m.id & 1))) &&
+               (!m.job || m.parent || !(m.id & 1) || m.path_size);
     if (m.parent) return false;
+    if (m.op == KR_FILE_DONE && m.job) return !m.path_size && !m.size && m.offset == KR_FILE_SKIP;
+    if (m.job) return false;
+    if (m.op == KR_FILE_LIST) return !m.size && !m.offset;
+    if (m.op == KR_FILE_GET || m.op == KR_FILE_TRASH) return m.path_size > 3 && !m.size && !m.offset;
+    if (m.op == KR_FILE_MKDIR || m.op == KR_FILE_RENAME)
+        return m.path_size >= (m.op == KR_FILE_MKDIR ? 3u : 4u) && !m.offset && file_name(m.data, m.size);
+    if (m.path_size) return false;
     switch (m.op) {
+        case KR_FILE_PAGE: return file_page(m.data, m.size, m.offset);
+        case KR_FILE_NEXT: return !m.size && m.offset && m.offset < KR_FILE_ROWS;
+        case KR_FILE_RESULT: return !m.offset && (!m.size || file_text(m.data, m.size));
+        case KR_FILE_CONFLICT: return !m.offset && file_name(m.data, m.size);
+        case KR_FILE_CHOICE: return !m.size && m.offset >= KR_FILE_REPLACE && m.offset <= KR_FILE_KEEP;
+        case KR_FILE_RELEASE: return !m.size && !m.offset;
         case KR_FILE_DATA: return m.size && m.size <= KR_FILE_BLOCK && m.size <= KR_FILE_LIMIT - m.offset;
         case KR_FILE_END: return !m.offset && m.size == 32;
         case KR_FILE_ACK: return !m.size;
@@ -536,6 +615,12 @@ extern "C" kr_status kr_msg_encode_file(const kr_msg_file* m, uint8_t* out, size
     pb.op = m->op;
     pb.offset = m->offset;
     pb.parent = m->parent;
+    pb.job = m->job;
+    Payload path{m->path, m->path_size, false};
+    if (m->path_size) {
+        pb.path.funcs.encode = write_payload;
+        pb.path.arg = &path;
+    }
     Payload payload{m->data, m->size, false};
     if (m->size) {
         pb.data.funcs.encode = write_payload;
@@ -553,6 +638,11 @@ extern "C" kr_status kr_msg_decode_file(const uint8_t* data, size_t size, kr_msg
     payload.length = size;
     pb.data.funcs.decode = read_payload;
     pb.data.arg = &payload;
+    Payload path;
+    path.source = data;
+    path.length = size;
+    pb.path.funcs.decode = read_payload;
+    pb.path.arg = &path;
     if (decode(kairos_v1_FileTransfer_fields, &pb, data, size) != KR_OK) return KR_ERR_ARGUMENT;
     kr_msg_file parsed{};
     std::memcpy(parsed.session_id, pb.session_id, KR_SESSION_ID_SIZE);
@@ -560,6 +650,9 @@ extern "C" kr_status kr_msg_decode_file(const uint8_t* data, size_t size, kr_msg
     parsed.op = pb.op;
     parsed.offset = pb.offset;
     parsed.parent = pb.parent;
+    parsed.job = pb.job;
+    parsed.path = path.data;
+    parsed.path_size = path.size;
     parsed.data = payload.data;
     parsed.size = payload.size;
     if (!valid_file(parsed)) return KR_ERR_ARGUMENT;
@@ -627,6 +720,121 @@ extern "C" kr_status kr_msg_decode_desktop(uint8_t type, const uint8_t* data, si
     };
     for (uint32_t i = 0; i < parsed.count; ++i) parsed.monitors[i] = {get(), get(), get(), get()};
     if (!valid_desktop(type, parsed)) return KR_ERR_ARGUMENT;
+    *m = parsed;
+    return KR_OK;
+}
+
+namespace {
+template<size_t N, class Bytes>
+bool read_string(char (&out)[N], const Bytes& src) {
+    if (src.size >= N || std::memchr(src.bytes, 0, src.size)) return false;
+    std::memcpy(out, src.bytes, src.size);
+    out[src.size] = 0;
+    return true;
+}
+
+template<class Bytes>
+void write_string(Bytes& out, const char* src) {
+    out.size = static_cast<pb_size_t>(std::strlen(src));
+    std::memcpy(out.bytes, src, out.size);
+}
+
+template<size_t N>
+bool clean_string(const char (&text)[N], size_t limit) {
+    if (!terminated(text, N)) return false;
+    const auto* bytes = reinterpret_cast<const uint8_t*>(text);
+    const size_t size = std::strlen(text);
+    if (!valid_utf8(bytes, size)) return false;
+    size_t count = 0;
+    for (size_t i = 0; i < size; ++i) {
+        if (bytes[i] < 32 || bytes[i] == 127 || (bytes[i] == 0xc2 && bytes[i+1] <= 0x9f)) return false;
+        if ((bytes[i] & 0xc0) != 0x80) ++count;
+    }
+    return count <= limit;
+}
+
+bool valid_settings(const kr_msg_settings& m) {
+    if (all_zero(m.session_id, 16) || m.op < KR_SETTINGS_GET || m.op > KR_SETTINGS_ACCESS ||
+        m.size > sizeof m.pairs || m.size % 2 || !clean_string(m.name, 64) || !clean_string(m.detail, 256) ||
+        (m.size != 0) != (m.op == KR_SETTINGS_APPLY || m.op == KR_SETTINGS_VALUES || m.op == KR_SETTINGS_RESULT))
+        return false;
+    // ACCESS: contraseña nueva de hasta 128 bytes en detail, o vacío para quitarla. Sin nombre ni pares.
+    if (m.op == KR_SETTINGS_ACCESS) return !m.name[0] && std::strlen(m.detail) <= 128;
+    if ((m.detail[0] != 0) != (m.op >= KR_SETTINGS_VALUES)) return false;
+    constexpr uint8_t limits[] = {0,1,1,1,2,2,1,1,1,1,1,1,1,1,2,4,1,0};
+    bool seen[18]{};
+    for (size_t i = 0; i < m.size; i += 2) {
+        const auto key = m.pairs[i];
+        if (!key || key >= sizeof limits || seen[key] || m.pairs[i+1] > limits[key]) return false;
+        // Instalación (2) y acceso configurado (8) solo se informan; la contraseña viaja con ACCESS.
+        if (m.op == KR_SETTINGS_APPLY && (key == 2 || key == 8)) return false;
+        seen[key] = true;
+    }
+    return !m.name[0] || seen[17];
+}
+
+bool valid_prechat(const kr_msg_prechat& m) {
+    if (all_zero(m.id, 16) || !valid_code(m.peer) || m.op < KR_PRE_OPEN || m.op > KR_PRE_LIMIT || m.verified > 1 ||
+        !clean_string(m.name, 128) || !terminated(m.text, sizeof m.text)) return false;
+    return m.op <= KR_PRE_MESSAGE ? valid_chat(reinterpret_cast<const uint8_t*>(m.text), std::strlen(m.text))
+                                  : !m.text[0];
+}
+}  // namespace
+
+extern "C" kr_status kr_msg_encode_settings(const kr_msg_settings* m, uint8_t* out, size_t cap, size_t* written) {
+    KR_CHECK_ENCODE_ARGS(m, out, written);
+    if (!valid_settings(*m)) return KR_ERR_ARGUMENT;
+    kairos_v1_Settings pb{};
+    std::memcpy(pb.session_id, m->session_id, 16);
+    pb.op = m->op;
+    pb.pairs.size = static_cast<pb_size_t>(m->size);
+    std::memcpy(pb.pairs.bytes, m->pairs, m->size);
+    write_string(pb.name, m->name);
+    write_string(pb.detail, m->detail);
+    return encode(kairos_v1_Settings_fields, &pb, out, cap, written);
+}
+
+extern "C" kr_status kr_msg_decode_settings(const uint8_t* data, size_t size, kr_msg_settings* m) {
+    KR_CHECK_DECODE_ARGS(data, size, m);
+    if (size > KR_MAX_SETTINGS_PAYLOAD) return KR_ERR_TOO_LARGE;
+    kairos_v1_Settings pb{};
+    kr_msg_settings parsed{};
+    if (decode(kairos_v1_Settings_fields, &pb, data, size) != KR_OK || pb.pairs.size > sizeof parsed.pairs ||
+        !read_string(parsed.name, pb.name) || !read_string(parsed.detail, pb.detail)) return KR_ERR_ARGUMENT;
+    std::memcpy(parsed.session_id, pb.session_id, 16);
+    parsed.op = pb.op;
+    parsed.size = pb.pairs.size;
+    std::memcpy(parsed.pairs, pb.pairs.bytes, parsed.size);
+    if (!valid_settings(parsed)) return KR_ERR_ARGUMENT;
+    *m = parsed;
+    return KR_OK;
+}
+
+extern "C" kr_status kr_msg_encode_prechat(const kr_msg_prechat* m, uint8_t* out, size_t cap, size_t* written) {
+    KR_CHECK_ENCODE_ARGS(m, out, written);
+    if (!valid_prechat(*m)) return KR_ERR_ARGUMENT;
+    kairos_v1_Prechat pb{};
+    std::memcpy(pb.id, m->id, 16);
+    pb.op = m->op;
+    pb.peer = m->peer;
+    write_string(pb.text, m->text);
+    write_string(pb.name, m->name);
+    pb.verified = m->verified;
+    return encode(kairos_v1_Prechat_fields, &pb, out, cap, written);
+}
+
+extern "C" kr_status kr_msg_decode_prechat(const uint8_t* data, size_t size, kr_msg_prechat* m) {
+    KR_CHECK_DECODE_ARGS(data, size, m);
+    if (size > KR_MAX_PRECHAT_PAYLOAD) return KR_ERR_TOO_LARGE;
+    kairos_v1_Prechat pb{};
+    kr_msg_prechat parsed{};
+    if (decode(kairos_v1_Prechat_fields, &pb, data, size) != KR_OK ||
+        !read_string(parsed.text, pb.text) || !read_string(parsed.name, pb.name)) return KR_ERR_ARGUMENT;
+    std::memcpy(parsed.id, pb.id, 16);
+    parsed.op = pb.op;
+    parsed.peer = pb.peer;
+    parsed.verified = pb.verified;
+    if (!valid_prechat(parsed)) return KR_ERR_ARGUMENT;
     *m = parsed;
     return KR_OK;
 }

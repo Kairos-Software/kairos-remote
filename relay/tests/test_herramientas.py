@@ -43,6 +43,34 @@ class ToolsTests(BaseRelay):
                     self.assertEqual(await peer.recibir(), (Tipo.PING, b''))
             await self.terminar()
 
+    async def test_file_manager(self):
+        path = b'C:\\datos'
+        for request, grant, perms in ((66, 66, 15), (2, 66, 15), (66, 2, 15), (64, 64, 15), (66, 66, 7)):
+            a, b, sid = await self.connect(request, grant, perms)
+            for op, value, content, route, job in [
+                    (1, 0, b'a', path, 1), (2, 42, b'b', path, 1),
+                    (8, 0, b'', path, 0), (9, 0, b'\1', b'', 0), (10, 1, b'', b'', 0),
+                    (11, 0, b'', path, 0), (12, 0, b'x', path, 0), (13, 0, b'x', path, 0),
+                    (14, 0, b'', path, 0), (15, 0, b'error', b'', 0), (16, 0, b'x', b'', 0),
+                    (17, 3, b'', b'', 0), (20, 0, b'', b'', 0), (6, 2, b'', b'', 1)]:
+                data = p.codificar((1, sid), (2, 1), (3, op), (4, value), (5, content), (7, route), (8, job))
+                src, dst = (b, a) if op in (6, 9, 15, 16) else (a, b)
+                dst.enviar(Tipo.FILE, data)
+                src.enviar(Tipo.FILE, data)
+                if request & grant == 66 and perms & 8:
+                    self.assertEqual(await dst.recibir(), (Tipo.FILE, data))
+                for peer in (src, dst):
+                    peer.enviar(Tipo.PING)
+                    self.assertEqual(await peer.recibir(), (Tipo.PING, b''))
+            await self.terminar()
+
+    def test_manager_bounds(self):
+        for op, offset, data, path in [(8, 0, b'', bytes(1037)), (9, 0, bytes(32769), b''),
+                                       (10, 20000, b'', b''), (12, 0, bytes(1021), b'C:\\'),
+                                       (17, 4, b'', b''), (11, 0, b'', b''), (21, 0, b'', b'')]:
+            with self.assertRaises(p.ErrorProtocolo):
+                p.leer_archivo(p.codificar((1, b'x' * 16), (2, 1), (3, op), (4, offset), (5, data), (7, path)))
+
     async def test_backpressure(self):
         a, b, sid = await self.connect()
         dest = self.relay.sesiones[sid].receptor

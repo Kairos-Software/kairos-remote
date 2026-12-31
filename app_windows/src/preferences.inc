@@ -31,7 +31,9 @@ Group groups[] = {
     {L"Privacidad", {
         SWITCH("hide", "Ocultar ID en Inicio", "Reemplazar las cifras por puntos."),
         SWITCH("nocopy", "Impedir copiar el ID", "Desactivar el botón y el atajo Ctrl+C de Inicio."),
-        SWITCH("privacyMode", "Permitir modo privacidad", "El técnico con control puede ocultar la pantalla y bloquear la entrada local.")}},
+        SWITCH("privacyMode", "Permitir modo privacidad", "El técnico con control puede ocultar la pantalla y bloquear la entrada local."),
+        // Entrada 055: nombre que ven en el chat; puede ser distinto del nombre del equipo.
+        {L"chatName", L"Nombre en el chat", L"Cómo te ven al chatear.", {L"Cambiar"}, 0}}},
     {L"Pantalla", {
         {L"quality", L"Calidad", L"Tasa de video al compartir esta pantalla.", {L"Equilibrada · 8 Mbps", L"Alta · 14 Mbps", L"Ahorro · 3 Mbps"}, 0},
         {L"captureFps", L"Cuadros por segundo", L"Máximo al compartir. Las imágenes repetidas se omiten.", {L"30 FPS", L"20 FPS", L"15 FPS", L"60 FPS", L"Automático · hasta 60"}, 0}}},
@@ -46,15 +48,17 @@ bool settingsOpen = false;
 int selected = General, focused = 0;
 constexpr int startupField = 2, nameField = 3, applyFocus = 4, discardFocus = 5;
 constexpr int privacyModeField = 2;  // en Privacidad
+constexpr int chatNameField = 3;     // en Privacidad (055)
 constexpr int closeToTrayField = 3;  // en Seguridad
 RectF groupBox[SectionCount], fieldBox[4], backBox, applyBox, discardBox;
-std::wstring preferences, settingsMessage, savedName, draftName, systemName;
+std::wstring preferences, settingsMessage, savedName, draftName, systemName, savedChatName, draftChatName;
 bool isInstalled = false;
 enum class SettingsPrompt { None, Name, Leave };
 INT_PTR showSettingsPrompt(SettingsPrompt prompt);
+bool editChatName();
 
 bool pendingPreferences() {
-    if (draftName != savedName) return true;
+    if (draftName != savedName || draftChatName != savedChatName) return true;
     for (const auto& group : groups) for (const auto& field : group.fields)
         if (field.draft != field.value) return true;
     return false;
@@ -63,6 +67,7 @@ bool pendingPreferences() {
 void discardPreferences() {
     for (auto& group : groups) for (auto& field : group.fields) field.draft = field.value;
     draftName = savedName;
+    draftChatName = savedChatName;
     settingsMessage.clear();
     if (focused >= applyFocus) focused = 0;
 }
@@ -74,6 +79,14 @@ SessionOptions sessionOptions(int Option::*source = &Option::value) {
             kbps[groups[Display].fields[0].*source], groups[Display].fields[1].*source == 4,
             groups[Privacy].fields[privacyModeField].*source != 0};
 }
+
+// Entrada 055: el nombre del chat, o el del equipo si no se eligió otro.
+std::wstring chatDisplayName() {
+    if (!savedChatName.empty()) return savedChatName;
+    if (!savedName.empty()) return savedName;
+    return systemName.empty() ? windowsDeviceName() : systemName;
+}
+void publishChatName() { set_chat_name(utf8(chatDisplayName())); }
 
 void loadPreferences() {
     preferences = g_config.carpeta + L"\\preferencias.ini";
@@ -93,7 +106,11 @@ void loadPreferences() {
     if (!normalizeDeviceName(savedName)) savedName.clear();
     setDeviceName(savedName);
     systemName = windowsDeviceName();
+    GetPrivateProfileStringW(L"Kairos", L"nombreChat", L"", name, 131, preferences.c_str());
+    savedChatName = name;
+    if (!normalizeDeviceName(savedChatName)) savedChatName.clear();
     discardPreferences();
+    publishChatName();
     isInstalled = installation::installed() && !installation::outdated();  // más vieja: se ofrece actualizar
     g_sesiones.options = sessionOptions();
     set_auto_update(groups[About].fields[0].value == 0);
@@ -142,7 +159,11 @@ bool stagePreferences(const wchar_t* path, bool& existing) {
     if (!WritePrivateProfileStringW(L"Kairos", L"nombre", quoted.c_str(), path)) return false;
     wchar_t check[131]{};
     GetPrivateProfileStringW(L"Kairos", L"nombre", L"", check, 131, path);
-    return draftName == check;
+    if (draftName != check) return false;
+    const auto chatQuoted = L"\"" + draftChatName + L"\"";
+    if (!WritePrivateProfileStringW(L"Kairos", L"nombreChat", chatQuoted.c_str(), path)) return false;
+    GetPrivateProfileStringW(L"Kairos", L"nombreChat", L"", check, 131, path);
+    return draftChatName == check;
 }
 
 bool applyPreferences(bool (*update)(SessionOptions) = update_session_options) {
@@ -172,7 +193,9 @@ bool applyPreferences(bool (*update)(SessionOptions) = update_session_options) {
             if (existing) DeleteFileW(backup.c_str());
             for (auto& group : groups) for (auto& field : group.fields) field.value = field.draft;
             savedName = draftName;
+            savedChatName = draftChatName;
             setDeviceName(savedName);
+            publishChatName();
             g_sesiones.options = options;
             set_auto_update(groups[About].fields[0].value == 0);
             if (focused >= applyFocus) focused = 0;
@@ -217,6 +240,10 @@ void changePreference(int i) {
     Option& field = groups[selected].fields[i];
     if (!field.key) return;
     settingsMessage.clear();
+    if (selected == Privacy && i == chatNameField) {
+        editChatName();
+        return;
+    }
     if (selected == General && i == nameField) {
         showSettingsPrompt(SettingsPrompt::Name);
         return;

@@ -54,7 +54,11 @@ void dibujarAviso(HDC hdc, REAL W, REAL H) {
             };
             action(1, L"Cortar", IcoCruz, 100);
             if (files_allowed(person)) action(7, L"Archivos", IcoCopiar, 108);
-            if (chat_allowed(person)) action(6, L"Chat", IcoDar, 80);
+            if (chat_allowed(person)) {
+                action(6, L"Chat", IcoDar, 80);
+                auto found = views.find(person.generation);
+                if (found != views.end()) found->second->chat.badge(g, RectF(right+8*u, y, 80*u, bh), u);
+            }
             SolidBrush red(rgb(kRojo));
             g.FillEllipse(&red, m, y + row / 2 - 4 * u, 8 * u, 8 * u);
             texto(g, person.quien, f, FontStyleBold, font, kTexto,
@@ -71,6 +75,8 @@ void dibujarAviso(HDC hdc, REAL W, REAL H) {
         texto(g, (s.permisos & KR_PERM_CONTROL) ? L"Controlado · Mostrar" : L"Compartiendo · Mostrar", f,
               FontStyleBold, 12.f * u, kTexto, RectF(12.f * u + d + 8.f * u, 0, W - 30.f * u - d, H),
               StringAlignmentNear);
+        auto found = views.find(s.generation);
+        if (found != views.end()) found->second->chat.badge(g, RectF(0, 6*u, W-7*u, H-6*u), u);
         avisoOcultar = RectF(0, 0, W, H);  // toda la pastilla
         return;
     }
@@ -85,7 +91,10 @@ void dibujarAviso(HDC hdc, REAL W, REAL H) {
         const REAL y = m + ic + 16.f * u;
         texto(g, s.quien.empty() ? L"Un técnico" : s.quien, f, FontStyleBold, 16.f * u, kAcento,
               RectF(m, y, W - m * 2, 26.f * u), StringAlignmentNear);
-        texto(g, (s.permisos & KR_PERM_CONTROL) ? L"quiere ver tu pantalla y controlar el equipo." : L"quiere ver tu pantalla.", f, FontStyleRegular, 13.5f * u, kTexto,
+        const wchar_t* scope = !(s.permisos & KR_PERM_CONTROL) ? L"quiere ver tu pantalla." :
+            (s.features & KR_FEATURE_SETTINGS) ? L"quiere ver y controlar el equipo y cambiar ajustes." :
+                                                L"quiere ver tu pantalla y controlar el equipo.";
+        texto(g, scope, f, FontStyleRegular, ajustar(g,scope,f,FontStyleRegular,13.5f*u,W-2*m), kTexto,
               RectF(m, y + 26.f * u, W - m * 2, 22.f * u), StringAlignmentNear);
         texto(g, (s.permisos & KR_PERM_CLIPBOARD) ? L"Al aceptar también compartís el texto del portapapeles." : L"Podés finalizar en cualquier momento.", f, FontStyleRegular, 12.f * u, kTenue,
               RectF(m, y + 50.f * u, W - m * 2, 20.f * u), StringAlignmentNear);
@@ -94,7 +103,10 @@ void dibujarAviso(HDC hdc, REAL W, REAL H) {
                            RectF(m, y + 72.f * u, W - m * 2, 20.f * u), StringAlignmentNear);
         if (s.permisos & KR_PERM_FILES) {
             allowFiles = RectF(m, y + (consent ? 96.f : 74.f) * u, W - m * 2, 32.f * u);
-            botonMarca(g, allowFiles, grantFiles ? L"Transferir archivos · Sí" : L"Transferir archivos · No",
+            const bool manage = (s.features & KR_FEATURE_FILEMANAGER) != 0;
+            botonMarca(g, allowFiles, manage ? (grantFiles ? L"Leer, modificar y eliminar archivos · Sí" :
+                                                L"Leer, modificar y eliminar archivos · No") :
+                       (grantFiles ? L"Transferir archivos · Sí" : L"Transferir archivos · No"),
                        grantFiles ? IcoCheck : IcoCandado, grantFiles, hoverAviso == 5, 13.f * u);
         }
         const REAL hb = 42.f * u, bw = (W - m * 2 - 24.f * u) / 3, yb = H - m - hb;
@@ -119,6 +131,8 @@ void dibujarAviso(HDC hdc, REAL W, REAL H) {
             textoFin -= 90.f * u;
             shareChat = RectF(textoFin, avisoSi.Y, 82.f * u, hb);
             botonMarca(g, shareChat, L"Chat", IcoDar, false, hoverAviso == 6, 13.f * u);
+            auto found = views.find(s.generation);
+            if (found != views.end()) found->second->chat.badge(g, shareChat, u);
         }
         if (files_allowed(s)) {
             textoFin -= 150.f * u;
