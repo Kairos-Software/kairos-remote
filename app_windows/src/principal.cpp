@@ -37,6 +37,7 @@ using std::min;
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <tuple>
 #include <string>
 #include <vector>
@@ -346,9 +347,11 @@ void cachedPiece(Graphics& g, int slot, RectF box, uint32_t variant, Paint paint
     if (!copied) paint(g);
 }
 
+bool openTab(uint32_t code, const char* password, size_t size);
 #include "home.inc"
 
 #include "clipboard.inc"
+void drawBackground(Graphics& g, REAL W, REAL H, REAL s);
 #include "sesion_ui.inc"
 #include "settings_ui.inc"
 #include "dialogs.inc"
@@ -440,9 +443,11 @@ void dibujar(HDC hdc, int ancho, int alto, const Vista* preview = nullptr) {
                 homeSize = size;
             }
             static RectF previousBox;
-            if (!previousBox.Equals(passwordBox) || !(GetWindowLongW(destinationPassword, GWL_STYLE) & WS_VISIBLE)) {
-                positionEdit(destinationPassword, passwordBox, homeEye.Width + 4, size);
-                previousBox = passwordBox;
+            auto offsetBox = passwordBox;
+            offsetBox.Y += homeOffset;
+            if (!previousBox.Equals(offsetBox) || !(GetWindowLongW(destinationPassword, GWL_STYLE) & WS_VISIBLE)) {
+                positionEdit(destinationPassword, offsetBox, homeEye.Width + 4, size);
+                previousBox = offsetBox;
             }
         }
         return;
@@ -461,7 +466,20 @@ void dibujar(HDC hdc, int ancho, int alto, const Vista* preview = nullptr) {
 void pintar(HWND hwnd, HDC destino, const RECT* zona = nullptr, HRGN region = nullptr) {
     RECT rc;
     GetClientRect(hwnd, &rc);
-    const int w = rc.right - rc.left, h = rc.bottom - rc.top;
+    const int top = stripHeight(rc.right);
+    const int w = rc.right - rc.left, h = rc.bottom - top;
+    if (w <= 0 || h <= 0) return;
+    const int index = tabIndex(activeTab);
+    if (index >= 0) {
+        if (tabs[index].role != Rol::Viendo) drawWaiting(destino, w, rc.bottom, tabs[index], tabScale(w));
+        drawStrip(destino, w, tabScale(w));
+        return;
+    }
+    drawStrip(destino, w, tabScale(w));
+    rc.bottom = h;
+    RECT content{};
+    if (zona) { content = *zona; OffsetRect(&content, 0, -top); zona = &content; }
+    if (region) OffsetRgn(region, 0, -top);
     if (w <= 0 || h <= 0) return;
     RECT parte = rc;
     if (respaldo.w != w || respaldo.h != h) {
@@ -474,9 +492,11 @@ void pintar(HWND hwnd, HDC destino, const RECT* zona = nullptr, HRGN region = nu
     const int guardado = SaveDC(respaldo.dc);
     IntersectClipRect(respaldo.dc, parte.left, parte.top, parte.right, parte.bottom);
     if (region) ExtSelectClipRgn(respaldo.dc, region, RGN_AND);
+    homeOffset = top;
     dibujar(respaldo.dc, w, h);
+    homeOffset = 0;
     RestoreDC(respaldo.dc, guardado);
-    BitBlt(destino, parte.left, parte.top, parte.right - parte.left, parte.bottom - parte.top, respaldo.dc,
+    BitBlt(destino, parte.left, parte.top + top, parte.right - parte.left, parte.bottom - parte.top, respaldo.dc,
            parte.left, parte.top, SRCCOPY);
 }
 
@@ -487,6 +507,9 @@ void invalidarEntrada(HWND hwnd) {
     const REAL right = std::max({entryBox.GetRight(), passwordBox.GetRight(), requestBox.GetRight()}) + 24.f;
     const REAL top = entryBox.Y - 24.f, bottom = requestBox.GetBottom() + requestBox.Height * 1.4f;
     RECT r{static_cast<LONG>(left), static_cast<LONG>(top), static_cast<LONG>(right) + 1, static_cast<LONG>(bottom) + 1};
+    RECT area{};
+    GetClientRect(hwnd, &area);
+    OffsetRect(&r, 0, stripHeight(area.right));
     InvalidateRect(hwnd, &r, FALSE);
 }
 
@@ -549,7 +572,12 @@ void changeHover(int next, Invalidate invalidate) {
 }
 
 void updateHover(HWND window, int next) {
-    changeHover(next, [window](const RECT& r) { InvalidateRect(window, &r, FALSE); });
+    RECT area{};
+    GetClientRect(window, &area);
+    changeHover(next, [window, area](RECT r) {
+        OffsetRect(&r, 0, stripHeight(area.right));
+        InvalidateRect(window, &r, FALSE);
+    });
 }
 
 bool swallowDeviceRelease = false;
@@ -614,9 +642,35 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetTimer(hwnd, kTimerReinicio, 3000, nullptr);
         return 2;  // se reinicia al terminar la sesión
     }
+    if (msg == WM_LBUTTONUP || msg == WM_MBUTTONUP || msg == WM_MOUSEMOVE || msg == WM_LBUTTONDBLCLK) {
+        RECT area{};
+        GetClientRect(hwnd, &area);
+        const int top = stripHeight(area.right);
+        const int y = static_cast<short>(HIWORD(lp));
+        if (y < top || activeTab) {
+            if (msg == WM_LBUTTONUP || msg == WM_MBUTTONUP)
+                tabClick(area.right, static_cast<REAL>(LOWORD(lp)), static_cast<REAL>(y), msg == WM_MBUTTONUP);
+            else if (hover) updateHover(hwnd, 0);
+            return 0;
+        }
+        lp = MAKELPARAM(LOWORD(lp), y - top);
+    }
+    if (activeTab && msg == WM_KEYDOWN && wp == VK_F11 && !(lp & (1L << 30))) {
+        auto it = views.find(activeTab);
+        if (it != views.end()) it->second->alternarPantallaCompleta(it->second->g_visor);
+        return 0;
+    }
+    if (activeTab && (msg == WM_CHAR || msg == WM_KEYDOWN || msg == WM_MOUSEWHEEL || msg == WM_CONTEXTMENU))
+        return DefWindowProcW(hwnd, msg, wp, lp);
     switch (msg) {
         case WM_CTLCOLOREDIT: return editColor(wp);
         case WM_CLOSE:
+            if (!saliendo && hasTechnicians()) {
+                const auto answer = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(230), hwnd, closeProc, 0);
+                if (answer == 232 && enBandeja) { ShowWindow(hwnd, SW_HIDE); return 0; }
+                if (answer != 231) return 0;
+                for (const auto& t : tabs) terminar_sesion(t.id);
+            }
             if (settingsOpen && !confirmPreferences()) {
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
@@ -633,35 +687,43 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     WritePrivateProfileStringW(L"Kairos", L"trayNotice", L"1", preferences.c_str());
                 return 0;
             }
-            if (leer_sesion().rol == Rol::Viendo) {
-                terminar_sesion();
-                alCambiarSesion(hwnd, 0);
-            }
+            terminar_sesiones();
+            alCambiarSesion(hwnd, 0);
             DestroyWindow(hwnd);
             return 0;
         case WM_CLIPBOARDUPDATE:
             if (!clip.writing) clip.retries = 0;
             syncClipboard(hwnd);
             return 0;
-        case WM_APP_ESTADO:
+        case WM_APP_ESTADO: {
+            static bool accountKnown = false;
+            static std::wstring account;
+            const auto current = leer_vista();
+            if (current.account != account) {
+                if (accountKnown) terminar_sesiones();
+                account = current.account;
+            }
+            if (current.estado == Estado::EnLinea) accountKnown = true;
             if (enBandeja && leer_vista().codigo != codigoBandeja) {
                 codigoBandeja = leer_vista().codigo;
                 tray(hwnd, NIM_MODIFY);
             }
             if (deviceUpdate(hwnd)) InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
+        }
         case WM_DISPLAYCHANGE:
             displays_changed();
             return 0;
         case WM_APP_SESION:
-            if (wp >= 100) desktopNotice(static_cast<uint32_t>(wp - 100), static_cast<uint32_t>(lp));
-            else alCambiarSesion(hwnd, wp);
+            alCambiarSesion(hwnd, wp, static_cast<uint32_t>(lp));
             return 0;
         case WM_SIZE:
+            arrangeTabs();
             syncDevices(hwnd);
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         case WM_SHOWWINDOW:
+            if (wp) PostMessageW(hwnd, WM_APP_SESION, 0, 0);
             if (showingDevices()) {
                 if (!wp) leaveDevices(hwnd);
                 else PostMessageW(hwnd, WM_APP_ESTADO, 0, 0);
@@ -689,7 +751,8 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_DPICHANGED: {
-            deviceDpi = LOWORD(wp) / 96.f;
+            tabDpi = deviceDpi = LOWORD(wp) / 96.f;
+            arrangeTabs();
             backdrop.reset();
             measurements.clear();
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -739,6 +802,9 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             POINT point{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
             POINT client = point;
             ScreenToClient(hwnd, &client);
+            RECT area{};
+            GetClientRect(hwnd, &area);
+            client.y -= stripHeight(area.right);
             if (!page && !settingsOpen && entryBox.Contains(static_cast<REAL>(client.x), static_cast<REAL>(client.y))) {
                 SetFocus(hwnd);
                 HMENU popup = CreatePopupMenu();
@@ -905,7 +971,7 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     copyCode(hwnd, leer_vista().codigo);
                 } else if (elegido == kMenuSalir) {
                     if (leer_sesion().rol != Rol::Ninguno &&
-                        MessageBoxW(hwnd, L"Hay una sesión de asistencia en curso. Si salís, se corta.\n\n¿Salir igual?",
+                        MessageBoxW(hwnd, L"Si salís, se cortan todas las conexiones de asistencia.\n\n¿Salir igual?",
                                     L"Kairos Remote", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return 0;
                     saliendo = true;
                     PostMessageW(hwnd, WM_CLOSE, 0, 0);
@@ -924,7 +990,11 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (enBandeja) tray(hwnd, NIM_DELETE);
             enBandeja = false;
             watchClipboard(hwnd, EstadoSesion{});
-            terminar_sesion();
+            terminar_sesiones();
+            localBar.update({});
+            requestNotice.update({});
+            for (auto& entry : views) entry.second->closeWindows();
+            views.clear();
             PostQuitMessage(0);
             return 0;
         default:
@@ -1133,6 +1203,7 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
         error_y_salir(L"No se pudo crear la ventana.");
         return 3;
     }
+    g_principal = hwnd;
     destinationPassword = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_PASSWORD | ES_AUTOHSCROLL,
                                           0, 0, 0, 0, hwnd, nullptr, instancia, nullptr);
     if (!destinationPassword) { error_y_salir(L"No se pudo crear el campo de contraseña."); return 3; }
@@ -1145,14 +1216,23 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
     if (!background || !enBandeja) ShowWindow(hwnd, SW_SHOWMAXIMIZED);
     UpdateWindow(hwnd);
 
-    g_principal = hwnd;
     if (!iniciar_trabajador(g_config, hwnd, WM_APP_ESTADO)) error_y_salir(L"No se pudo iniciar la conexión.");
     if (!iniciar_sesiones(g_sesiones, hwnd, WM_APP_SESION)) error_y_salir(L"No se pudo iniciar el servicio de sesiones.");
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
-        if (chatWindow && IsDialogMessageW(chatWindow, &m)) continue;
-        if (progressWindow && IsDialogMessageW(progressWindow, &m)) continue;
+        if (m.message == WM_KEYDOWN && (m.hwnd == hwnd || IsChild(hwnd, m.hwnd))) {
+            const auto it = views.find(activeTab);
+            const bool inViewer = it != views.end() && m.hwnd == it->second->g_visor;
+            if (tabShortcut(m.wParam, GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, inViewer)) continue;
+        }
+        bool handled = false;
+        for (const auto& entry : views) {
+            auto ui = entry.second;
+            if ((ui->chatWindow && IsDialogMessageW(ui->chatWindow, &m)) ||
+                (ui->progressWindow && IsDialogMessageW(ui->progressWindow, &m))) { handled = true; break; }
+        }
+        if (handled) continue;
         if (m.hwnd == destinationPassword && m.message == WM_KEYDOWN &&
             (m.wParam == VK_RETURN || m.wParam == VK_TAB || m.wParam == VK_ESCAPE || m.wParam == VK_F2)) {
             SetFocus(hwnd);

@@ -85,7 +85,16 @@ class MensajesTests(SimpleTestCase):
 
     def test_hello_y_welcome(self):
         token = bytes(range(32))
-        self.assertEqual(p.leer_hello(p.hello(token, '0.1.0')), (1, token, '0.1.0'))
+        self.assertEqual(p.leer_hello(p.hello(token, '0.1.0')), (1, token, '0.1.0', 0))
+        self.assertEqual(p.leer_hello(p.hello(token, capabilities=3))[-1], p.KR_CAP_MULTI_SESSION)
+        for value in (b'x', 2**32):
+            with self.assertRaises(p.ErrorProtocolo):
+                p.leer_hello(p.hello(token) + p.codificar((4, value)))
+        with self.assertRaises(p.ErrorProtocolo):
+            p.leer_hello(p.hello(token) + b'\x25' + bytes(4))
+        for bad in (-1, 2**32, '1'):
+            with self.assertRaises(ValueError):
+                p.hello(token, capabilities=bad)
         for mala in [p.hello(bytes(32)), p.hello(token[:31]), p.codificar((1, 1))]:
             with self.assertRaises(ErrorProtocolo):
                 p.leer_hello(mala)

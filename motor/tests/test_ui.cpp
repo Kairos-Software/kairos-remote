@@ -222,7 +222,7 @@ void testPreferences() {
     CHECK(fieldBox[nameField].GetBottom() <= applyBox.Y && applyBox.GetBottom() <= 600);
     auto key = [](WPARAM code) { SendMessageW(g_principal, WM_KEYDOWN, code, 0); };
     auto click = [](const RectF& box) {
-        SendMessageW(g_principal, WM_LBUTTONUP, 0, MAKELPARAM(static_cast<int>(box.X + 4), static_cast<int>(box.Y + 4)));
+        SendMessageW(g_principal, WM_LBUTTONUP, 0, MAKELPARAM(static_cast<int>(box.X + 4), static_cast<int>(box.Y + 4) + stripHeight(1366)));
     };
     key(VK_TAB);
     CHECK(focused == applyFocus);
@@ -506,6 +506,149 @@ void testDevicePage() {
     page = 0;
     CHECK(!showingDevices());
 }
+void testTabs() {
+    const uint32_t code = 111222333;
+    CHECK(tabName(code, L"Taller", L"PC") == L"Taller");
+    CHECK(tabName(code, L"", L"PC") == L"PC");
+    CHECK(tabName(code, L"", L"") == L"111 222 333");
+    CHECK(layoutTabs(0, 1, 0, 0).slots.empty() && !hasTechnicians());
+    tabs = {{1, code, L"Caja central", {}, Rol::Viendo}, {2, 222333444, L"Recepción", {}, Rol::Pidiendo},
+            {3, 333444555, L"Depósito", L"El otro equipo terminó la sesión.", Rol::Ninguno}};
+    CHECK(hasTechnicians());
+    auto layout = layoutTabs(800, 1, 0, 0);
+    CHECK(layout.slots.size() == 3 && !layout.next.Width && layout.height == 54);
+    CHECK(hitTab(layout, -1, 7).action == TabAction::None);
+    CHECK(hitTab(layout, 15, 15).id == 0);
+    for (const auto& slot : layout.slots) {
+        CHECK(hitTab(layout, slot.box.X + 3, 15).id == slot.id);
+        CHECK(hitTab(layout, slot.close.X + 3, 15).action == TabAction::Close);
+    }
+    auto dialog = CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(230), g_principal, closeProc, 0);
+    CHECK(dialog && GetDlgItem(dialog, 231) && GetDlgItem(dialog, 232) && GetDlgItem(dialog, IDCANCEL));
+    CHECK(!IsWindowEnabled(GetDlgItem(dialog, 232)));
+    DestroyWindow(dialog);
+    CHECK(!tabShortcut(VK_TAB, true, false, true) && !tabShortcut('W', true, false, true));
+    CHECK(!tabShortcut(VK_TAB, false, false, false));
+    CHECK(tabShortcut(VK_TAB, true, false, false) && activeTab == 1);
+    CHECK(tabShortcut(VK_TAB, true, true, false) && !activeTab);
+    Vista demo;
+    savedName = L"SOPORTE-DEMO";
+    demo.codigo = 456123789;
+    demo.estado = Estado::EnLinea;
+    settingsOpen = false;
+    page = 0;
+    feedback.clear();
+    target.clear();
+    auto home = [&](HDC dc, int w, int h) {
+        const int top = stripHeight(w);
+        Surface content;
+        CHECK(content.create(dc, w, h-top));
+        dibujar(content.dc, w, h-top, &demo);
+        BitBlt(dc, 0, top, w, h-top, content.dc, 0, 0, SRCCOPY);
+        content.reset();
+        drawStrip(dc, w, tabScale(w));
+    };
+    render(1280, 720, L"053-inicio", [&](HDC dc) { home(dc, 1280, 720); });
+    selectTab(1);
+    wchar_t title[128]{};
+    GetWindowTextW(g_principal, title, 128);
+    CHECK(std::wstring(title) == L"Caja central · Kairos Remote");
+    auto ui = std::make_shared<SessionUI>();
+    ui->viewerGeneration = 1;
+    ui->peerLabel = tabs[0].name;
+    EstadoSesion state;
+    state.rol = Rol::Viendo;
+    state.otro = code;
+    state.generation = 1;
+    state.features = KR_FEATURES_KNOWN;
+    state.permisos = kSessionPermissions;
+    state.screens.count = 2;
+    state.screens.selected = 1;
+    CHECK(ui->createViewer(state) && GetParent(ui->g_visor) == g_principal);
+    views[1] = ui;
+    arrangeTabs();
+    RECT child{};
+    GetClientRect(ui->g_visor, &child);
+    CHECK(child.right == 1366 && child.bottom == 715 - stripHeight(1366));
+    CHECK(GetWindowLongW(ui->g_visor, GWL_STYLE) & WS_VISIBLE);
+    render(1280, 720, L"053-sesion", [&](HDC dc) {
+        const int top = stripHeight(1280), h = 720 - top;
+        Surface content;
+        CHECK(content.create(dc, 1280, h));
+        // Imagen de prueba generada localmente, sin capturar el escritorio real.
+        savedName = L"CAJA-CENTRAL";
+        demo.codigo = code;
+        dibujar(content.dc, 1280, h - 52, &demo);
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = 1280;
+        info.bmiHeader.biHeight = -(h - 52);
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        ui->visible.width = 1280;
+        ui->visible.height = h - 52;
+        ui->visible.pixels.resize(1280 * (h - 52) * 4);
+        SelectObject(content.dc, content.previous);
+        CHECK(GetDIBits(dc, content.bmp, 0, h - 52, ui->visible.pixels.data(), &info, DIB_RGB_COLORS));
+        SelectObject(content.dc, content.bmp);
+        ui->dibujarVisor(content.dc, 1280, static_cast<REAL>(h), &state);
+        CHECK(ui->viewerHome.Width && ui->viewerHome.X > 0);
+        BitBlt(dc, 0, top, 1280, h, content.dc, 0, 0, SRCCOPY);
+        content.reset();
+        drawStrip(dc, 1280, 1);
+    });
+    selectTab(3);
+    CHECK(!(GetWindowLongW(ui->g_visor, GWL_STYLE) & WS_VISIBLE));
+    ui->closeWindows();
+    views.clear();
+    render(800, 600, L"053-terminada", [&](HDC dc) {
+        drawWaiting(dc, 800, 600, tabs[2], 1);
+        drawStrip(dc, 800, 1);
+        CHECK(reconnectBox.Width && closeTabBox.Width && !reconnectBox.IntersectsWith(closeTabBox));
+    });
+    CHECK(tabShortcut('W', true, false, false) && activeTab == 2);
+    tabs[0].role = Rol::Ninguno;
+    closeTab(2);
+    CHECK(activeTab == 1 && !hasTechnicians());
+    closeTab(1);
+    CHECK(!activeTab && tabs.empty());
+    for (uint32_t i = 1; i <= 16; ++i)
+        tabs.push_back({i, code + i, L"Oficina " + std::to_wstring(i), {}, Rol::Viendo});
+    for (REAL dpi : {1.f, 1.5f}) {
+        layout = layoutTabs(800, dpi, 0, 16);
+        CHECK(layout.first > 0 && layout.slots.back().id == 16);
+        CHECK(layout.height == 54 * dpi && layout.next.GetRight() <= 800);
+        for (const auto& slot : layout.slots)
+            CHECK(slot.box.Width >= 148 * dpi && slot.box.GetRight() <= layout.next.X);
+        CHECK(hitTab(layout, layout.previous.X + 2, 20).action == TabAction::Previous);
+        CHECK(hitTab(layout, layout.next.X + 2, 20).action == TabAction::Next);
+    }
+    savedName = L"SOPORTE-DEMO";
+    firstTab = 4;
+    render(800, 600, L"053-muchas", [&](HDC dc) { home(dc, 800, 600); });
+    tabs.clear();
+    firstTab = 0;
+    savedName.clear();
+    Notice bar;
+    bar.modoAviso = 2;
+    state.rol = Rol::Compartiendo;
+    state.quien = L"111 222 333 · SOPORTE";
+    bar.people.push_back(state);
+    render(790, 66, L"aviso-uno", [&](HDC dc) { bar.dibujarAviso(dc, 790, 66); });
+    CHECK(bar.avisoSi.Width && bar.avisoOcultar.Width && bar.actions.empty());
+    state.generation = 2;
+    state.quien = L"222 333 444 · RECEPCIÓN";
+    bar.people.push_back(state);
+    state.generation = 3;
+    state.quien = L"333 444 555 · ADMINISTRACIÓN";
+    bar.people.push_back(state);
+    render(790, 188, L"053-barra", [&](HDC dc) { bar.dibujarAviso(dc, 790, 188); });
+    CHECK(bar.actions.size() == 9 && bar.avisoSi.Width && !bar.avisoOcultar.Width);
+    for (size_t i = 0; i < 3; ++i) {
+        const auto& button = bar.actions[i*3];
+        CHECK(button.id == i + 1 && button.type == 1 && button.box.GetBottom() <= 188);
+    }
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -522,17 +665,18 @@ int main(int argc, char** argv) {
                                   nullptr, nullptr, wc.hInstance, nullptr);
     CHECK(g_principal);
     {
-        HWND chat = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(200), g_principal, chatProc, 0);
+        SessionUI ui;
+        HWND chat = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(200), g_principal, SessionUI::chatProc, reinterpret_cast<LPARAM>(&ui));
         CHECK(chat && SendDlgItemMessageW(chat, 202, EM_GETLIMITTEXT, 0, 0) == 2000);
-        appendChat(chat, L"Yo · prueba");
-        appendChat(chat, L"Remoto · <hola>");
+        ui.appendChat(chat, L"Yo · prueba");
+        ui.appendChat(chat, L"Remoto · <hola>");
         wchar_t history[128]{};
         GetDlgItemTextW(chat, 201, history, 128);
         CHECK(std::wstring(history) == L"Yo · prueba\r\nRemoto · <hola>\r\n");
         DestroyWindow(chat);
-        HWND progress = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(210), g_principal, progressProc, 0);
+        HWND progress = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(210), g_principal, SessionUI::progressProc, reinterpret_cast<LPARAM>(&ui));
         CHECK(progress && GetDlgItem(progress, 215));
-        CHECK(progressText({L"uno", L"Enviando", 200, 100, 1, GetTickCount64()}).find(L"50%") != std::wstring::npos);
+        CHECK(ui.progressText({L"uno", L"Enviando", 200, 100, 1, GetTickCount64()}).find(L"50%") != std::wstring::npos);
         DestroyWindow(progress);
         HWND note = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(220), g_principal, noteProc, 0);
         CHECK(note && SendDlgItemMessageW(note, 222, EM_GETLIMITTEXT, 0, 0) == 2000);
@@ -592,6 +736,8 @@ int main(int argc, char** argv) {
     testPreferences();
     testPaste();
     testDevicePage();
+    registrarVentanasSesion(wc.hInstance);
+    testTabs();
     {  // Entrada 050: con el ícono en la bandeja, cerrar oculta la ventana y la app sigue conectada.
         discardPreferences();
         settingsOpen = false;

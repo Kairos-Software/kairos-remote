@@ -255,17 +255,22 @@ def recortar_utf8(texto: str, maximo: int) -> str:
 
 # ---- Mensajes ------------------------------------------------------------------------
 
+KR_CAP_MULTI_SESSION = 1
+
+
 def leer_hello(carga: bytes):
-    """(versión del protocolo, token de 32 bytes, versión de la app)."""
-    c = campos(carga)
+    """(versión del protocolo, token de 32 bytes, versión de la app, capacidades conocidas)."""
+    c = campos(carga, enteros=(4,))
     token = _bytes(c, 2)
     if len(token) != TAM_TOKEN or not any(token):
         raise ErrorProtocolo('token inválido')
-    return _entero(c, 1), token, _texto(c, 3, 32)
+    return _entero(c, 1), token, _texto(c, 3, 32), _entero(c, 4) & KR_CAP_MULTI_SESSION
 
 
-def hello(token: bytes, version_app: str = '', version=VERSION) -> bytes:
-    return codificar((1, version), (2, token), (3, version_app))
+def hello(token: bytes, version_app: str = '', version=VERSION, capabilities=0) -> bytes:
+    if not isinstance(capabilities, int) or not 0 <= capabilities < 2**32:
+        raise ValueError('capacidades inválidas')
+    return codificar((1, version), (2, token), (3, version_app), (4, capabilities))
 
 
 def welcome(codigo: int, ping: int) -> bytes:
@@ -323,8 +328,9 @@ def leer_aceptacion(carga: bytes):
     return sesion, permisos, plataforma, _entero(c, 4) & FUNCIONES_CONOCIDAS
 
 
-def aceptacion(sesion: bytes, permisos: int, plataforma: int = 0, funciones: int = 0) -> bytes:
-    return codificar((1, sesion), (2, permisos), (3, int(plataforma)), (4, funciones))
+def aceptacion(sesion: bytes, permisos: int, plataforma: int = 0, funciones: int = 0, nombre='') -> bytes:
+    return codificar((1, sesion), (2, permisos), (3, int(plataforma)), (4, funciones),
+                     (5, recortar_utf8(nombre, 128)))
 
 
 def leer_rechazo(carga: bytes):

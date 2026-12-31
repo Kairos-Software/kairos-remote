@@ -4,7 +4,15 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 052 · Claude (con ChatGPT/Codex) · 2026-12-30
+**Actualizado:** entrada 053 · Claude (con ChatGPT/Codex) · 2026-12-31
+
+**Novedad 053 (Windows 0.8.0):**
+- **Varias conexiones a la vez:** técnico de varios equipos, en cadena (A→B→C) y un equipo asistido por varios técnicos. Tope de 16 por equipo; no se abren dos sesiones del mismo técnico al mismo equipo. Cada sesión tiene sus permisos, chat, archivos, monitor, privacidad y nota; cortar una no afecta a las otras.
+- **Pestañas dentro de la ventana principal:** «Inicio» fija y una por equipo (alias, nombre o ID; punto de estado; X). La sesión terminada queda en su pestaña con el motivo, «Reconectar» y «Cerrar pestaña». Ctrl+Tab, Ctrl+W y clic medio fuera del visor. Cerrar la ventana con conexiones abiertas ofrece cortarlas, seguir en la bandeja o cancelar.
+- **Barra del asistido:** una fila por técnico, con Chat, Archivos y Cortar, más «Cortar todas».
+- **Compatibilidad:** HELLO campo 4 `capabilities` (`KR_CAP_MULTI_SESSION = 1`). El relay solo abre varias sesiones a quien lo anuncia; Windows 0.7.0 o anterior y Android 0.5.0 siguen con una sesión y el «ocupado» de siempre. SESSION_ACCEPT campo 5 lleva el nombre del equipo aceptado, solo después del consentimiento y solo al técnico multisesión.
+- **Etapas que siguen (lista del propietario):** 0.8.1 portapapeles directo de texto e imágenes; 0.8.2 gestor de archivos de dos paneles; 0.8.3 copiar y pegar archivos con el portapapeles. Después, la etapa C (servicio de Windows).
+
 
 **Novedad 052 (Windows 0.7.0, etapa B):**
 - **Varios monitores:** el asistido manda su lista de pantallas y el técnico elige «Pantalla 1 / 2 / … / Todas». La captura, el control (`MOUSEEVENTF_VIRTUALDESK`) y el puntero siguen al monitor elegido. Con un monitor, todo igual que antes.
@@ -182,7 +190,7 @@
 - Instalación por usuario sin elevación (039).
 
 **Próximo paso:**
-1. Que el propietario pruebe Windows 0.7.0 entre dos PC (archivos, chat, nota, monitores, privacidad, bloquear y cerrar sesión), asigne dueño a los clientes existentes y pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
+1. Seguir con la 0.8.1 (portapapeles directo de texto e imágenes, entrada 053). Que el propietario pruebe Windows 0.8.0 con dos o tres PC (pestañas, varias conexiones, cadena A→B→C, dos técnicos en un equipo) y 0.7.0 (archivos, chat, nota, monitores, privacidad, bloquear y cerrar sesión), asigne dueño a los clientes existentes y pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
 2. Que el propietario pruebe la 0.5.6 con dos PC y pase una captura de la barra del visor (resolución, Mbps y FPS). Si con eso todavía no alcanza, el paso siguiente es la conexión directa en la misma red (LAN) y después UDP.
 3. Llevar el flujo a Android (VIDEO_ACK, CURSOR, codificador por hardware) y seguir la lista del propietario (entrada 041):
    - portapapeles de texto y archivos;
@@ -2351,3 +2359,20 @@ Despliegue (pedido del propietario), en 7c8e07d:
 - Respaldo `20261230-042553` (18 tablas), sin migraciones.
 - Se reiniciaron gunicorn y el relay (el relay cambió): las sesiones en curso se cortaron y las apps se reconectan solas. Servicios activos, `/salud/` ok, el 8443 responde con TLS 1.3 y sigue en firewalld.
 - Descargas sirve Windows 0.7.0 (`d4c73ce2…` x86 y `b7a36252…` x64), con los hashes de lo descargado iguales a los locales.
+
+
+## 053 · Claude (con ChatGPT/Codex) · Windows 0.8.0: varias conexiones a la vez y pestañas
+Pedido del usuario: permitir conectarse a varios equipos al mismo tiempo, en cadena (desde un equipo controlado conectarse a otro) y sin restricción; cada conexión en una pestaña dentro del programa principal, con el nombre del equipo, como AnyDesk. Primera de cuatro etapas acordadas (0.8.0 pestañas y varias conexiones; 0.8.1 portapapeles directo; 0.8.2 gestor de archivos de dos paneles; 0.8.3 archivos por portapapeles), cada una probada y publicada por separado.
+Decisiones del propietario: aprobó la lista y el orden de las cuatro etapas («Sí, arrancá»).
+Cambios y archivos (Codex, en una copia aparte; revisado e integrado por Claude):
+- Protocolo: HELLO campo 4 `capabilities` (`KR_CAP_MULTI_SESSION = 1`) y SESSION_ACCEPT campo 5 (nombre del equipo, puesto por el relay tras aceptar y solo para técnicos multisesión). `motor/proto/kairos.proto`, `kairos.options`, `motor/include/kairos/kairos.h`, `motor/src/messages.cpp`, `relay/protocolo.py`, `motor/PROTOCOLO.md`.
+- Relay (`relay/servidor.py`): `Conexion.sesiones` (conjunto) y `Conexion.multi`. Sin la capacidad, una sesión como antes; con ella, hasta 16 (`MAX_SESIONES_POR_CONEXION`), sin repetir el par técnico→receptor. Límites de INPUT, flujo y escritorio por sesión, con un techo por conexión de 4 veces el anterior. La desconexión termina todas las sesiones de esa conexión. Pruebas nuevas en `relay/tests/test_multi.py`.
+- Windows 0.8.0: `sesion.cpp/.h` con una colección de sesiones (captura, codificador, decodificador, flujo, archivos, chat, entrada y portapapeles por sesión; privacidad con vigilancia por técnico); `tabs.inc` (tira de pestañas) y `notice.inc` (barra del asistido con varios técnicos) nuevos; visor como ventana hija por sesión en `sesion_ui.inc`; cambios en `principal.cpp`, `home.inc`, `equipos.inc`, `session_tools.inc`, `transfer_worker.inc`, `desktop.inc`, `clipboard.inc`. Versión en `marca.rc`, `motor/CMakeLists.txt`, `installation.cpp` y `test_install.cpp`.
+- Pruebas: `motor/tests/test_ui.cpp` (pestañas, 800 × 600, 150 %, atajos, barra con 3 técnicos), `test_control.cpp` (relay simulado con dos pedidos y uno entrante, cierre selectivo, entrada aislada, dos técnicos con privacidad), `test_messages.cpp`.
+- Documentación: `app_windows/README.md`, `relay/README.md`, `docs/PLAN-INTEGRACION.md`, sección «053 · Pestañas» de `diseno_kairos_remote/GUIA-INTERFAZ.md` con vistas previas en `diseno_kairos_remote/ventanas/053-*.png`.
+Pruebas ejecutadas y resultado real: antes de empezar, el último `probar-todo.ps1` (sobre 7c8e07d, sin cambios de código después) dio `TODO OK`. Con lo integrado, `probar-todo.ps1` → `TODO OK` (24 pasos). Panel `Ran 250 tests … OK`; Android `40 pruebas, 0 fallas` y `Ran 12 tests … OK`; los cuatro motores `100% tests passed, 0 tests failed out of 11`, compatibles con Vista y 7. En la copia de Codex, `app` e `instalacion` fallaron por DPAPI («error de Windows 2»), como en 051 y 052; en la copia principal pasan. Durante el trabajo de Codex el PostgreSQL de desarrollo entró en recuperación y volvió solo.
+Límites, riesgos o pendientes:
+- Sin probar con dos o tres PC reales: A→B→C, dos técnicos en un equipo, dos visores, CPU y memoria con varias capturas, pantalla completa, DPI, bandeja, reconexión y notas; tampoco contra Windows 0.7.0 y Android 0.5.0 reales (sí con el relay simulado y las pruebas de Android).
+- Cada sesión del asistido tiene su propia captura y codificador: con varios técnicos se multiplica el uso de CPU.
+- La reconexión desde la pestaña no conserva la contraseña escrita a mano.
+Próximo paso: 0.8.1, portapapeles directo de texto e imágenes (Ctrl+C / Ctrl+V entre los equipos, en los dos sentidos, con permiso de control y opción «Permitir portapapeles»).

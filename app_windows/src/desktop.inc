@@ -1,17 +1,17 @@
 // Entrada 052. Se incluye en sesion.cpp. Todos los cambios de sesión usan g->cs.
-bool queue_desktop(uint8_t type, kr_msg_desktop m) {
-    std::memcpy(m.session_id, g->sesion, sizeof m.session_id);
+bool queue_desktop(Session* ctx, uint8_t type, kr_msg_desktop m) {
+    std::memcpy(m.session_id, ctx->sesion, sizeof m.session_id);
     uint8_t buf[KR_MAX_DESKTOP_PAYLOAD];
     size_t n = 0;
     if (kr_msg_encode_desktop(type, &m, buf, sizeof buf, &n) != KR_OK) return false;
-    encolar(armar_trama(type, buf, n));
+    encolar(ctx, armar_trama(type, buf, n));
     return true;
 }
 
-void desktop_result(uint8_t type, uint32_t op) {
+void desktop_result(Session* ctx, uint8_t type, uint32_t op) {
     kr_msg_desktop reply{};
     reply.op = op;
-    queue_desktop(type, reply);
+    queue_desktop(ctx, type, reply);
 }
 
 #ifndef KAIROS_TEST_CAPTURE
@@ -27,8 +27,8 @@ BOOL CALLBACK collect_screen(HMONITOR monitor, HDC, LPRECT, LPARAM context) {
 }
 #endif
 
-void refresh_screens() {
-    auto& list = g->vista.screens;
+void refresh_screens(Session* ctx) {
+    auto& list = ctx->vista.screens;
     const uint32_t revision = list.revision + 1;
     list = {};
     list.revision = revision ? revision : 1;
@@ -38,20 +38,20 @@ void refresh_screens() {
     list.monitors[0] = {0, 0, 1280, 720};
     list.monitors[1] = {-1280, -80, 0, 640};
     list.count = 2;
-    g->desktop = {-1280, -80, 1280, 720};
+    ctx->desktop = {-1280, -80, 1280, 720};
 #else
-    g->desktop = virtual_desktop();
+    ctx->desktop = virtual_desktop();
     if (!EnumDisplayMonitors(nullptr, nullptr, collect_screen, reinterpret_cast<LPARAM>(&list)) || !list.count) {
         list.count = 1;
         list.monitors[0] = {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
     }
 #endif
-    g->area = list.monitors[0];
-    ++g->captureRevision;
-    if (desktop_allowed(g->vista, KR_FRAME_MONITORS) && !queue_desktop(KR_FRAME_MONITORS, list)) {
+    ctx->area = list.monitors[0];
+    ++ctx->captureRevision;
+    if (desktop_allowed(ctx->vista, KR_FRAME_MONITORS) && !queue_desktop(ctx, KR_FRAME_MONITORS, list)) {
         // Una disposición fuera de los límites del protocolo invalida la lista anterior del visor.
         list.count = 1;
-        queue_desktop(KR_FRAME_MONITORS, list);
+        queue_desktop(ctx, KR_FRAME_MONITORS, list);
     }
 }
 
@@ -165,74 +165,99 @@ struct PrivacyCover {
 };
 #endif
 
+// Una única cubierta física. Los plazos y las respuestas pertenecen a cada técnico.
 unsigned __stdcall privacy_worker(void*) {
     bool available = false;
+    bool idle = false;
     {
         PrivacyCover cover;
         available = cover.start();
-        bool reported = false;
-        DWORD last = GetTickCount();
-        while (available && !privacy_expired(GetTickCount(), last) &&
+        DWORD lastCheck = GetTickCount();
+        while (available && !privacy_expired(GetTickCount(), lastCheck) &&
                WaitForSingleObject(g->privacyStop, 0) == WAIT_TIMEOUT) {
-            // SendInput puede estar esperando un gancho de este hilo mientras tiene tomado g->cs.
+            // SendInput puede estar esperando un gancho mientras tiene tomado g->cs.
             if (TryEnterCriticalSection(&g->cs)) {
-                const bool allowed = g->vista.rol == Rol::Compartiendo && desktop_allowed(g->vista, KR_FRAME_PRIVACY) &&
-                                     g->config.options.privacyMode && WaitForSingleObject(g->privacyStop, 0) == WAIT_TIMEOUT;
-                last = g->privacyLast;
-                if (allowed && !reported) {
-                    desktop_result(KR_FRAME_PRIVACY, KR_PRIVACY_ON);
-                    reported = true;
+                lastCheck = GetTickCount();
+                bool any = false;
+                for (auto& item : g->sessions) {
+                    auto* ctx = item.get();
+                    if (!ctx->privacyRequested) continue;
+                    if (privacy_expired(lastCheck, ctx->privacyLast)) {
+                        ctx->privacyRequested = false;
+                        ctx->vista.privacy = KR_PRIVACY_OFF;
+                        desktop_result(ctx, KR_FRAME_PRIVACY, KR_PRIVACY_OFF);
+                    } else {
+                        any = true;
+                        if (ctx->vista.privacy != KR_PRIVACY_ON) {
+                            ctx->vista.privacy = KR_PRIVACY_ON;
+                            desktop_result(ctx, KR_FRAME_PRIVACY, KR_PRIVACY_ON);
+                        }
+                    }
                 }
                 LeaveCriticalSection(&g->cs);
-                if (!allowed || privacy_expired(GetTickCount(), last)) break;
+                if (!any) { idle = true; break; }
             }
             MsgWaitForMultipleObjects(1, &g->privacyStop, FALSE, 50, QS_ALLINPUT);
             MSG msg{};
             for (int i = 0; i < 32 && PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE); ++i)
                 DispatchMessageW(&msg);
             available = cover.healthy();
-            // El escritorio seguro (Ctrl+Alt+Supr, bloqueo o UAC) cancela el modo.
             if (!cover.on_user_desktop()) break;
         }
     }
     Bloqueo lock(&g->cs);
-    // La cubierta y los ganchos ya se liberaron. Una reactivación puede llegar apenas
-    // se envía OFF, antes de que Windows señale el fin del hilo.
+    // Si llegó ENABLE al retirar la última cubierta, iniciar otra para ese pedido.
+    if (idle) {
+        for (auto& item : g->sessions) if (item->privacyRequested) {
+            HANDLE replacement = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, privacy_worker, nullptr, 0, nullptr));
+            if (replacement) {
+                CloseHandle(g->privacyThread);
+                g->privacyThread = replacement;
+                return 0;
+            }
+            available = false;
+            break;
+        }
+    }
     g->privacyRunning = false;
-    if (g->vista.rol == Rol::Compartiendo && desktop_allowed(g->vista, KR_FRAME_PRIVACY)) {
-        const bool stopped = WaitForSingleObject(g->privacyStop, 0) == WAIT_OBJECT_0;
-        desktop_result(KR_FRAME_PRIVACY, !g->config.options.privacyMode ? KR_PRIVACY_DENIED :
-                       available || stopped ? KR_PRIVACY_OFF : KR_PRIVACY_UNAVAILABLE);
+    for (auto& item : g->sessions) {
+        auto* ctx = item.get();
+        if (!ctx->privacyRequested) continue;
+        ctx->privacyRequested = false;
+        ctx->vista.privacy = KR_PRIVACY_OFF;
+        desktop_result(ctx, KR_FRAME_PRIVACY, available ? KR_PRIVACY_OFF : KR_PRIVACY_UNAVAILABLE);
     }
     return 0;
 }
 
-void privacy_request(uint32_t op) {
+void privacy_request(Session* ctx, uint32_t op) {
     if (op == KR_PRIVACY_DISABLE) {
-        SetEvent(g->privacyStop);
-        if (!g->privacyRunning)
-            desktop_result(KR_FRAME_PRIVACY, KR_PRIVACY_OFF);
+        ctx->privacyRequested = false;
+        ctx->vista.privacy = KR_PRIVACY_OFF;
+        desktop_result(ctx, KR_FRAME_PRIVACY, KR_PRIVACY_OFF);
         return;
     }
     if (op != KR_PRIVACY_ENABLE && op != KR_PRIVACY_KEEPALIVE) return;
-    g->privacyLast = GetTickCount();
-    if (op == KR_PRIVACY_KEEPALIVE) return;  // nunca vuelve a activar el modo
+    ctx->privacyLast = GetTickCount();
+    if (op == KR_PRIVACY_KEEPALIVE) return;
     if (!g->config.options.privacyMode) {
-        desktop_result(KR_FRAME_PRIVACY, KR_PRIVACY_DENIED);
+        desktop_result(ctx, KR_FRAME_PRIVACY, KR_PRIVACY_DENIED);
         return;
     }
+    ctx->privacyRequested = true;
     if (g->privacyRunning) return;
     if (g->privacyThread) CloseHandle(g->privacyThread);
     ResetEvent(g->privacyStop);
     g->privacyThread = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, privacy_worker, nullptr, 0, nullptr));
     g->privacyRunning = g->privacyThread != nullptr;
     if (g->privacyRunning) return;
-    desktop_result(KR_FRAME_PRIVACY, KR_PRIVACY_UNAVAILABLE);
+    ctx->privacyRequested = false;
+    desktop_result(ctx, KR_FRAME_PRIVACY, KR_PRIVACY_UNAVAILABLE);
 }
 
-void receive_desktop(uint8_t type, const kr_msg_desktop& m) {
-    auto& state = g->vista;
-    if (!desktop_allowed(state, type) || std::memcmp(m.session_id, g->sesion, sizeof m.session_id)) return;
+void receive_desktop(Session* ctx, uint8_t type, const kr_msg_desktop& m) {
+    auto& state = ctx->vista;
+    if (!desktop_allowed(state, type) || std::memcmp(m.session_id, ctx->sesion, sizeof m.session_id)) return;
     if (state.rol == Rol::Viendo) {
         if (m.op == KR_MONITOR_LIST) state.screens = m;
         else if (m.op >= KR_PRIVACY_OFF && m.op <= KR_PRIVACY_DENIED) state.privacy = m.op;
@@ -243,21 +268,21 @@ void receive_desktop(uint8_t type, const kr_msg_desktop& m) {
     if (type == KR_FRAME_MONITORS) {
         if (m.op != KR_MONITOR_SELECT || !valid_selection(state.screens, m.selected, m.revision)) return;
         if (state.screens.selected != m.selected) {
-            g->injected.release(inject);
-            g->deferredInput.clear();
+            ctx->injected.release([ctx](const kr_msg_input& key) { inject(ctx, key); });
+            ctx->deferredInput.clear();
             state.screens.selected = m.selected;
-            g->area = m.selected ? state.screens.monitors[m.selected - 1] : g->desktop;
-            ++g->captureRevision;
+            ctx->area = m.selected ? state.screens.monitors[m.selected - 1] : ctx->desktop;
+            ++ctx->captureRevision;
         }
-        queue_desktop(type, state.screens);
+        queue_desktop(ctx, type, state.screens);
     } else if (type == KR_FRAME_PRIVACY) {
-        privacy_request(m.op);
+        privacy_request(ctx, m.op);
     } else if (m.op == KR_SYSTEM_LOCK || m.op == KR_SYSTEM_LOGOFF) {
         SetEvent(g->privacyStop);
         bool ok = false;
 #ifndef KAIROS_TEST_CAPTURE
         ok = (m.op == KR_SYSTEM_LOCK ? LockWorkStation() : ExitWindowsEx(EWX_LOGOFF, 0)) != FALSE;
 #endif
-        desktop_result(type, !ok ? KR_SYSTEM_FAILED : m.op == KR_SYSTEM_LOCK ? KR_SYSTEM_LOCKED : KR_SYSTEM_LOGGING_OFF);
+        desktop_result(ctx, type, !ok ? KR_SYSTEM_FAILED : m.op == KR_SYSTEM_LOCK ? KR_SYSTEM_LOCKED : KR_SYSTEM_LOGGING_OFF);
     }
 }

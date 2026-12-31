@@ -1,6 +1,6 @@
 # App de Windows · Kairos Remote
 
-Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). La versión 0.7.0 registra el equipo automáticamente y permite asistir por relay a equipos Windows y Android (entrada 039).
+Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). La versión 0.8.0 registra el equipo automáticamente y permite asistir por relay a equipos Windows y Android (entrada 039).
 
 ## Qué hace hoy
 
@@ -22,7 +22,7 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
    - **Recibir asistencia**. El aviso identifica al técnico e indica lo que solicita. «Aceptar» concede los permisos solicitados salvo archivos si no se activó esa opción, «Solo ver» concede únicamente la imagen y «Rechazar» o Esc cancela. La barra roja permite finalizar la sesión incluso con acceso por contraseña. El modo privacidad la cubre temporalmente en el equipo asistido.
    - **Imagen**. En Windows 8 o posterior se intenta duplicar el monitor principal por DXGI. Si no está disponible, se pierde el acceso o la pantalla está rotada, se usa GDI, también en Vista y 7. Con flujo negociado el cursor viaja por separado. VP8 usa por defecto 30 cuadros/s y 8000 kbps. Se omiten imágenes idénticas y capturas con un envío pendiente. Sin flujo, tras tres segundos sin un cuadro clave se fuerza uno en el próximo cambio. La red decodifica fuera de la interfaz y el visor toma la última imagen disponible con doble búfer.
    - **Control**. El visor descuenta la barra y las bandas negras al calcular las coordenadas. Envía movimiento, botones izquierdo, derecho y medio, rueda y teclas virtuales. Al perder el foco libera las entradas pendientes. El equipo asistido las libera también al cortar la sesión.
-   - **Portapapeles**. Con permiso se comparten los cambios de texto en ambos sentidos durante la sesión, hasta 262144 bytes UTF-8. Esto incluye información sensible que copies mientras está activa. «Solo ver» lo deja desactivado. Copiá el texto después de aceptar. La ventana principal recibe los avisos aunque el visor tenga el foco. Si el registro falla se consulta el número de secuencia. Se reintenta la apertura sin bloquear la interfaz y se difiere el control recibido mientras Windows escribe el texto. No se comparte el contenido previo a la sesión. Android puede impedir la lectura cuando la app está en segundo plano.
+   - **Portapapeles**. Con permiso se comparten los cambios de texto en ambos sentidos durante la sesión, hasta 262144 bytes UTF-8. Esto incluye información sensible que copies mientras está activa. «Solo ver» lo deja desactivado. La ventana principal recibe los avisos aunque el visor tenga el foco. Si el registro falla se consulta el número de secuencia. Se reintenta la apertura sin bloquear la interfaz y se difiere el control recibido mientras Windows escribe el texto. Al conectar, el técnico también puede compartir el texto que ya tenía copiado. El texto recibido de otro equipo no se reenvía al cambiar de pestaña. Android puede impedir la lectura cuando la app está en segundo plano.
 
 | Estado en pantalla | Cuándo |
 |---|---|
@@ -33,6 +33,16 @@ Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es
 | Dado de baja | El panel respondió 403 al alta. Se vuelve a consultar cada 5 minutos |
 | Rechazado | Otra respuesta inesperada (400, 401...). Se reintenta cada 5 minutos |
 | Error local | No se pudo crear o guardar la identidad |
+
+## Varias conexiones y pestañas (0.8.0, entrada 053)
+
+Inicio queda fijo. Conectar desde Inicio o Mis equipos abre y selecciona una pestaña por destino. Si ya hay un pedido o un visor de ese equipo, se selecciona la misma pestaña. El nombre usa el alias, el nombre del equipo o el ID. Un pedido rechazado o una conexión interrumpida conserva el motivo y permite reconectar sin guardar la contraseña anterior.
+
+- Fuera del visor, Ctrl+Tab y Ctrl+Mayús+Tab recorren las pestañas y Ctrl+W cierra la actual. También podés usar la X o el botón central del mouse. El visor envía el teclado al equipo remoto cuando tiene el foco. Su barra permite volver a Inicio. Pantalla completa oculta las pestañas.
+- Al cerrar la ventana con conexiones salientes, elegí cortar las conexiones, seguir en la bandeja o cancelar. Las sesiones entrantes pueden continuar en la bandeja. Salir y cambiar de cuenta terminan todas.
+- Las solicitudes de asistencia se muestran de a una. La barra local identifica a cada técnico y permite cortar por separado o cortar todas. Cada uno tiene sus permisos, monitor, captura VP8, flujo, chat y transferencias. Todos los autorizados para controlar comparten el mouse y el teclado físicos. La privacidad continúa mientras algún técnico autorizado la mantenga activa, con vigilancia de cinco segundos por sesión.
+- Las pestañas en segundo plano conservan los textos recibidos hasta su selección. Windows tiene un único portapapeles físico. El equipo asistido aplica el texto del técnico antes de procesar la entrada pendiente de esa sesión.
+- Con el relay de 053 se admiten hasta 16 sesiones simultáneas entre pedidos y conexiones de ambos roles, incluso en cadena. Los extremos anteriores mantienen una sola sesión. El servicio limita las solicitudes a diez por minuto.
 
 ## Pantallas, privacidad y sistema (0.7.0, entrada 052)
 

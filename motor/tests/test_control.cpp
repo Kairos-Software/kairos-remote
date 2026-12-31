@@ -439,10 +439,10 @@ void test_file_worker() {
     transfer::Progress sending, receiving;
     wait_until([&] { return file_progress(sending, receiving, generation) && sending.complete; });
     CHECK(DeleteFileW(path));
-    terminar_sesion();
+    terminar_sesion(leer_sesion().generation);
     kr_msg_close close{};
     expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
-    SessionId ended{};
+    FinishedSession ended;
     CHECK(take_finished(ended));
 }
 
@@ -536,7 +536,7 @@ void test_desktop_sharing(kr_msg_session_request request) {
             CHECK(next.keyframe && next.sequence > first.sequence);
             InterlockedExchange(&stillCapture, 0);
         }
-        terminar_sesion();
+        terminar_sesion(leer_sesion().generation);
         kr_msg_close close{};
         expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
         CHECK(update_session_options({true, 30, 4000}));
@@ -576,7 +576,7 @@ void test_flow_scaling(kr_msg_session_request request) {
     std::printf("resolución con 1 Mb/s: primer cuadro %u px, mínimo %u px en %u cuadros\n", first, smallest, cuadros);
     CHECK(first == 1280 && smallest == 1280 && cuadros >= 10);
     InterlockedExchange(&movingCapture, 0);
-    terminar_sesion();
+    terminar_sesion(leer_sesion().generation);
     for (;;) {
         CHECK(read_frame(2000, type, body));
         if (type == KR_FRAME_CLOSE || type == 0) break;
@@ -628,7 +628,7 @@ void test_flow_sharing(kr_msg_session_request request) {
         if (type == KR_FRAME_VIDEO) ++despues;
     CHECK(despues == 2);  // el acuse libera la ventana completa
     InterlockedExchange(&movingCapture, 0);
-    terminar_sesion();
+    terminar_sesion(leer_sesion().generation);
     for (;;) {  // descarta lo que quedaba en vuelo hasta el CLOSE
         CHECK(read_frame(2000, type, body));
         if (type == KR_FRAME_CLOSE || type == 0) break;
@@ -734,6 +734,46 @@ void exchange_text(HWND window, const uint8_t* id, bool allowed) {
     fake::fakeEmptyClipboard();
 }
 
+void test_two_technicians(kr_msg_session_request request) {
+    request.features = KR_FEATURE_PRIVACY;
+    request.permissions = KR_PERM_VIEW | KR_PERM_CONTROL;
+    InterlockedExchange(&privacyAvailable, 1);
+    kr_msg_session_accept grants[2]{};
+    uint32_t ids[2]{};
+    for (size_t i = 0; i < 2; ++i) {
+        request.session_id[1] = static_cast<uint8_t>(i + 1);
+        transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);
+        wait_until([&] { return leer_sesiones().size() == i + 1; });
+        ids[i] = leer_sesiones().back().generation;
+        responder_solicitud(3, ids[i]);
+        start_sharing(ids[i]);
+        expect(KR_FRAME_SESSION_ACCEPT, grants[i], kr_msg_decode_session_accept);
+        CHECK(!std::memcmp(grants[i].session_id, request.session_id, 16));
+        kr_msg_desktop m{};
+        std::memcpy(m.session_id, grants[i].session_id, 16);
+        m.op = KR_PRIVACY_ENABLE;
+        transmit(KR_FRAME_PRIVACY, m, [](const kr_msg_desktop* cmd, uint8_t* buf, size_t size, size_t* n) {
+            return kr_msg_encode_desktop(KR_FRAME_PRIVACY, cmd, buf, size, n);
+        });
+        expect(KR_FRAME_PRIVACY, m, [](const uint8_t* buf, size_t size, kr_msg_desktop* result) {
+            return kr_msg_decode_desktop(KR_FRAME_PRIVACY, buf, size, result);
+        });
+        CHECK(m.op == KR_PRIVACY_ON && !std::memcmp(m.session_id, grants[i].session_id, 16));
+    }
+    CHECK(ids[0] != ids[1]);
+    terminar_sesion(ids[0]);
+    kr_msg_close closed{};
+    expect(KR_FRAME_CLOSE, closed, kr_msg_decode_close);
+    CHECK(!std::memcmp(closed.session_id, grants[0].session_id, 16));
+    Sleep(120);
+    EstadoSesion state;
+    CHECK(!leer_sesion(ids[0], state) && leer_sesion(ids[1], state) && state.privacy == KR_PRIVACY_ON);
+    terminar_sesion(ids[1]);
+    expect(KR_FRAME_CLOSE, closed, kr_msg_decode_close);
+    CHECK(!std::memcmp(closed.session_id, grants[1].session_id, 16));
+    InterlockedExchange(&privacyAvailable, 0);
+}
+
 void test_sessions() {
     SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     sockaddr_in a{};
@@ -753,8 +793,84 @@ void test_sessions() {
     CHECK(setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof timeout) == 0);
     kr_msg_hello hello{};
     expect(KR_FRAME_HELLO, hello, kr_msg_decode_hello);
+    CHECK(hello.capabilities == KR_CAP_MULTI_SESSION);
     transmit(KR_FRAME_WELCOME, kr_msg_welcome{localCode, 20}, kr_msg_encode_welcome);
     wait_until([] { return leer_sesion().relay == EstadoRelay::Conectado; });
+
+    // Dos destinos y un pedido entrante comparten el socket. Respuestas en orden inverso.
+    {
+        const auto first = pedir_sesion(123456789, nullptr, 0);
+        const auto second = pedir_sesion(987654321, nullptr, 0);
+        CHECK(first && second && first != second && pedir_sesion(123456789, nullptr, 0) == first);
+        CHECK(!pedir_sesion(1, nullptr, 0));
+        kr_msg_session_request firstRequest{}, b{};
+        expect(KR_FRAME_SESSION_REQUEST, firstRequest, kr_msg_decode_session_request);
+        expect(KR_FRAME_SESSION_REQUEST, b, kr_msg_decode_session_request);
+        CHECK(firstRequest.target_code == 123456789 && b.target_code == 987654321);
+        auto incoming = b;
+        incoming.session_id[0] ^= 1;
+        incoming.target_code = localCode;
+        transmit(KR_FRAME_SESSION_REQUEST, incoming, kr_msg_encode_session_request);
+        kr_msg_session_accept accepted{};
+        std::memcpy(accepted.session_id, b.session_id, 16);
+        accepted.granted_permissions = 7;
+        transmit(KR_FRAME_SESSION_ACCEPT, accepted, kr_msg_encode_session_accept);
+        EstadoSesion state;
+        wait_until([&] { return leer_sesion(second, state) && state.rol == Rol::Viendo; });
+        CHECK(leer_sesiones().size() == 3 && leer_sesion(first, state) && state.rol == Rol::Pidiendo);
+        std::memcpy(accepted.session_id, firstRequest.session_id, 16);
+        transmit(KR_FRAME_SESSION_ACCEPT, accepted, kr_msg_encode_session_accept);
+        wait_until([&] { return leer_sesion(first, state) && state.rol == Rol::Viendo; });
+        constexpr wchar_t local[] = L"Texto local";
+        put_fake_text(local, sizeof local);
+        fake::routeClipboard(window, first);
+        fake::syncClipboard(window);
+        kr_msg_clipboard packet{};
+        expect(KR_FRAME_CLIPBOARD, packet, kr_msg_decode_clipboard);
+        CHECK(!std::memcmp(packet.session_id, firstRequest.session_id, 16));
+        fake::routeClipboard(window, second);
+        CHECK(fake::clip.sequence == fake::sequence && fake::sentTo == first);
+        fake::pasteClipboard(window, second);
+        expect(KR_FRAME_CLIPBOARD, packet, kr_msg_decode_clipboard);
+        CHECK(!std::memcmp(packet.session_id, b.session_id, 16));
+        std::memcpy(packet.session_id, firstRequest.session_id, 16);
+        packet.text = reinterpret_cast<const uint8_t*>("Privado");
+        packet.size = 7;
+        transmit(KR_FRAME_CLIPBOARD, packet, kr_msg_encode_clipboard);
+        const DWORD seq = fake::sequence;
+        wait_until([&] {
+            fake::receiveClipboard(window, first);
+            CHECK(fake::clip.generation == second && fake::sequence == seq);
+            fake::routeClipboard(window, first);
+            if (fake::sequence != seq) return true;
+            fake::routeClipboard(window, second);
+            return false;
+        });
+        fake::routeClipboard(window, second);
+        fake::pasteClipboard(window, second);
+        CHECK(fake::sentSequence != fake::sequence && fake::clip.sequence == fake::sequence);
+        fake::routeClipboard(window, 0);
+        fake::fakeEmptyClipboard();
+        terminar_sesion(first);
+        kr_msg_close closed{};
+        expect(KR_FRAME_CLOSE, closed, kr_msg_decode_close);
+        CHECK(!std::memcmp(closed.session_id, firstRequest.session_id, 16) && !leer_sesion(first, state));
+        kr_msg_input key{};
+        key.kind = KR_INPUT_KEY_DOWN;
+        key.key = 'A';
+        CHECK(!send_input(key, first) && send_input(key, second));
+        expect(KR_FRAME_INPUT, key, kr_msg_decode_input);
+        CHECK(!std::memcmp(key.session_id, b.session_id, 16));
+        terminar_sesiones();
+        expect(KR_FRAME_CLOSE, closed, kr_msg_decode_close);
+        kr_msg_session_reject denied{};
+        expect(KR_FRAME_SESSION_REJECT, denied, kr_msg_decode_session_reject);
+        CHECK(!std::memcmp(denied.session_id, incoming.session_id, 16));
+        FinishedSession finished;
+        CHECK(take_finished(finished) && finished.generation == first && finished.code == 123456789);
+        CHECK(take_finished(finished) && finished.generation == second && finished.code == 987654321 &&
+              !std::memcmp(finished.wire.data(), b.session_id, 16) && leer_sesiones().empty());
+    }
 
     struct SessionCase { uint32_t platform, permissions; };
     const SessionCase cases[] = {{KR_PLATFORM_ANDROID, 1}, {KR_PLATFORM_ANDROID, 7},
@@ -871,9 +987,9 @@ void test_sessions() {
             CHECK(line == L"Hola");
         }
         exchange_text(window, reply.session_id, permissions == 7);
-        terminar_sesion();
-        SessionId ended{};
-        CHECK(take_finished(ended) && !std::memcmp(ended.data(), reply.session_id, 16) && !take_finished(ended));
+        terminar_sesion(leer_sesion().generation);
+        FinishedSession ended;
+        CHECK(take_finished(ended) && !std::memcmp(ended.wire.data(), reply.session_id, 16) && !take_finished(ended));
         CHECK(leer_sesion().platform == KR_PLATFORM_UNSPECIFIED);
         kr_msg_close close{};
         expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
@@ -892,7 +1008,7 @@ void test_sessions() {
     transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);
     wait_until([] { return leer_sesion().rol == Rol::Preparando; });
     CHECK(leer_sesion().permisos == 15);
-    terminar_sesion();
+    terminar_sesion(leer_sesion().generation);
     expect(KR_FRAME_SESSION_REJECT, reject, kr_msg_decode_session_reject);
     for (int i = 0; i < 6; ++i) {
         request.access_proof[0] = i == 5 ? testProof[0] : static_cast<uint8_t>(testProof[0] ^ 1);
@@ -919,11 +1035,12 @@ void test_sessions() {
         expect(KR_FRAME_SESSION_ACCEPT, grant, kr_msg_decode_session_accept);
         CHECK(grant.granted_permissions == permissions);
         exchange_text(window, grant.session_id, permissions == 7);
-        terminar_sesion();
+        terminar_sesion(leer_sesion().generation);
         kr_msg_close close{};
         expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
     }
     if (!benchmark) test_desktop_sharing(request);
+    if (!benchmark) test_two_technicians(request);
     if (!benchmark) test_flow_sharing(request);
     if (!benchmark) test_flow_scaling(request);
     transmit(KR_FRAME_SESSION_REQUEST, request, kr_msg_encode_session_request);

@@ -97,6 +97,7 @@ extern "C" kr_status kr_msg_encode_hello(const kr_msg_hello* m, uint8_t* out, si
     }
     kairos_v1_Hello pb = kairos_v1_Hello_init_zero;
     pb.protocol_version = m->protocol_version;
+    pb.capabilities = m->capabilities;
     std::memcpy(pb.device_token, m->device_token, KR_DEVICE_TOKEN_SIZE);
     std::memcpy(pb.client_version, m->client_version, sizeof pb.client_version);
     return encode(kairos_v1_Hello_fields, &pb, out, out_size, written);
@@ -109,6 +110,7 @@ extern "C" kr_status kr_msg_decode_hello(const uint8_t* data, size_t size, kr_ms
     if (st != KR_OK) return st;
     if (all_zero(pb.device_token, KR_DEVICE_TOKEN_SIZE)) return KR_ERR_ARGUMENT;
     m->protocol_version = pb.protocol_version;
+    m->capabilities = pb.capabilities & KR_CAP_MULTI_SESSION;
     std::memcpy(m->device_token, pb.device_token, KR_DEVICE_TOKEN_SIZE);
     std::memcpy(m->client_version, pb.client_version, sizeof m->client_version);
     return KR_OK;
@@ -208,6 +210,11 @@ extern "C" kr_status kr_msg_decode_session_accept(const uint8_t* data, size_t si
         return KR_ERR_ARGUMENT;
     }
     std::memcpy(m->session_id, pb.session_id, KR_SESSION_ID_SIZE);
+    const auto& name = pb.receiver_name;
+    if (name.size > 128 || !valid_utf8(name.bytes, name.size)) return KR_ERR_ARGUMENT;
+    for (size_t i = 0; i < name.size; ++i) if (name.bytes[i] < 32) return KR_ERR_ARGUMENT;
+    std::memcpy(m->receiver_name, name.bytes, name.size);
+    m->receiver_name[name.size] = 0;
     m->granted_permissions = pb.granted_permissions;
     m->platform = pb.platform <= KR_PLATFORM_ANDROID ? pb.platform : KR_PLATFORM_UNSPECIFIED;
     m->features = pb.features & KR_FEATURES_KNOWN;

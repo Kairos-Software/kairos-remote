@@ -1,10 +1,11 @@
 // Incluido en sesion.cpp. Nunca se retiene g->cs al recorrer carpetas o leer y escribir archivos.
-void progress_changed() {
-    if (!g->progressPending) g->progressPending = PostMessageW(g->ventana, g->mensaje, 5, 0) != 0;
+void progress_changed(Session* ctx) {
+    if (!ctx->progressPending) ctx->progressPending = PostMessageW(g->ventana, g->mensaje, 5, ctx->vista.generation) != 0;
 }
 
-unsigned __stdcall file_worker(void*) {
-    HANDLE events[] = {g->parar, g->fileEvent};
+unsigned __stdcall file_worker(void* data) {
+    auto* ctx = static_cast<Session*>(data);
+    HANDLE events[] = {g->parar, ctx->fileEvent};
     std::unique_ptr<transfer::Endpoint> endpoint;
     uint32_t current = 0;
     while (WaitForMultipleObjects(2, events, FALSE, endpoint ? 500 : INFINITE) != WAIT_OBJECT_0) {
@@ -14,45 +15,46 @@ unsigned __stdcall file_worker(void*) {
         bool allowed, technician;
         {
             Bloqueo lock(&g->cs);
-            generation = g->vista.generation;
-            allowed = files_allowed(g->vista);
-            technician = g->vista.rol == Rol::Viendo;
+            if (ctx->vista.rol == Rol::Ninguno) break;
+            generation = ctx->vista.generation;
+            allowed = files_allowed(ctx->vista);
+            technician = ctx->vista.rol == Rol::Viendo;
             if (allowed) {
-                paths.swap(g->paths);
-                for (int i = 0; i < 2; ++i) std::swap(cancel[i], g->cancel[i]);
-                if (!g->incoming.empty()) {
-                    bytes.swap(g->incoming.front());
-                    g->incoming.pop_front();
-                    if (!g->incoming.empty()) SetEvent(g->fileEvent);
+                paths.swap(ctx->paths);
+                for (int i = 0; i < 2; ++i) std::swap(cancel[i], ctx->cancel[i]);
+                if (!ctx->incoming.empty()) {
+                    bytes.swap(ctx->incoming.front());
+                    ctx->incoming.pop_front();
+                    if (!ctx->incoming.empty()) SetEvent(ctx->fileEvent);
                 }
             }
         }
         if (!allowed || current != generation) endpoint.reset();
         if (!allowed) continue;
         current = generation;
-        auto output = [generation](kr_msg_file m) {
+        auto output = [ctx, generation](kr_msg_file m) {
             Bloqueo lock(&g->cs);
-            if (generation != g->vista.generation || !files_allowed(g->vista)) return;
-            if (g->cola.size() >= 512) { terminar_sesion(); return; }
-            std::memcpy(m.session_id, g->sesion, sizeof m.session_id);
+            if (generation != ctx->vista.generation || !files_allowed(ctx->vista)) return;
+            if (g->cola.size() >= 512) { terminar_sesion(generation); return; }
+            std::memcpy(m.session_id, ctx->sesion, sizeof m.session_id);
             uint8_t buf[KR_MAX_FILE_PAYLOAD];
             size_t n = 0;
             if (kr_msg_encode_file(&m, buf, sizeof buf, &n) == KR_OK)
-                encolar(armar_trama(KR_FRAME_FILE, buf, n));
+                encolar(ctx, armar_trama(KR_FRAME_FILE, buf, n));
         };
-        auto update = [generation](bool sending, const transfer::Progress& progress) {
+        auto update = [ctx, generation](bool sending, const transfer::Progress& progress) {
             Bloqueo lock(&g->cs);
-            if (generation != g->vista.generation || !files_allowed(g->vista)) return;
-            const bool changed = g->progress[sending].id != progress.id;
-            g->progress[sending] = progress;
-            if (changed || !progress.id || GetTickCount() - g->lastProgress[sending] >= 100) {
-                g->lastProgress[sending] = GetTickCount();
-                progress_changed();
+            if (generation != ctx->vista.generation || !files_allowed(ctx->vista)) return;
+            const bool changed = ctx->progress[sending].id != progress.id;
+            ctx->progress[sending] = progress;
+            if (changed || !progress.id || GetTickCount() - ctx->lastProgress[sending] >= 100) {
+                ctx->lastProgress[sending] = GetTickCount();
+                progress_changed(ctx);
             }
         };
-        auto interrupted = [generation]() {
+        auto interrupted = [ctx, generation]() {
             Bloqueo lock(&g->cs);
-            return generation != g->vista.generation || !files_allowed(g->vista) || g->cancel[1] != 0;
+            return generation != ctx->vista.generation || !files_allowed(ctx->vista) || ctx->cancel[1] != 0;
         };
         if (!endpoint) endpoint = std::make_unique<transfer::Endpoint>(technician, L"", output, update, interrupted);
         if (cancel[0]) endpoint->cancel(false, cancel[0]);

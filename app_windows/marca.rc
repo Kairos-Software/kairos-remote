@@ -7,8 +7,8 @@
 1 RT_MANIFEST "KairosRemote.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,7,0,0
- PRODUCTVERSION 0,7,0,0
+ FILEVERSION 0,8,0,0
+ PRODUCTVERSION 0,8,0,0
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -17,9 +17,9 @@ BEGIN
         BLOCK "2C0A04B0"
         BEGIN
             VALUE "FileDescription", "Kairos Remote"
-            VALUE "FileVersion", "0.7.0.0"
+            VALUE "FileVersion", "0.8.0.0"
             VALUE "ProductName", "Kairos Remote"
-            VALUE "ProductVersion", "0.7.0"
+            VALUE "ProductVersion", "0.8.0"
         END
     END
     BLOCK "VarFileInfo"
@@ -74,4 +74,15 @@ BEGIN
     EDITTEXT 222, 10, 31, 275, 92, ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | WS_VSCROLL
     PUSHBUTTON "Omitir", IDCANCEL, 137, 132, 70, 20
     DEFPUSHBUTTON "Guardar", IDOK, 215, 132, 70, 20
+END
+
+230 DIALOGEX 0, 0, 260, 119
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Kairos Remote"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "Hay conexiones abiertas. ¿Qué querés hacer?", 233, 12, 10, 236, 18
+    PUSHBUTTON "Cortar las conexiones", 231, 12, 31, 236, 22
+    PUSHBUTTON "Seguir en la bandeja", 232, 12, 58, 236, 22
+    DEFPUSHBUTTON "Cancelar", IDCANCEL, 12, 85, 236, 22
 END

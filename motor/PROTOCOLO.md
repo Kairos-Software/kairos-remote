@@ -55,6 +55,16 @@ Los mensajes de una sesión que ya terminó o que no es propia se ignoran. Una t
 
 Conocer el ID público no autoriza nada. Toda sesión requiere SESSION_ACCEPT explícito del receptor.
 
+### Sesiones simultáneas (053)
+
+HELLO agrega `capabilities` (campo 4, varint uint32). El bit 1 (`KR_CAP_MULTI_SESSION = 1`) indica que la aplicación puede manejar varias sesiones en su conexión. La omisión equivale a cero. Se ignoran los bits desconocidos. Windows 0.8.0 anuncia esta capacidad. Windows hasta 0.7.0 y Android 0.5.0 conservan una sola sesión. La capacidad es independiente en cada extremo y no participa en la intersección de `features` de SESSION_REQUEST y SESSION_ACCEPT.
+
+El relay cuenta las solicitudes pendientes y las sesiones aceptadas de ambos roles. Admite hasta 16 por conexión con el bit activo y una en las demás. Si alguna de las dos conexiones está llena o ya existe el mismo par dirigido técnico → receptor, responde SESSION_REJECT (OCUPADO) y registra ocupado. Se mantiene el máximo de 10 solicitudes por minuto. Cada sesión usa su propio identificador de 16 bytes, permisos, funciones, plazos, control de flujo y cola de archivos. CLOSE libera solo esa sesión. Una desconexión o la sustitución de una conexión por un HELLO válido del mismo equipo termina todas las sesiones de la conexión anterior.
+
+Solo al reenviar SESSION_ACCEPT a un técnico con capacidad múltiple, el relay puede añadir `receiver_name` (campo 5, bytes UTF-8, hasta 128 bytes sin caracteres de control). Toma el alias o el nombre registrado en el panel e ignora cualquier nombre recibido en esa respuesta. Sin nombre el visor utiliza los datos de Mis equipos o el ID. No cambia la versión del protocolo.
+
+Los límites por segundo se aplican por sesión y emisor. Además, cada conexión múltiple tiene topes globales de 1600 INPUT, 960 VIDEO_ACK, 960 CURSOR y 120 mensajes de escritorio en conjunto. También cuentan para esos topes las tramas tardías y ajenas. En conexiones simples los topes globales coinciden con los de una sesión. Exceder cualquiera de los límites corta la conexión.
+
 ## Control, portapapeles y acceso con contraseña (entrada 037)
 
 Decisión del propietario (entrada 037): además de ver, el técnico puede **controlar** el equipo con mouse y teclado, compartir el **portapapeles** y entrar **sin confirmación** si conoce la contraseña de acceso que se configuró en ese equipo.
@@ -67,7 +77,7 @@ Decisión del propietario (entrada 037): además de ver, el técnico puede **con
 - Las teclas usan el código de tecla virtual de Windows: VK_*, de 1 a 254.
 - `KIND_TEXT` lleva caracteres ya compuestos (hasta 64 bytes de UTF-8), por ejemplo desde el teclado de un celular.
 - El receptor descarta los valores fuera de rango.
-- Carga máxima de la trama: 4096 bytes. El relay corta a quien supere 400 tramas INPUT por segundo.
+- Carga máxima de la trama: 4096 bytes. El relay corta a quien supere 400 tramas INPUT por segundo en una sesión.
 
 **CLIPBOARD (10)**, en cualquier sentido:
 - Solo se reenvía con CLIPBOARD concedido.
@@ -144,7 +154,7 @@ Vectores de prueba (PBKDF2, 100000 iteraciones, 32 bytes):
 
 Los valores 14 y 15 están reservados. Un valor mayor que 15, o una coordenada mayor que 65535, invalida el mensaje.
 
-**Cola del relay.** El relay descarta los VIDEO no clave cuando el técnico tiene más de **768 KiB** pendientes (antes 3 MiB, unos 6 s a 4 Mb/s). Lo hace hasta el próximo fotograma clave; con el flujo, ese descarte casi nunca hace falta. Un CURSOR se descarta si el técnico tiene más de 256 KiB pendientes. Más de 240 VIDEO_ACK o 240 CURSOR por segundo de una conexión cortan la conexión.
+**Cola del relay.** El relay descarta los VIDEO no clave cuando el técnico tiene más de **768 KiB** pendientes (antes 3 MiB, unos 6 s a 4 Mb/s). Lo hace hasta el próximo fotograma clave; con el flujo, ese descarte casi nunca hace falta. Un CURSOR se descarta si el técnico tiene más de 256 KiB pendientes. Más de 240 VIDEO_ACK o 240 CURSOR por segundo de un emisor en una sesión cortan la conexión.
 
 ## Herramientas de sesión en Windows 0.6.0 (051)
 
@@ -172,7 +182,7 @@ Solo DIR y BEGIN llevan `parent`, con cero para la raíz o el identificador de u
 
 Windows pide permisos 15 y funciones 63. Se incorporan `FEATURE_MONITORS = 8`, `FEATURE_PRIVACY = 16` y `FEATURE_SYSTEM = 32`. Cada bit se negocia por separado. Sin su bit común se oculta el control y se omite la trama. El relay verifica la sesión activa, sus participantes, la dirección, VIEW y, para 16 y 17 en ambos sentidos, CONTROL. El destinatario vuelve a validar. Windows 0.6.0 y Android 0.5.0 siguen con la principal y sin estas tramas.
 
-Las tres tramas usan `Desktop` de hasta 192 bytes, con los campos protobuf `session_id` (1, 16 bytes, no todos cero), `op` (2), `selected` (3), `revision` (4) y `rectangles` (5). Los campos 3 a 5 solo se usan para MONITORS. El relay admite hasta 30 tramas de escritorio por segundo y conexión en total.
+Las tres tramas usan `Desktop` de hasta 192 bytes, con los campos protobuf `session_id` (1, 16 bytes, no todos cero), `op` (2), `selected` (3), `revision` (4) y `rectangles` (5). Los campos 3 a 5 solo se usan para MONITORS. El relay admite hasta 30 tramas de escritorio en conjunto por segundo, sesión y emisor.
 
 | Trama | Técnico → asistido | Asistido → técnico |
 |---|---|---|
@@ -184,7 +194,7 @@ Las tres tramas usan `Desktop` de hasta 192 bytes, con los campos protobuf `sess
 
 Al cambiar de área se reinician captura y codificador con un cuadro clave, incluso si ambas pantallas miden lo mismo. La secuencia de video sigue creciendo. INPUT y CURSOR usan 0 a 65535 sobre esa área, con independencia del escalado a unos 4,2 Mpx. El puntero fuera del área se informa oculto.
 
-**Privacidad.** El visor manda 5 cada segundo mientras tenga confirmación de estado 7. Solo 3 puede activar. El asistido retira la cubierta y los ganchos al cortar, perder control, desactivar la preferencia, cambiar pantallas o pasar 5 s sin actividad válida del técnico (mantenimiento, entrada o acuse de video). PING del relay no renueva ese plazo. Ante un fallo de exclusión o de los ganchos, devuelve 8. Con la preferencia apagada devuelve 9.
+**Privacidad.** El visor manda 5 cada segundo mientras tenga confirmación de estado 7. Solo 3 puede activar. El asistido cancela la solicitud de esa sesión al cortar, perder control, desactivar la preferencia, cambiar pantallas o pasar 5 s sin actividad válida del técnico (mantenimiento, entrada o acuse de video). PING del relay no renueva ese plazo. La cubierta y los ganchos permanecen activos mientras quede al menos una solicitud autorizada y vigente. Ante un fallo de exclusión o de los ganchos, devuelve 8. Con la preferencia apagada devuelve 9.
 
 **Sistema.** El visor pide confirmación antes de enviar 11. El asistido solicita el cierre sin forzar el descarte de cambios. Los resultados indican que Windows aceptó o rechazó la solicitud, sin garantizar que todos los programas hayan terminado. El cierre puede cortar la conexión antes de que llegue la respuesta.
 

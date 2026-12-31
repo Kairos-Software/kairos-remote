@@ -1,5 +1,5 @@
 // Sesiones remotas: conexión permanente con el relay (encuentro y retransmisión) y estado de la
-// sesión en curso. Una sola sesión por vez, como técnico o como equipo asistido.
+// sesión en curso. Una conexión multiplexa ambos roles.
 #pragma once
 
 #include "conexion.h"
@@ -54,11 +54,14 @@ struct ConfigSesiones {
 // mensaje: PostMessage(ventana, mensaje, 0, 0) al cambiar el estado; wParam 1 = fotograma, 2 = portapapeles.
 bool iniciar_sesiones(const ConfigSesiones& config, HWND ventana, UINT mensaje);
 void detener_sesiones(DWORD espera_ms);
-EstadoSesion leer_sesion();
+EstadoSesion leer_sesion();  // resumen para comprobaciones globales de actividad
+std::vector<EstadoSesion> leer_sesiones();
+bool leer_sesion(uint32_t generation, EstadoSesion& out);
+bool take_ended(EstadoSesion& out);
 
 // Acciones de la interfaz.
 constexpr uint32_t kSessionPermissions = KR_PERM_VIEW | KR_PERM_CONTROL | KR_PERM_CLIPBOARD | KR_PERM_FILES;
-bool pedir_sesion(uint32_t codigo, const char* password, size_t size);
+uint32_t pedir_sesion(uint32_t codigo, const char* password, size_t size);
 void responder_solicitud(uint32_t permissions, uint32_t generation);
 void start_sharing(uint32_t generation);
 bool send_input(kr_msg_input event, uint32_t generation);
@@ -68,7 +71,8 @@ inline bool clipboard_allowed(const EstadoSesion& state) {
     return (state.rol == Rol::Viendo || state.rol == Rol::Compartiendo) && (state.permisos & KR_PERM_CLIPBOARD);
 }
 void finish_clipboard(uint32_t generation, bool success);
-void terminar_sesion();
+void terminar_sesion(uint32_t generation);
+void terminar_sesiones();
 
 // Solo el hilo de interfaz conserva el cuadro visible. El intercambio con el
 // último cuadro decodificado no mantiene bloqueada la red durante el dibujo.
@@ -85,7 +89,12 @@ bool remote_cursor(kr_msg_cursor& cursor, uint32_t generation);
 void latest_frame(ViewerFrame& visible, uint32_t generation);
 
 using SessionId = std::array<uint8_t, KR_SESSION_ID_SIZE>;
-bool take_finished(SessionId& id);
+struct FinishedSession {
+    SessionId wire{};
+    uint32_t generation = 0, code = 0;
+    std::wstring name;
+};
+bool take_finished(FinishedSession& out);
 inline bool active_session(const EstadoSesion& state) {
     return state.rol == Rol::Viendo || state.rol == Rol::Compartiendo;
 }

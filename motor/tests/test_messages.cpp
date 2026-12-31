@@ -35,6 +35,15 @@ void test_hello() {
     CHECK(out.protocol_version == 1 && std::memcmp(out.device_token, in.device_token, KR_DEVICE_TOKEN_SIZE) == 0);
     CHECK(std::strcmp(out.client_version, "0.1.0") == 0);
 
+    CHECK(out.capabilities == 0);
+    in.capabilities = KR_CAP_MULTI_SESSION;
+    CHECK(kr_msg_encode_hello(&in, buf, sizeof buf, &n) == KR_OK && n >= 2);
+    CHECK(buf[n-2] == 0x20 && buf[n-1] == 1);
+    CHECK(kr_msg_decode_hello(buf, n, &out) == KR_OK && out.capabilities == KR_CAP_MULTI_SESSION);
+    CHECK(kr_msg_decode_hello(buf, n-1, &out) != KR_OK);
+    buf[n-2] = 0x22;
+    CHECK(kr_msg_decode_hello(buf, n, &out) != KR_OK);
+
     CHECK(kr_msg_encode_hello(&in, buf, 5, &n) == KR_ERR_BUFFER && n == 0);
     kr_msg_hello zero = in;
     std::memset(zero.device_token, 0, KR_DEVICE_TOKEN_SIZE);
@@ -141,6 +150,13 @@ void test_accept_platform() {
     wire[21] = 7;
     CHECK(kr_msg_decode_session_accept(wire, sizeof wire, &out) == KR_OK);
     CHECK(out.platform == KR_PLATFORM_UNSPECIFIED && out.granted_permissions == 7);
+    CHECK(!out.receiver_name[0]);
+    std::vector<uint8_t> named(wire, wire + sizeof wire);
+    named.insert(named.end(), {0x2a, 2, 'P', 'C'});
+    CHECK(kr_msg_decode_session_accept(named.data(), named.size(), &out) == KR_OK);
+    CHECK(!std::strcmp(out.receiver_name, "PC"));
+    named.back() = 0xff;
+    CHECK(kr_msg_decode_session_accept(named.data(), named.size(), &out) != KR_OK);
     wire[19] = 64;
     CHECK(kr_msg_decode_session_accept(wire, sizeof wire, &out) == KR_ERR_ARGUMENT);
 }

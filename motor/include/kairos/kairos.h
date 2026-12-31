@@ -131,10 +131,13 @@ enum {
     KR_PERM_ALL = 31
 };
 
+enum { KR_CAP_MULTI_SESSION = 1 };
+
 typedef struct kr_msg_hello {
     uint32_t protocol_version;
     uint8_t device_token[KR_DEVICE_TOKEN_SIZE];
     char client_version[33];          /* terminada en cero */
+    uint32_t capabilities;
 } kr_msg_hello;
 
 enum {
@@ -255,6 +258,7 @@ typedef struct kr_msg_session_accept {
     uint32_t granted_permissions;
     uint32_t platform;                /* KR_PLATFORM_* del equipo asistido, 0 si se desconoce */
     uint32_t features;                /* KR_FEATURE_* aceptadas (bits desconocidos: 0) */
+    char receiver_name[129];          /* solo lo completa el relay */
 } kr_msg_session_accept;
 
 /* VIDEO_ACK: último VIDEO decodificado y mostrado por el técnico (acumulativo). */

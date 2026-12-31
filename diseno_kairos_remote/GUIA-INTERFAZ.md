@@ -66,3 +66,15 @@ Pedido del propietario: un panel más moderno, elegante, profesional y futurista
 - Mostrar Privacidad y Sistema solo si se negoció cada función y se concedió control. El aviso de solicitud explica el alcance antes de aceptar. En ventanas angostas, agrupar las acciones de escritorio en «Opciones».
 - Indicar si la privacidad está activa, no disponible o no permitida. La cubierta local explica qué ocurre y cómo salir con Ctrl+Alt+Supr.
 - Confirmar el cierre de sesión de Windows con «No» como opción inicial. Tras solicitar el bloqueo, aclarar la limitación de la pantalla de contraseña.
+
+## 053 · Pestañas
+
+La tira superior de Nébula reserva 54 unidades lógicas y usa la escala de la ventana. Inicio lleva una casa y permanece fijo, sin botón de cierre. Debajo conserva la navegación de Inicio, Mis equipos y Ajustes. La pestaña activa determina el título de la ventana, «Kairos Remote» o «NOMBRE · Kairos Remote».
+
+Cada conexión saliente tiene una pestaña con alias, nombre o ID en ese orden de preferencia, el ID formateado y una X. El punto ámbar identifica la espera, el verde la conexión y el rojo el final. Se reutilizan Segoe UI, los iconos, colores, bordes y fondos de la sección 027. Las pestañas se reducen de 226 a 148 unidades y luego aparecen flechas. La selección debe quedar visible al abrir o cambiar de pestaña. Verificar a 800 × 600 y al 150 %.
+
+Solo el visor seleccionado ocupa el área bajo la tira. En pantalla completa la ventana principal muestra solo el visor. La barra incluye Inicio. Cuando el visor tiene el foco, el teclado corresponde al equipo remoto. Fuera de él, Ctrl+Tab y Ctrl+Mayús+Tab recorren las pestañas. Ctrl+W, el clic central y la X cierran la pestaña con confirmación si está conectada. Se selecciona la vecina o Inicio cuando ya no quedan otras.
+
+Al finalizar desde el otro extremo o recibir un rechazo se mantiene la pestaña con el motivo, «Reconectar» y «Cerrar pestaña». Cerrar la ventana con sesiones salientes ofrece «Cortar las conexiones», «Seguir en la bandeja» y «Cancelar». La barra superior del asistido conserva su presentación compacta para un técnico. Con varios muestra una fila por técnico, sus acciones y «Cortar todas». La aceptación se presenta de a una solicitud por vez. Los diálogos de chat, archivos y nota identifican al equipo en su título.
+
+Ejemplos de 053: `ventanas/053-*.png`

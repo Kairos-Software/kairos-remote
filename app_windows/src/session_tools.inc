@@ -1,11 +1,9 @@
 // Herramientas de la sesión. Solo se accede a las ventanas desde el hilo de interfaz.
 HWND chatWindow = nullptr, progressWindow = nullptr;
-uint32_t toolsGeneration = 0;
 bool chatDocked = false;
 transfer::Progress transfers[2];
-RectF chatButton, filesButton, shareChat, shareFiles, allowFiles;
-bool grantFiles = false;
-constexpr uint32_t kChat = 3, kFiles = 4;
+RectF chatButton, filesButton;
+static constexpr uint32_t kChat = 3, kFiles = 4;
 
 void offerFiles(HWND owner, uint32_t generation, std::vector<std::wstring> paths) {
     if (!send_files(std::move(paths), generation))
@@ -18,6 +16,8 @@ void selectFiles(HWND owner, uint32_t generation) {
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof dialog;
     dialog.hwndOwner = owner;
+    const auto title = L"Enviar archivos · " + peerLabel;
+    dialog.lpstrTitle = title.c_str();
     dialog.lpstrTitle = L"Enviar archivos";
     dialog.lpstrFilter = L"Todos los archivos\0*.*\0";
     dialog.lpstrFile = buffer.data();
@@ -80,7 +80,15 @@ void positionChat() {
     InvalidateRect(g_visor, nullptr, FALSE);
 }
 
-INT_PTR CALLBACK chatProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+static INT_PTR CALLBACK chatProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) SetWindowLongPtrW(hwnd, DWLP_USER, lp);
+    auto* ui = reinterpret_cast<SessionUI*>(GetWindowLongPtrW(hwnd, DWLP_USER));
+    if (!ui) return FALSE;
+    if (msg == WM_INITDIALOG) SetWindowTextW(hwnd, (L"Chat · " + ui->peerLabel).c_str());
+    return ui->chatMessage(hwnd, msg, wp, lp);
+}
+
+INT_PTR chatMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_INITDIALOG) {
         SendDlgItemMessageW(hwnd, 202, EM_SETLIMITTEXT, 2000, 0);
         SendDlgItemMessageW(hwnd, 201, EM_SETLIMITTEXT, 64000, 0);
@@ -103,7 +111,7 @@ INT_PTR CALLBACK chatProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_COMMAND && LOWORD(wp) == IDOK) {
         wchar_t text[2001]{};
         if (GetDlgItemTextW(hwnd, 202, text, 2001)) {
-            if (send_chat(utf8(text), toolsGeneration)) {
+            if (send_chat(utf8(text), viewerGeneration)) {
                 appendChat(hwnd, std::wstring(L"Yo · ") + text);
                 SetDlgItemTextW(hwnd, 202, L"");
             } else MessageBeep(MB_ICONWARNING);
@@ -115,13 +123,13 @@ INT_PTR CALLBACK chatProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 void showChat(bool incoming) {
-    const auto state = leer_sesion();
-    if (!chat_allowed(state) || toolsGeneration != state.generation) return;
+    const auto state = snapshot();
+    if (!chat_allowed(state) || viewerGeneration != state.generation) return;
     if (!chatWindow) {
         chatDocked = state.rol == Rol::Viendo;
         if (chatDocked && !g_visor) return;
         chatWindow = CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(200),
-                                        chatDocked ? g_visor : nullptr, chatProc, 0);
+                                        chatDocked ? g_visor : nullptr, chatProc, reinterpret_cast<LPARAM>(this));
         if (!chatWindow) return;
         if (chatDocked) {
             SetWindowLongPtrW(chatWindow, GWL_STYLE, WS_CHILD | WS_CLIPCHILDREN | DS_CONTROL);
@@ -154,7 +162,15 @@ std::wstring progressText(const transfer::Progress& item) {
     return text + L"\r\n" + item.name;
 }
 
-INT_PTR CALLBACK progressProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM) {
+static INT_PTR CALLBACK progressProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) SetWindowLongPtrW(hwnd, DWLP_USER, lp);
+    auto* ui = reinterpret_cast<SessionUI*>(GetWindowLongPtrW(hwnd, DWLP_USER));
+    if (!ui) return FALSE;
+    if (msg == WM_INITDIALOG) SetWindowTextW(hwnd, (L"Transferencia · " + ui->peerLabel).c_str());
+    return ui->progressMessage(hwnd, msg, wp);
+}
+
+INT_PTR progressMessage(HWND hwnd, UINT msg, WPARAM wp) {
     if (msg == WM_TIMER && wp == 1) {
         for (int i = 0; i < 2; ++i) if (transfers[i].id)
             SetDlgItemTextW(hwnd, i ? 211 : 213, progressText(transfers[i]).c_str());
@@ -168,7 +184,7 @@ INT_PTR CALLBACK progressProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM) {
     const int button = LOWORD(wp);
     if (button == 212 || button == 214) {
         const bool sending = button == 212;
-        cancel_file(sending, transfers[sending].id, toolsGeneration);
+        cancel_file(sending, transfers[sending].id, viewerGeneration);
         return TRUE;
     }
     if (button == 215 && transfers[0].complete) {
@@ -180,9 +196,9 @@ INT_PTR CALLBACK progressProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM) {
 }
 
 void updateProgress() {
-    if (!file_progress(transfers[1], transfers[0], toolsGeneration)) return;
+    if (!file_progress(transfers[1], transfers[0], viewerGeneration)) return;
     if (!progressWindow) progressWindow = CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(210),
-                                                             g_visor, progressProc, 0);
+                                                             g_visor, progressProc, reinterpret_cast<LPARAM>(this));
     if (!progressWindow) return;
     for (int i = 0; i < 2; ++i) {
         const int label = i ? 211 : 213;
@@ -194,62 +210,4 @@ void updateProgress() {
     EnableWindow(GetDlgItem(progressWindow, 215), transfers[0].complete);
     EnableWindow(GetDlgItem(progressWindow, IDCANCEL), !transfers[0].id && !transfers[1].id);
     if (!IsWindowVisible(progressWindow)) ShowWindow(progressWindow, SW_SHOWNOACTIVATE);
-}
-
-INT_PTR CALLBACK noteProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == WM_INITDIALOG) {
-        SetWindowLongPtrW(hwnd, DWLP_USER, lp);
-        SendDlgItemMessageW(hwnd, 222, EM_SETLIMITTEXT, 2000, 0);
-        return TRUE;
-    }
-    if (msg == WM_CLOSE || (msg == WM_COMMAND && LOWORD(wp) == IDCANCEL)) {
-        EndDialog(hwnd, IDCANCEL);
-        return TRUE;
-    }
-    if (msg == WM_COMMAND && LOWORD(wp) == IDOK) {
-        wchar_t text[2001]{};
-        GetDlgItemTextW(hwnd, 222, text, 2001);
-        if (std::wstring(text).find_first_not_of(L" \r\n\t") == std::wstring::npos) {
-            SetFocus(GetDlgItem(hwnd, 222));
-            return TRUE;
-        }
-        if (save_note(reinterpret_cast<const uint8_t*>(GetWindowLongPtrW(hwnd, DWLP_USER)), utf8(text))) {
-            EnableWindow(GetDlgItem(hwnd, IDOK), FALSE);
-            EnableWindow(GetDlgItem(hwnd, 222), FALSE);
-            SetDlgItemTextW(hwnd, IDCANCEL, L"Cerrar");
-            SetDlgItemTextW(hwnd, 221, L"Guardando en el panel…");
-            SetTimer(hwnd, 1, 200, nullptr);
-            return TRUE;
-        }
-    } else if (msg == WM_TIMER && wp == 1) {
-        const auto result = note_result();
-        if (result == NoteResult::Pending) return TRUE;
-        KillTimer(hwnd, 1);
-        if (result == NoteResult::Saved) { EndDialog(hwnd, IDOK); return TRUE; }
-    } else return FALSE;
-    SetDlgItemTextW(hwnd, 221, L"No se pudo guardar la nota. Podés volver a intentarlo.");
-    EnableWindow(GetDlgItem(hwnd, IDOK), TRUE);
-    EnableWindow(GetDlgItem(hwnd, 222), TRUE);
-    return TRUE;
-}
-
-void resetTools(const EstadoSesion& state) {
-    if (active_session(state) && toolsGeneration == state.generation) return;
-    if (chatWindow) DestroyWindow(chatWindow);
-    if (progressWindow) DestroyWindow(progressWindow);
-    chatWindow = progressWindow = nullptr;
-    chatDocked = false;
-    transfers[0] = transfers[1] = {};
-    toolsGeneration = state.generation;
-}
-
-void promptNotes() {
-    SessionId id{};
-    if (noteOpen) return;
-    while (leer_sesion().rol == Rol::Ninguno && take_finished(id)) {
-        noteOpen = true;
-        DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(220), g_principal,
-                        noteProc, reinterpret_cast<LPARAM>(id.data()));
-        noteOpen = false;
-    }
 }

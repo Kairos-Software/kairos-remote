@@ -186,20 +186,16 @@ void changeOwnDevice(HWND window) {
     changeMembership(window, view.codigo, !linkedToAccount(view.codigo));
 }
 
+std::wstring knownName(uint32_t code) {
+    for (const auto& device : devices.list)
+        if (device.code == code) return tabName(code, deviceText(device.alias), deviceText(device.name));
+    return formatear_codigo(code);
+}
+
 void startDeviceSession(HWND window, uint32_t code, const char* password) {
     if (code == leer_vista().codigo) deviceNotice(window, L"Es el ID de este equipo.");
-    else if (leer_sesion().rol != Rol::Ninguno) deviceNotice(window, L"Ya hay una sesión en curso.");
-    else if (!pedir_sesion(code, password, password ? std::strlen(password) : 0))
+    else if (!openTab(code, password, password ? std::strlen(password) : 0))
         deviceNotice(window, L"No se pudo conectar. Verificá el servicio de sesiones.");
-    else {
-        // Inicio tiene el botón para cancelar y muestra los avisos del relay.
-        leaveDevices(window);
-        page = 0;
-        target = std::to_wstring(code);
-        SetWindowTextW(destinationPassword, L"");
-        SendMessageW(destinationPassword, EM_EMPTYUNDOBUFFER, 0, 0);
-        feedback = L"Esperando la respuesta de " + formatear_codigo(code) + L"…";
-    }
 }
 
 bool deviceUpdate(HWND window) {

@@ -31,7 +31,11 @@ App de Django que hace de **intermediario** entre los dos equipos de una sesión
 
 9. **Escritorio de Windows 0.7.0 (052)**. MONITORS (15, función 8) permite listar y elegir pantallas incluso con «Solo ver». El relay conserva la revisión y el número de monitores de cada sesión para rechazar selecciones obsoletas. PRIVACY (16, función 16) y SYSTEM (17, función 32) requieren control concedido. Solo el técnico envía solicitudes y solo el asistido devuelve estados. La negociación con ambos extremos evita enviar tipos desconocidos a Windows anteriores o Android.
 
-Un equipo participa de una sola sesión por vez. Todo queda en la tabla `Sesion`: técnico, equipo asistido (o el ID pedido), permisos pedidos y concedidos, estado, horarios, quién terminó, las IP y la nota opcional del técnico. La migración `0005_sesion_nota` agrega el campo. El panel muestra el texto escapado en un desplegable de Sesiones.
+10. **Sesiones simultáneas (053)**. HELLO admite `capabilities` en el campo 4. Con el bit `KR_CAP_MULTI_SESSION` la conexión admite hasta 16 sesiones en total, incluidas las solicitudes pendientes, como técnico o asistido. Sin el bit sigue admitiendo una. Un segundo pedido del mismo técnico al mismo receptor o un extremo lleno produce OCUPADO y se registra como ocupado. Tras aceptar, el relay puede informar al técnico multi el alias o nombre de la ficha en SESSION_ACCEPT. Los permisos y las funciones se negocian por sesión.
+
+El cierre individual libera solo el par correspondiente. Al perder o reemplazar la conexión se termina cada sesión y se notifica al otro participante. El descarte de video, la espera del próximo cuadro clave y la cola de archivos son independientes por sesión. Los límites de eventos se cuentan por sesión y emisor, con un techo global por conexión de cuatro veces cada límite para equipos multi. Las conexiones simples mantienen sus límites anteriores.
+
+La tabla `Sesion` conserva el técnico, el equipo asistido (o el ID pedido), permisos pedidos y concedidos, estado, horarios, quién terminó, las IP y la nota opcional del técnico. La migración `0005_sesion_nota` agrega el campo. El panel muestra el texto escapado en un desplegable de Sesiones.
 
 ## Límites contra abusos
 
@@ -42,8 +46,9 @@ Un equipo participa de una sola sesión por vez. Todo queda en la tabla `Sesion`
 | Solicitudes por equipo | 10 por minuto |
 | Tramas de control | 4 KiB; portapapeles hasta 256 KiB de texto; video hasta 4 MiB |
 | Chat y archivos | CHAT hasta 8064 bytes. FILE hasta 32832 bytes. Si el bloque excedería la cola de 768 KiB se espera el vaciado del transporte |
-| Escritorio de Windows | MONITORS, PRIVACY y SYSTEM de hasta 192 bytes cada una, 30 por segundo en conjunto por conexión |
-| Mouse y teclado | 400 tramas `INPUT` por segundo por conexión; más corta la conexión |
+| Escritorio de Windows | MONITORS, PRIVACY y SYSTEM de hasta 192 bytes cada una, 30 por segundo en conjunto por sesión y emisor |
+| Mouse y teclado | 400 tramas `INPUT` por segundo por sesión y emisor |
+| Flujo | 240 VIDEO_ACK y 240 CURSOR por segundo por sesión y emisor |
 | Técnico lento | Con más de 768 KiB pendientes se descartan cuadros hasta el próximo cuadro clave; con 16 MiB se corta |
 | Conexiones simultáneas | 5000 |
 

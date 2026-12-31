@@ -19,6 +19,7 @@ message Hello {
   uint32 protocol_version = 1;
   bytes device_token = 2;   // 32 bytes emitidos por el registro central
   string client_version = 3;
+  uint32 capabilities = 4;  // 1: varias sesiones en esta conexión
 }
 
 // Trama WELCOME: el servicio acepta el HELLO e informa el ID público del equipo.
@@ -71,6 +72,7 @@ message SessionAccept {
   uint32 platform = 3;
   // Feature que el receptor acepta de las que pidió el técnico (entrada 041).
   uint32 features = 4;
+  bytes receiver_name = 5;  // UTF-8 del panel, solo relay hacia técnico multi
 }
 
 // Trama SESSION_REJECT.

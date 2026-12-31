@@ -84,10 +84,10 @@ class BaseRelay(TestCase):
         for tarea in list(self.relay.tareas):
             tarea.cancel()
 
-    async def presentar(self, token):
+    async def presentar(self, token, capabilities=0):
         c = await Cliente.abrir(self.puerto)
         self.clientes.append(c)
-        c.enviar(Tipo.HELLO, p.hello(token, '0.1.0'))
+        c.enviar(Tipo.HELLO, p.hello(token, '0.1.0', capabilities=capabilities))
         tipo, carga = await c.recibir()
         self.assertEqual(tipo, Tipo.WELCOME)
         return c, p.leer_welcome(carga)[0]
