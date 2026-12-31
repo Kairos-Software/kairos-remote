@@ -1,6 +1,6 @@
 # app_movil/ · App Android (Kotlin)
 
-Versión 0.5.0 (versionCode 8, entrada 050), para Android 7 (API 24) o posterior. Registra el dispositivo en el panel, muestra su ID y, **desde Android 10, ve y controla otros equipos y comparte su propia pantalla** a través del relay.
+Versión 0.5.1 (versionCode 9, entrada 054: inicio con el teléfono, contraseña en el panel, actualización e historial), para Android 7 (API 24) o posterior. Registra el dispositivo en el panel, muestra su ID y, **desde Android 10, ve y controla otros equipos y comparte su propia pantalla** a través del relay.
 
 ## Qué hace
 
@@ -31,9 +31,15 @@ Versión 0.5.0 (versionCode 8, entrada 050), para Android 7 (API 24) o posterior
   - **Cuenta → Mis equipos.** Iniciar sesión no agrega el teléfono. Se puede agregar o quitar este equipo, buscar por nombre, alias o ID, agregar otro por su ID y tocar para conectar. La lista muestra hasta 500 equipos de la cuenta con presencia y batería, y se actualiza cada 15 segundos. Si hay una clave guardada, se pide al panel al conectar, sujeta a permiso y auditoría. No se guarda en la app.
   - Recibir asistencia: aceptar solicitudes, permitir control, compartir portapapeles, disponible con la app cerrada e iniciar con el teléfono.
   - Permisos del teléfono: accesibilidad, notificaciones y batería sin restricciones.
-  - Seguridad: contraseña de acceso sin confirmación, guardada cifrada con una clave del almacén de Android, con bloqueo de 10 minutos tras 5 fallos.
+  - **Seguridad → Acceso sin confirmación.** La contraseña requiere al menos 8 caracteres, hasta 128 bytes UTF-8 y ningún carácter de control. Se bloquea el acceso por 10 minutos tras 5 fallos. La contraseña queda cifrada con AES-GCM y una clave de Android Keystore.
+  - Al guardar o quitar la contraseña, la app envía el cambio por HTTPS a `POST /api/v1/equipo/clave-acceso` con el token del dispositivo. El único campo es `clave` y el valor vacío la borra. El panel la cifra y permite verla al personal autorizado. Una contraseña de una versión anterior se sincroniza cuando se vuelve a guardar.
+  - Si el envío falla, se reintenta después de cada alta o señal correcta hasta recibir 200 o 403 (equipo dado de baja). Una marca en las preferencias identifica el cambio pendiente. Se reutiliza la copia cifrada local y se descarta una respuesta anterior si la contraseña ya cambió.
   - Rendimiento: calidad y cuadros por segundo de la pantalla compartida.
-  - **Acerca de → Buscar actualizaciones.** La consulta automática usa JobScheduler con red cada 6 horas, sujeta a los aplazamientos del sistema. Si hay una versión superior, se descarga y verifica en la caché privada y se avisa al usuario. Al tocar el aviso o buscar manualmente se comprueba de nuevo antes de ofrecer el instalador. Se validan versión, tamaño (hasta 64 MiB), SHA-256, nombre de paquete y versionCode. Android pide confirmación y comprueba la firma. En Android 8+ puede pedir antes habilitar esta fuente. No se abre el instalador con una sesión en curso. El complemento se actualiza por separado.
+  - **Acerca de → Buscar actualizaciones.** La búsqueda manual y la tarea con red de JobScheduler (cada 6 horas) usan el mismo instalador. Si hay una sesión o una solicitud de asistencia, se reintenta en 10 minutos. Android puede aplazar ambos trabajos. Si empezó una sesión durante la descarga, aunque ya haya terminado, también se espera.
+  - La app verifica versión, tamaño (hasta 64 MiB), SHA-256, nombre del paquete y versionCode. Vuelve a comprobar los bytes al copiarlos de la caché privada a PackageInstaller. Android comprueba la firma. El complemento se actualiza por separado.
+  - Desde Android 12 se solicita instalar sin intervención. Android decide si lo permite. Si requiere confirmación, se muestra «Actualización de Kairos Remote lista» y al tocarla se vuelve a comprobar que no haya sesión. En una búsqueda manual con Ajustes visible, la confirmación puede abrirse directamente. En Android 7 a 11 se necesita confirmación. Android 8+ puede pedir que se permita instalar desde esta fuente. Si se bloquearon las notificaciones, usá la búsqueda manual.
+  - Tras reemplazar la app, se vuelve a iniciar la espera si «Disponible con la app cerrada» está activado y el teléfono admite sesiones. No hace falta activar «Iniciar con el teléfono».
+  - **Acerca de → Historial de versiones.** Muestra las cuatro versiones más recientes, la instalada, la fecha y hora de publicación en Argentina y un resumen. «Ver todo» despliega las anteriores.
   - Privacidad permite ocultar el ID, también en la notificación y en la fila del teléfono.
 
 ## Dos APK y firma de producción (entrada 040)
@@ -74,13 +80,14 @@ Play Protect bloqueó la instalación («Aplicación bloqueada para proteger tu 
 | `Registro.kt` | Alta, inventario y presencia compartidos por la pantalla y el servicio |
 | `Flujo.kt` | Ventana, retardo, bytes confirmados y tasa de video en Kotlin puro |
 | `MisEquipos.kt`, `Equipos.kt` | Pantalla de la cuenta y validación de las filas de la API v2 |
-| `Actualizaciones.kt`, `Paquete.kt` | Consulta, descarga, verificación, tarea periódica y proveedor de archivos de solo lectura sin AndroidX |
+| `Actualizaciones.kt`, `Paquete.kt` | Consulta, descarga, verificación, tareas, instalación con PackageInstaller y confirmación |
+| `Historial.kt` | Publicaciones de Android en orden descendente, con fecha, hora y resumen |
 | `Main.kt` | Pantalla principal: ID, estado de Recibir asistencia, Dar asistencia (ID, contraseña, Conectar o Cancelar) y acceso a Ajustes |
 | `Ajustes.kt` | Pantalla de Ajustes (entrada 038) |
-| `Preferencias.kt` | Ajustes guardados y contraseña de acceso cifrada (AndroidKeyStore) |
+| `Preferencias.kt` | Ajustes guardados y sincronización de la contraseña de acceso cifrada (AndroidKeyStore) |
 | `Acceso.kt` | Contraseña válida, comparación en tiempo constante y bloqueo por intentos. Sin Android |
 | `Compartir.kt` | Solicitud de asistencia y ventana de captura de Android |
-| `ServicioRemoto.kt` | Servicio en primer plano (espera en segundo plano y captura), notificaciones y arranque con el teléfono |
+| `ServicioRemoto.kt` | Servicio en primer plano (espera en segundo plano y captura), notificaciones, arranque con el teléfono y reanudación tras actualizar |
 | `Pantalla.kt` | MediaProjection y codificador VP8 (MediaCodec) |
 | `Complemento.kt` | Conexión con el complemento de control (entrada 040) |
 | `control/` | APK del complemento: `Accesibilidad.kt` (toques, botones del sistema y edición de texto), `Control.kt` (`ServicioControl` y la pantalla `Inicio`), su manifiesto y `res/` |
@@ -95,7 +102,7 @@ Play Protect bloqueó la instalación («Aplicación bloqueada para proteger tu 
 | `compilar.ps1` | Compila y firma el APK con el SDK de `D:\Android\Sdk`. Toma el logo de `diseno_kairos_remote/marca/` |
 | `pruebas/` | `PruebasProtocolo.kt` (bytes idénticos a relay/protocolo.py, más entradas inválidas), `ClientePrueba.kt` (cliente manejado por relay/tests/test_cliente_android.py) y `probar.ps1`, que los compila y corre. Lo llama `scripts\probar-todo.ps1` |
 
-Para pruebas locales, `pruebas\probar.ps1` crea un JAR temporal por ejecución. La opción `-KeepDb` conserva la base de prueba. Las pruebas JVM de equipos validan los campos ya deserializados. El lector JSON de Android y la interfaz requieren un teléfono.
+Para pruebas locales, `pruebas\probar.ps1` crea un JAR temporal por ejecución. La opción `-KeepDb` conserva la base de prueba. Las pruebas JVM comprueban también el pedido de contraseña y sus reintentos, la decisión de instalar según la sesión y el orden del historial contra `VERSION_APP` de `Main.kt`. Las pruebas JVM de equipos validan los campos ya deserializados. El lector JSON de Android y la interfaz requieren un teléfono.
 
 Al compilar la app principal, `compilar.ps1` escribe también `KairosRemote-android.sha256` y `KairosRemote-android.version` (desde el manifiesto). Publicar ambos junto al APK para que la API pueda ofrecerlo.
 

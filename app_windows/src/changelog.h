@@ -1,0 +1,26 @@
+#pragma once
+
+// Hora de Argentina. Agregar cada publicación al principio y actualizar marca.rc.
+struct ReleaseEntry {
+    const wchar_t* version;
+    const wchar_t* published;
+    const wchar_t* summary;
+};
+
+constexpr ReleaseEntry kChangelog[] = {
+    {L"0.8.1", L"31/12/2026 15:30", L"Serie, número de parte, Office e inicio con Windows en el panel. "
+        L"La contraseña de acceso se guarda en el panel. Buscar actualizaciones desde la bandeja. Historial de versiones."},
+    {L"0.8.0", L"31/12/2026 12:03", L"Varias conexiones a la vez y pestañas dentro de la ventana principal."},
+    {L"0.7.0", L"30/12/2026 01:25", L"Varios monitores, modo privacidad, bloquear y cerrar la sesión de Windows."},
+    {L"0.6.0", L"29/12/2026 23:45", L"Transferir archivos, chat en la sesión y nota al terminar."},
+    {L"0.5.8", L"29/12/2026 22:15", L"Cerrar sesión desde Mis equipos."},
+    {L"0.5.7", L"29/12/2026 21:46", L"Sigue disponible en la bandeja al cerrar la ventana."},
+    {L"0.5.6", L"29/12/2026 16:50", L"Imagen más nítida y fluida. Agregar este equipo a mi cuenta."},
+    {L"0.5.5", L"29/12/2026 14:21", L"Actualización automática y FPS automáticos."},
+    {L"0.5.4", L"29/12/2026 13:27", L"Resolución que se adapta a la red."},
+    {L"0.5.3", L"29/12/2026 12:49", L"Mis equipos por usuario, agregar por ID y pantalla completa."},
+    {L"0.5.2", L"29/12/2026 11:17", L"Imagen nítida, 60 FPS, escribir y pegar el ID."},
+    {L"0.5.1", L"29/12/2026 08:55", L"Actualizar la copia instalada, Mis equipos y batería."},
+    {L"0.5.0", L"29/12/2026 07:22", L"Fluidez: acuse de video, puntero aparte y tasa adaptable."},
+    {L"0.4.0", L"29/12/2026 00:52", L"Portapapeles, nuevo diseño, cuenta y .exe portátil."},
+};

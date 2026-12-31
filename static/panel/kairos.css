@@ -692,3 +692,14 @@ dialog .acciones { justify-content: flex-end; margin-top: 18px; }
   .descargas { gap: 26px; }
   .descargas .paquete .icono-caja { width: 42px; height: 42px; }
 }
+
+/* Entrada 054: ver u ocultar la contraseña escrita (static/panel/ver-clave.js). */
+.con-ojo { position: relative; display: block; }
+.con-ojo input { width: 100%; padding-right: 48px; }
+.ver-clave { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px;
+  display: grid; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--tenue);
+  cursor: pointer; transition: color .15s, background .15s; }
+.ver-clave:hover, .ver-clave[aria-pressed=true] { color: var(--cian); background: rgba(255, 255, 255, .06); }
+.ver-clave:focus-visible { outline: 2px solid var(--cian); outline-offset: 1px; }
+.ingreso .forma .campo .ver-clave .ico { position: static; color: inherit; }
+.paquete .actualizado { display: flex; align-items: center; gap: 6px; }

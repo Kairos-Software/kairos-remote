@@ -1,4 +1,5 @@
 """Administración del panel. Los ajustes personales nunca pasan por estas vistas."""
+from datetime import datetime, timezone as dt_timezone
 from hashlib import sha256
 
 from django import forms
@@ -142,13 +143,21 @@ def package_version(name):
     return texto if len(texto) <= 32 and all(c.isdigit() or c == '.' for c in texto) else ''
 
 
+def package_date(name):
+    """Entrada 054: cuándo se publicó el paquete (fecha del archivo en la carpeta de paquetes)."""
+    try:
+        return datetime.fromtimestamp((package_folder() / name).stat().st_mtime, tz=dt_timezone.utc)
+    except (OSError, OverflowError, ValueError):
+        return None
+
+
 def catalog():
     rows = []
     for arch, title in {**PLATFORMS, **ANDROID}.items():
         try:
             name, data, digest = package(arch)
             rows.append(dict(arch=arch, title=title, size=len(data), digest=digest, version=package_version(name),
-                             format=name.rsplit('.', 1)[1].upper(),
+                             format=name.rsplit('.', 1)[1].upper(), updated=package_date(name),
                              produccion=settings.PRODUCCION))
         except Http404:
             rows.append(dict(arch=arch, title=title))

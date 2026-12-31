@@ -29,3 +29,8 @@ void borrar(Identidad* id);
 bool save_access(const std::wstring& folder, uint32_t code, uint8_t proof[32]);
 bool load_access(const std::wstring& folder, uint32_t code, uint8_t proof[32]);
 bool remove_access(const std::wstring& folder);
+
+// Una única escritura atómica de la prueba y del cambio pendiente. Sin prueba = baja.
+bool save_pending_access(const std::wstring& folder, uint32_t code, const uint8_t* proof, const char* password);
+// NoExiste incluye las pruebas de 32 bytes sin cambio pendiente (también las anteriores a 0.8.1).
+Carga load_pending_access(const std::wstring& folder, uint32_t code, uint8_t (&proof)[32], char (&password)[129]);

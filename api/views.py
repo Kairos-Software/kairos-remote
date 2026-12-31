@@ -36,13 +36,14 @@ from relay.models import Sesion
 from dispositivos import servicios
 from dispositivos.models import Equipo, ServerConfig, online_cutoff
 from dispositivos.management_views import PLATFORMS, package, package_version
-from dispositivos.secretos import audit_link, audit_password, cipher
+from dispositivos.secretos import audit_device_password, audit_link, audit_password, cipher
 
 MAX_CUERPO = 16 * 1024
 TOKEN = re.compile(r'^Bearer ([0-9a-f]{64})$')
 CONTROL = re.compile(r'[\x00-\x1f\x7f]')
 LIMITES_TEXTO = {'nombre_equipo': 128, 'version_sistema': 128, 'version_kairos': 32, 'procesador': 128, 'memoria': 32,
-                 'fabricante': 64, 'modelo': 128, 'usuario_actual': 64}
+                 'fabricante': 64, 'modelo': 128, 'usuario_actual': 64, 'numero_serie': 128, 'numero_parte': 128,
+                 'office': 255}
 MAX_DISCOS, MAX_PARTICIONES, MAX_USUARIOS = 16, 32, 32
 MAX_BYTES = 2 ** 63 - 1
 SISTEMAS = {c for c, _ in Equipo.SISTEMAS}
@@ -150,6 +151,10 @@ def _inventario(request):
         if charging is not None and not isinstance(charging, bool):
             return None, (400, 'campo_invalido:cargando')
         inventario['cargando'] = charging
+    if 'inicio_automatico' in datos:
+        if not isinstance(datos['inicio_automatico'], bool):
+            return None, (400, 'campo_invalido:inicio_automatico')
+        inventario['inicio_automatico'] = datos['inicio_automatico']
     for campo, maximo in LIMITES_TEXTO.items():
         if campo in datos:
             valor = datos[campo]
@@ -529,6 +534,46 @@ def session_note(request):
             return _error(403, 'equipo_dado_de_baja')
         if not Sesion.objects.filter(pk=session, tecnico=device, aceptada__isnull=False).update(nota=note):
             return _error(404, 'sesion_no_encontrada')
+        return _respuesta(200, codigo=device.codigo)
+    except DatabaseError:
+        return _error(503, 'servicio_no_disponible')
+
+
+@csrf_exempt
+@require_POST
+@sensitive_variables()
+def access_password(request):
+    """Entrada 054: la app guarda en el panel, cifrada, la contraseña de acceso que se configuró en el equipo.
+
+    Solo el propio equipo (por su token) la escribe; un texto vacío la borra. Quien tenga el permiso «Ver
+    contraseñas» y alcance sobre el equipo la ve en la ficha, como las cargadas a mano.
+    """
+    token = _token(request)
+    if token is None:
+        return _error(401, 'token_invalido')
+    body = request.read(MAX_CUERPO + 1)
+    if len(body) > MAX_CUERPO:
+        return _error(413, 'cuerpo_demasiado_grande')
+    try:
+        data = json.loads(body.decode('utf-8'))
+        if not isinstance(data, dict) or set(data) != {'clave'} or not isinstance(data['clave'], str):
+            raise ValueError
+        value = data['clave']
+        if len(value.encode('utf-8')) > 128 or re.search(r'[\x00-\x1f\x7f]', value):
+            raise ValueError
+    except (ValueError, RecursionError, UnicodeError):
+        return _error(400, 'json_invalido')
+    try:
+        if not servicios.permitir(f'clave-acceso:{token.hex()[:16]}', 20, 3600):
+            return _error(429, 'demasiadas_solicitudes')
+        device = servicios.buscar_por_token(token)
+        if device is None:
+            return _error(401, 'token_invalido')
+        if device.baja:
+            return _error(403, 'equipo_dado_de_baja')
+        device.remoto_cifrado = cipher().encrypt(value.encode()) if value else b''
+        device.save(update_fields=['remoto_cifrado'])
+        audit_device_password(device, 'Guardado' if value else 'Eliminación')
         return _respuesta(200, codigo=device.codigo)
     except DatabaseError:
         return _error(503, 'servicio_no_disponible')

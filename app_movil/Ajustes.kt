@@ -44,9 +44,7 @@ class Ajustes : Activity() {
     private lateinit var remove: Button
     private lateinit var updateButton: Button
     private lateinit var updateState: TextView
-    private var visible = false
     private var checking = false
-    private var waitingPermission = false
     private lateinit var deviceId: TextView
     private lateinit var accountState: TextView
     private lateinit var accountForm: LinearLayout
@@ -116,7 +114,6 @@ class Ajustes : Activity() {
     @Suppress("DEPRECATION")
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        waitingPermission = state?.getBoolean("permiso_apk") == true
         // El ancho se calcula con el espacio disponible, incluso en pantalla dividida.
         val root = object : LinearLayout(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -167,26 +164,50 @@ class Ajustes : Activity() {
             line("Versión $VERSION_APP")
             deviceId = line("", 16, Color.WHITE)
             line("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            updateState = line("Buscamos actualizaciones cada 6 horas. Android siempre pide confirmación para instalar.")
+            updateState = line("Cada 6 horas buscamos actualizaciones sin una sesión en curso. Android puede pedirte que confirmes la instalación.")
             updateButton = action("Buscar actualizaciones") { checkUpdate() }
+            history()
             action("Salir", false) { ServicioRemoto.salir(this@Ajustes) }
         }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean("permiso_apk", waitingPermission)
-        super.onSaveInstanceState(outState)
+    private fun LinearLayout.history() {
+        line("Historial de versiones", 18, Color.WHITE).setPadding(0, dp(22), 0, dp(4))
+        fun LinearLayout.entry(item: Historial.Entrada) {
+            val installed = item.version == VERSION_APP
+            val title = if (installed) "${item.version} · Instalada" else item.version
+            line(title, 16, if (installed) accent else Color.WHITE).apply {
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(14), 0, dp(2))
+            }
+            line(item.fechaHora, 13).setPadding(0, 0, 0, 0)
+            line(item.resumen, 14, Color.WHITE)
+        }
+        Historial.entradas.take(Historial.VISIBLES).forEach { entry(it) }
+        val older = Historial.entradas.drop(Historial.VISIBLES)
+        if (older.isEmpty()) return
+        val rest = LinearLayout(this@Ajustes).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            older.forEach { entry(it) }
+        }
+        addView(rest, MATCH_PARENT, WRAP_CONTENT)
+        lateinit var more: Button
+        more = action("Ver todo", false) {
+            val expand = rest.visibility == View.GONE
+            rest.visibility = if (expand) View.VISIBLE else View.GONE
+            more.text = if (expand) "Ver menos" else "Ver todo"
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        visible = true
-        if (intent.action == Actualizaciones.ACCION || waitingPermission) {
+        Actualizaciones.visible(this, true)
+        if (intent.action == Actualizaciones.ACCION) {
             intent.action = null
-            val autorizada = !waitingPermission || Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()
-            waitingPermission = false
-            if (autorizada) checkUpdate()
-            else updateState.text = "Android necesita permiso para instalar desde Kairos Remote."
+            if (!Actualizaciones.confirmar(this, intent))
+                Toast.makeText(this, "Volvé a buscar la actualización en Acerca de.", Toast.LENGTH_LONG).show()
+            intent.removeExtra(Intent.EXTRA_INTENT)
         }
         refreshPermissions()
         refreshAccess()
@@ -195,8 +216,13 @@ class Ajustes : Activity() {
     }
 
     override fun onPause() {
-        visible = false
+        Actualizaciones.visible(this, false)
         super.onPause()
+    }
+
+    fun resultadoInstalacion(mensaje: String) {
+        updateState.text = mensaje
+        Toast.makeText(this, mensaje, Toast.LENGTH_LONG).show()
     }
 
     private fun checkUpdate() {
@@ -204,45 +230,22 @@ class Ajustes : Activity() {
         checking = true
         updateButton.isEnabled = false
         updateState.text = "Buscando y verificando la actualización…"
+        val app = applicationContext
         Thread {
-            val result = runCatching { Actualizaciones.buscar(applicationContext) }
+            val result = runCatching {
+                Actualizaciones.actualizar(app, true) { !isFinishing && !isDestroyed }.also {
+                    if (it == Actualizaciones.Resultado.ESPERAR) Actualizaciones.reintentar(app)
+                }
+            }
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 checking = false
                 updateButton.isEnabled = true
-                val paquete = result.getOrNull()
-                updateState.text = when {
-                    result.isFailure -> (result.exceptionOrNull() as? Actualizaciones.Error)?.message
-                        ?: "No se pudo obtener o verificar el paquete. Probá de nuevo."
-                    paquete == null -> "Ya tenés la última versión."
-                    !visible -> "Versión ${paquete.version} verificada. Volvé a buscar para instalar."
-                    Sesiones.rol != ClienteRelay.Rol.NINGUNO -> "Terminá la sesión y volvé a buscar para instalar."
-                    else -> {
-                        ofrecer(paquete)
-                        "Versión ${paquete.version} verificada. Android te pedirá confirmación."
-                    }
-                }
+                updateState.text = result.getOrNull()?.texto
+                    ?: (result.exceptionOrNull() as? Actualizaciones.Error)?.message
+                    ?: "No se pudo obtener, verificar o instalar la actualización. Probá de nuevo."
             }
         }.start()
-    }
-
-    private fun ofrecer(paquete: Paquete) {
-        val falta = Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()
-        AlertDialog.Builder(this).setTitle("Actualizar a ${paquete.version}")
-            .setMessage(if (falta) "Permití instalar desde Kairos Remote y volvé a la app. Android te pedirá confirmación."
-                else "Android te pedirá confirmación para instalar la actualización.")
-            .setNegativeButton("Más tarde", null)
-            .setPositiveButton(if (falta) "Abrir ajustes" else "Continuar") { _, _ ->
-                runCatching {
-                    if (falta) {
-                        waitingPermission = true
-                        startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
-                    } else Actualizaciones.instalar(this, paquete)
-                }.onFailure {
-                    waitingPermission = false
-                    updateState.text = "No se pudo abrir el instalador. Revisá los permisos y que no haya una sesión activa."
-                }
-            }.show()
     }
 
     // ---- Cuenta del panel (entrada 039) ----------------------------------------------------
@@ -440,10 +443,11 @@ class Ajustes : Activity() {
         remove = action("Quitar contraseña", false) {
             dialog = AlertDialog.Builder(this@Ajustes)
                 .setTitle("¿Quitar la contraseña?")
-                .setMessage("Vas a tener que aceptar cada solicitud de asistencia.")
+                .setMessage("Se quitará también del panel. Vas a tener que aceptar cada solicitud de asistencia.")
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Quitar") { _, _ ->
-                    prefs.borrarClave()
+                    if (!prefs.borrarClave()) Toast.makeText(this@Ajustes,
+                        "No se pudo quitar la contraseña. Volvé a intentarlo.", Toast.LENGTH_LONG).show()
                     refreshAccess()
                 }.show()
         }
@@ -482,8 +486,9 @@ class Ajustes : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(10), dp(20), 0)
         }
-        val rules = "Usá al menos ${Acceso.MIN_CARACTERES} caracteres y hasta ${Acceso.MAX_BYTES} bytes en UTF-8."
+        val rules = "Usá al menos ${Acceso.MIN_CARACTERES} caracteres y hasta ${Acceso.MAX_BYTES} bytes en UTF-8, sin caracteres de control."
         fields.line(rules)
+        fields.line("Se guarda cifrada en el panel de Kairos Remote para el personal autorizado.")
         val first = fields.passwordField("Nueva contraseña")
         val repeat = fields.passwordField("Repetí la contraseña")
         val error = fields.line("", 14, amber).apply {

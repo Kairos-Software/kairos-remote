@@ -1,12 +1,13 @@
 # App de Windows · Kairos Remote
 
-Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). La versión 0.8.0 registra el equipo automáticamente y permite asistir por relay a equipos Windows y Android (entrada 039).
+Aplicación Win32 en C++ (GDI+) para Windows Vista SP2 a 11, en 32 y 64 bits. Es código propio (decisión 013). La versión 0.8.1 registra el equipo automáticamente y permite asistir por relay a equipos Windows y Android (entrada 039).
 
 ## Qué hace hoy
 
 1. **Primer arranque:** genera un token secreto de 32 bytes con el generador criptográfico del motor y lo guarda cifrado con DPAPI **antes** de llamar al panel. Así cada reintento usa el mismo token y el equipo conserva su ID.
 2. **En cada arranque:** pide el alta (`POST /api/v1/enroll`) con el inventario (nombre del equipo, versión de Windows, arquitectura real del sistema y versión de la app) y guarda el ID recibido.
    - **Inventario detallado (entrada 032):** marca y modelo del equipo (BIOS), procesador, memoria, usuario que ejecuta la app y cuentas locales habilitadas (`NetUserEnum`), y discos físicos con marca, modelo, conexión y capacidad, con sus unidades fijas (etiqueta, sistema de archivos, total y libre).
+   - **Entrada 054 (0.8.1):** número de serie y número de parte (SKU) del equipo desde la tabla SMBIOS (`GetSystemFirmwareTable`, cargada en tiempo de ejecución; se descartan textos de relleno como «To be filled by O.E.M.»), versiones de Microsoft Office instaladas (programas desinstalables de las vistas de 32 y 64 bits, sin componentes sueltos, releída cada 15 minutos) y si la app inicia con Windows.
    - Todo funciona en Vista y sin permisos de administrador: los discos se abren sin acceso de lectura. Se vuelve a leer cada 10 minutos.
    - Si un disco no responde (Windows devuelve error 433), aparece sin capacidad y sus unidades quedan como «sin disco identificado».
 3. **Señal de presencia:** envía `POST /api/v1/heartbeat` cada 30 s, o el intervalo que indique el panel.
@@ -82,6 +83,10 @@ Cada arquitectura tiene un único `KairosRemote.exe` con el motor y el CRT está
   - Un clic en el ícono abre la ventana. El menú del botón derecho tiene «Abrir Kairos Remote», «Copiar mi ID» (se desactiva con «Impedir copiar el ID») y «Salir». Si hay una sesión en curso, «Salir» pide confirmación.
   - Ajustes → Seguridad → «Seguir disponible al cerrar» (activada por omisión, clave `closeToTray` de `preferencias.ini`). Al apagarla, cerrar la ventana sale de la app como antes.
   - Si el Explorador se reinicia, el ícono vuelve a aparecer (`TaskbarCreated`).
+  - **Entrada 054 (0.8.1):** el menú suma «Buscar actualizaciones» (entre «Copiar mi ID» y «Salir»), y el resultado se muestra como globo del ícono.
+- **Actualización automática (047, ajustada en 054):** la copia instalada busca a los 90 s y cada 6 h, **solo si no hay ninguna sesión** (técnico o asistido, en cualquier pestaña); si la hay, vuelve a probar cada 10 minutos. Instala, verifica y se reinicia cuando no hay sesión. Respeta «Solo actualizar a mano»; la copia portátil solo avisa.
+- **Contraseña de acceso en el panel (054):** al guardar o quitar la contraseña de «Acceso sin confirmación», el trabajador la envía a `POST /api/v1/equipo/clave-acceso` (`kr_panel_build_access_password_request`). Mientras no se confirma, queda pendiente en `acceso.bin` cifrada con DPAPI junto con la prueba, y se reintenta de 30 s a 30 min. Las contraseñas configuradas antes de la 0.8.1 no se pueden subir: el equipo solo guardaba la prueba.
+- **Historial de versiones (054):** Ajustes → Acerca de lista cada versión con fecha, hora (de Argentina) y resumen, la más nueva arriba y la que corre marcada como «Actual» (`src/changelog.h`, `src/changelog_ui.inc`). Al publicar una versión se agrega una entrada arriba; una prueba exige que coincida con `marca.rc`.
 - **Mis equipos (0.5.8):** botón «Cerrar sesión» junto al buscador, además del de Ajustes → Cuenta.
 - Para desinstalar, cerrá la aplicación y usá Aplicaciones de Windows. La entrada `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KairosRemote` ejecuta `/desinstalar` y pide confirmación. Se conservan la identidad, la configuración y la prueba de acceso del usuario. Si Windows mantiene abierto el ejecutable, queda un archivo temporal en `%TEMP%` hasta la limpieza de temporales.
 - Los modos de prueba con opciones `--…` no ofrecen instalar ni cambiar el inicio con Windows.

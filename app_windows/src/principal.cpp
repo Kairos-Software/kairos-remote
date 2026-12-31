@@ -18,6 +18,7 @@
 #include "control.h"
 #include "teclado_android.h"
 #include "trabajador.h"
+#include "changelog.h"
 
 #include <windows.h>
 #include <objidl.h>
@@ -65,6 +66,7 @@ UINT g_msgActualizado = 0;
 constexpr UINT_PTR kTimerReinicio = 42;
 bool noteOpen = false;
 bool relanzar = false, relanzarVisible = true;
+ULONGLONG trayNoticeUntil = 0;
 
 // "0.5.0.0" -> "0.5.0"
 std::wstring versionCorta(const std::wstring& v) {
@@ -74,7 +76,7 @@ std::wstring versionCorta(const std::wstring& v) {
 // Se reinicia en la versión nueva solo cuando no hay una sesión en curso: así se puede
 // actualizar a distancia sin perder el control.
 bool reiniciarSiLibre(HWND hwnd) {
-    if (leer_sesion().rol != Rol::Ninguno || noteOpen) return false;
+    if (!leer_sesiones().empty() || noteOpen || GetTickCount64() < trayNoticeUntil) return false;
     KillTimer(hwnd, kTimerReinicio);
     relanzar = true;
     relanzarVisible = IsWindowVisible(hwnd) != FALSE;
@@ -89,7 +91,14 @@ constexpr UINT kTray = WM_APP + 4;
 UINT g_msgBarraTareas = 0;   // «TaskbarCreated»: el Explorador se reinició y hay que volver a poner el ícono
 bool enBandeja = false, saliendo = false;
 uint32_t codigoBandeja = 0;
-enum : UINT { kMenuAbrir = 1, kMenuCopiar, kMenuSalir };
+enum : UINT { kMenuAbrir = 1, kMenuCopiar, kMenuActualizar, kMenuSalir };
+bool trayUpdate = false;
+
+bool takeTrayResult(const Vista& view) {
+    if (!trayUpdate || view.updateBusy) return false;
+    trayUpdate = false;
+    return true;
+}
 
 std::wstring textoBandeja(uint32_t codigo) {
     if (!codigo) return L"Kairos Remote";
@@ -98,7 +107,8 @@ std::wstring textoBandeja(uint32_t codigo) {
     return t;
 }
 
-bool tray(HWND window, DWORD action, const wchar_t* aviso = nullptr) {
+bool tray(HWND window, DWORD action, const wchar_t* aviso = nullptr,
+          const wchar_t* title = L"Kairos Remote sigue disponible") {
     NOTIFYICONDATAW info{};
     info.cbSize = NOTIFYICONDATAW_V2_SIZE;
     info.hWnd = window;
@@ -111,8 +121,8 @@ bool tray(HWND window, DWORD action, const wchar_t* aviso = nullptr) {
         info.uFlags |= NIF_INFO;
         info.dwInfoFlags = NIIF_INFO;
         info.uTimeout = 8000;
-        wcscpy_s(info.szInfoTitle, L"Kairos Remote sigue disponible");
-        wcscpy_s(info.szInfo, aviso);
+        wcsncpy_s(info.szInfoTitle, title, _TRUNCATE);
+        wcsncpy_s(info.szInfo, aviso, _TRUNCATE);
     }
     return Shell_NotifyIconW(action, &info) != FALSE;
 }
@@ -353,6 +363,7 @@ bool openTab(uint32_t code, const char* password, size_t size);
 #include "clipboard.inc"
 void drawBackground(Graphics& g, REAL W, REAL H, REAL s);
 #include "sesion_ui.inc"
+#include "changelog_ui.inc"
 #include "settings_ui.inc"
 #include "dialogs.inc"
 
@@ -704,10 +715,13 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 account = current.account;
             }
             if (current.estado == Estado::EnLinea) accountKnown = true;
-            if (enBandeja && leer_vista().codigo != codigoBandeja) {
-                codigoBandeja = leer_vista().codigo;
+            if (enBandeja && current.codigo != codigoBandeja) {
+                codigoBandeja = current.codigo;
                 tray(hwnd, NIM_MODIFY);
             }
+            if (takeTrayResult(current) && enBandeja &&
+                tray(hwnd, NIM_MODIFY, current.updateMessage.c_str(), L"Kairos Remote · Actualizaciones"))
+                trayNoticeUntil = GetTickCount64() + 8000;  // dejar leer el globo antes de reiniciar
             if (deviceUpdate(hwnd)) InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
@@ -820,6 +834,14 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return DefWindowProcW(hwnd, msg, wp, lp);
         }
         case WM_MOUSEWHEEL:
+            if (settingsOpen && selected == About) {
+                POINT p{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
+                RECT bounds{};
+                ScreenToClient(hwnd, &p);
+                GetClientRect(hwnd, &bounds);
+                if (scrollHistory(static_cast<REAL>(p.x), static_cast<REAL>(p.y - stripHeight(bounds.right)),
+                                  GET_WHEEL_DELTA_WPARAM(wp))) InvalidateRect(hwnd, nullptr, FALSE);
+            }
             if (!settingsOpen && page == 2) scrollDevices(hwnd, GET_WHEEL_DELTA_WPARAM(wp) > 0 ? -1 : 1);
             return 0;
         case WM_LBUTTONDOWN:
@@ -848,6 +870,7 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 else {
                     for(int i=0;i<SectionCount;++i) if(groupBox[i].Contains(x,y)) {
                         selected=i; focused=0; settingsMessage.clear();
+                        history.first = 0;
                         syncDevices(hwnd);
                         InvalidateRect(hwnd,nullptr,FALSE);
                         return 0;
@@ -912,6 +935,7 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     int position = 0;
                     while (sectionOrder[position] != selected) ++position;
                     selected = sectionOrder[(position + (wp == VK_LEFT ? SectionCount - 1 : 1)) % SectionCount];
+                    history.first = 0;
                     settingsMessage.clear();
                     focused=0;
                     syncDevices(hwnd);
@@ -954,6 +978,8 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 AppendMenuW(menuBandeja, MF_STRING, kMenuAbrir, L"Abrir Kairos Remote");
                 const bool puedeCopiar = leer_vista().codigo && !groups[Privacy].fields[1].value;
                 AppendMenuW(menuBandeja, MF_STRING | (puedeCopiar ? 0 : MF_GRAYED), kMenuCopiar, L"Copiar mi ID");
+                AppendMenuW(menuBandeja, MF_STRING | (leer_vista().updateBusy || trayUpdate ? MF_GRAYED : 0),
+                            kMenuActualizar, L"Buscar actualizaciones");
                 AppendMenuW(menuBandeja, MF_SEPARATOR, 0, nullptr);
                 AppendMenuW(menuBandeja, MF_STRING, kMenuSalir, L"Salir");
                 SetMenuDefaultItem(menuBandeja, kMenuAbrir, FALSE);
@@ -969,6 +995,11 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     SetForegroundWindow(hwnd);
                 } else if (elegido == kMenuCopiar) {
                     copyCode(hwnd, leer_vista().codigo);
+                } else if (elegido == kMenuActualizar) {
+                    trayUpdate = check_update(true);
+                    if (!trayUpdate)
+                        tray(hwnd, NIM_MODIFY, leer_vista().updateBusy ? L"Ya hay una búsqueda en curso." :
+                             L"Se necesita una conexión segura con el panel.", L"Kairos Remote · Actualizaciones");
                 } else if (elegido == kMenuSalir) {
                     if (leer_sesion().rol != Rol::Ninguno &&
                         MessageBoxW(hwnd, L"Si salís, se cortan todas las conexiones de asistencia.\n\n¿Salir igual?",
@@ -1245,6 +1276,7 @@ int WINAPI wWinMain(HINSTANCE instancia, HINSTANCE, LPWSTR, int) {
         DispatchMessageW(&m);
     }
 
+    set_auto_update(false);  // el trabajador ya no consultará la colección de sesiones
     detener_sesiones(2000);
     detener_trabajador(3000);
     if (homeFont) DeleteObject(homeFont);

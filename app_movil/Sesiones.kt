@@ -77,6 +77,14 @@ object Sesiones : ClienteRelay.Oyente {
 
     val conectado get() = cliente?.conectado == true
     val rol get() = cliente?.rol ?: ClienteRelay.Rol.NINGUNO
+    val solicitudes get() = cliente?.solicitudes ?: 0L
+
+    fun siLibre(inicio: Long, accion: () -> Unit): Boolean {
+        cliente?.let { return it.siLibre(inicio, accion) }
+        if (inicio != 0L) return false
+        accion()
+        return true
+    }
     val destino get() = cliente?.destino ?: 0L
     val permisos get() = cliente?.permisos ?: 0
     val controla get() = rol == ClienteRelay.Rol.VIENDO && permisos and Protocolo.PERM_CONTROL != 0

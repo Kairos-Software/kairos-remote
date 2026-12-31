@@ -68,7 +68,7 @@ void layoutDialog(HWND dialog, DialogState& state, REAL dpi) {
     const RECT area = monitor.rcWork;
     const int aw = area.right - area.left, ah = area.bottom - area.top;
     const bool name = state.prompt == SettingsPrompt::Name, leave = state.prompt == SettingsPrompt::Leave;
-    const REAL designHeight = leave ? 192.f : name ? 270.f : install ? 266.f : account ? 363.f : 418.f;
+    const REAL designHeight = leave ? 192.f : name ? 270.f : install ? 266.f : account ? 363.f : state.remote ? 418.f : 458.f;
     const REAL u = state.u = std::min({dpi, (aw - 12) / 500.f, (ah - 12) / designHeight});
     const int w = static_cast<int>(500 * u), h = static_cast<int>(designHeight * u);
     SetWindowPos(dialog, nullptr, area.left + (aw - w) / 2, area.top + (ah - h) / 2, w, h, SWP_NOZORDER);
@@ -177,7 +177,10 @@ void paintDialog(HDC dc, REAL w, REAL h, const DialogState& state) {
         account ? L"La contraseña no se guarda en el equipo." : install ? L"" :
         !state.enabled ? L"Cada solicitud requerirá tu autorización." :
         state.hadAccess ? L"Dejá ambos campos vacíos para conservar la contraseña." : L"Mínimo 8 caracteres. Máximo 128 bytes en UTF-8.";
-    line(h / u - 119, 46, 13.5f, state.error ? state.error : hint, state.error ? 0xff91a5 : kTenue);
+    if (!state.remote && !account && !install) {
+        line(295, 40, 13.5f, state.error ? state.error : hint, state.error ? 0xff91a5 : kTenue);
+        line(335, 44, 13.5f, L"Se guarda cifrada en el panel de Kairos Remote para el personal autorizado.", kTenue);
+    } else line(h / u - 119, 46, 13.5f, state.error ? state.error : hint, state.error ? 0xff91a5 : kTenue);
 }
 
 bool submitDialog(HWND window, DialogState& state) {
@@ -219,7 +222,7 @@ bool submitDialog(HWND window, DialogState& state) {
         if (!installation::install()) state.error = L"No se pudo instalar. Verificá la carpeta de usuario.";
         else isInstalled = true;
     } else if (state.mode == DialogMode::Access) {
-        state.error = saveAccess(window, state.code, state.enabled);
+        state.error = saveAccess(window, state.code, state.enabled, state.hadAccess);
     } else {
         wchar_t raw[302]{};
         char user[601]{}, password[513]{};

@@ -102,8 +102,15 @@ bool add_hardware(std::string& body, const kr_hardware* hw) {
     }
     if (!add_field(body, "procesador", hw->cpu, 128) || !add_field(body, "memoria", hw->ram, 32) ||
         !add_field(body, "fabricante", hw->manufacturer, 64) || !add_field(body, "modelo", hw->model, 128) ||
-        !add_field(body, "usuario_actual", hw->current_user, 64)) {
+        !add_field(body, "usuario_actual", hw->current_user, 64) ||
+        !add_field(body, "numero_serie", hw->serial_number, 128) ||
+        !add_field(body, "numero_parte", hw->part_number, 128) || !add_field(body, "office", hw->office, 255)) {
         return false;
+    }
+    if (hw->autostart > 2) return false;
+    if (hw->autostart != 0) {
+        body.append(body.size() > 1 ? ",\"inicio_automatico\":" : "\"inicio_automatico\":")
+            .append(hw->autostart == 2 ? "true" : "false");
     }
     if (hw->user_count > 0) {
         body.append(body.size() > 1 ? ",\"usuarios\":[" : "\"usuarios\":[");
@@ -695,6 +702,23 @@ extern "C" kr_status kr_panel_build_account_request(const char* host, const uint
     body += '}';
     return request(username ? "/api/v1/vincular" : "/api/v1/desvincular", host, token, nullptr,
                    body, out, out_size, written);
+} catch (...) { return KR_ERR_SYSTEM; }
+
+extern "C" kr_status kr_panel_build_access_password_request(const char* host, const uint8_t* token,
+    const char* password, char* out, size_t out_size, size_t* written) try {
+    if (written) *written = 0;
+    if (!written || !out || !host || !valid_host(host) || !token || !password || std::strlen(password) > 128)
+        return KR_ERR_ARGUMENT;
+    uint8_t any = 0;
+    for (size_t i = 0; i < KR_DEVICE_TOKEN_SIZE; ++i) any |= token[i];
+    if (!any) return KR_ERR_ARGUMENT;
+    std::string body;
+    body.reserve(272);  // Incluso si hay que escapar cada byte, no se reasigna la contraseña.
+    Wipe wipe{body};
+    body = R"({"clave":")";
+    if (!append_json_text(body, password, 128, true)) return KR_ERR_ARGUMENT;
+    body += "\"}";
+    return request("/api/v1/equipo/clave-acceso", host, token, nullptr, body, out, out_size, written);
 } catch (...) { return KR_ERR_SYSTEM; }
 
 extern "C" kr_status kr_panel_build_device_request(kr_device_op op, const char* host, const uint8_t* token,

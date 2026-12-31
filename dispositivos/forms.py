@@ -59,6 +59,9 @@ class EquipoForm(forms.ModelForm):
         self.fields['tipo'].choices = [('', 'Sin especificar'), *[c for c in self.fields['tipo'].choices if c[0]]]
         self.initial['marca'] = self.instance.marca or self.instance.fabricante
         self.initial['modelo_manual'] = self.instance.modelo_manual or self.instance.modelo
+        # Entrada 054: serie y parte se proponen con lo que informa el equipo, como marca y modelo.
+        self.initial['serie'] = self.instance.serie or self.instance.numero_serie
+        self.initial['parte'] = self.instance.parte or self.instance.numero_parte
 
     def save(self, commit=True):
         from .secretos import cipher

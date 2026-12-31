@@ -9,7 +9,9 @@
 #include <lm.h>
 
 #include <cstdio>
+#include <cstring>
 #include <map>
+#include <vector>
 
 BatteryStatus batteryStatus(unsigned flags, unsigned percent, unsigned ac) {
     if ((flags & 128) || percent > 100) return {};
@@ -159,6 +161,69 @@ std::vector<std::string> leer_usuarios() {
     return r;
 }
 
+// Entrada 054: SMBIOS con GetSystemFirmwareTable (Vista en adelante, sin permisos de administrador).
+typedef UINT(WINAPI* GetFirmwareTableFn)(DWORD, DWORD, PVOID, DWORD);
+
+SmbiosSystem leer_smbios() {
+    const auto get = reinterpret_cast<GetFirmwareTableFn>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetSystemFirmwareTable")));
+    const DWORD rsmb = 0x52534D42;  // 'RSMB'
+    if (get == nullptr) return SmbiosSystem();
+    const UINT size = get(rsmb, 0, nullptr, 0);
+    if (size <= 8 || size > 1024 * 1024) return SmbiosSystem();
+    std::vector<unsigned char> raw(size);
+    if (get(rsmb, 0, raw.data(), size) != size) return SmbiosSystem();
+    // RawSMBIOSData: 4 bytes de versión, 4 de longitud y la tabla.
+    DWORD length = 0;
+    std::memcpy(&length, raw.data() + 4, sizeof length);
+    if (length > size - 8) return SmbiosSystem();
+    return parseSmbiosSystem(raw.data() + 8, length);
+}
+
+std::wstring leer_valor(HKEY key, const wchar_t* valor) {
+    wchar_t texto[256] = {};
+    DWORD bytes = sizeof texto - sizeof(wchar_t), tipo = 0;
+    if (RegQueryValueExW(key, valor, nullptr, &tipo, reinterpret_cast<BYTE*>(texto), &bytes) != ERROR_SUCCESS ||
+        (tipo != REG_SZ && tipo != REG_EXPAND_SZ)) {
+        return std::wstring();
+    }
+    return texto;
+}
+
+// Programas desinstalables de las dos vistas del registro (32 y 64 bits).
+std::string leer_office() {
+    std::vector<std::wstring> nombres, versiones;
+    const REGSAM vistas[] = {KEY_WOW64_64KEY, KEY_WOW64_32KEY};
+    for (REGSAM vista : vistas) {
+        HKEY raiz = nullptr;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall", 0,
+                          KEY_READ | vista, &raiz) != ERROR_SUCCESS) {
+            continue;
+        }
+        wchar_t sub[256];
+        for (DWORD i = 0; i < 4096; ++i) {
+            DWORD largo = 256;
+            const LONG st = RegEnumKeyExW(raiz, i, sub, &largo, nullptr, nullptr, nullptr, nullptr);
+            if (st == ERROR_NO_MORE_ITEMS) break;
+            if (st != ERROR_SUCCESS) continue;
+            HKEY key = nullptr;
+            if (RegOpenKeyExW(raiz, sub, 0, KEY_READ | vista, &key) != ERROR_SUCCESS) continue;
+            DWORD componente = 0, bytes = sizeof componente, tipo = 0;
+            const bool oculto = RegQueryValueExW(key, L"SystemComponent", nullptr, &tipo,
+                                                 reinterpret_cast<BYTE*>(&componente), &bytes) == ERROR_SUCCESS &&
+                                tipo == REG_DWORD && componente == 1;
+            const std::wstring nombre = leer_valor(key, L"DisplayName");
+            if (!oculto && isOfficeProduct(nombre)) {
+                nombres.push_back(nombre);
+                versiones.push_back(leer_valor(key, L"DisplayVersion"));
+            }
+            RegCloseKey(key);
+        }
+        RegCloseKey(raiz);
+    }
+    return joinOffice(nombres, versiones);
+}
+
 }  // namespace
 
 std::string limpiar_ascii(const char* datos, size_t maximo) {
@@ -196,6 +261,91 @@ const char* nombre_bus(unsigned long tipo) {
         case 17: return "NVMe";
         default: return "";
     }
+}
+
+bool genericSmbiosText(const std::string& text) {
+    if (text.empty()) return true;
+    std::string lower;
+    for (char c : text) lower.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c);
+    static const char* const relleno[] = {"to be filled", "default string", "system serial", "system sku", "system product",
+                                          "not specified", "not applicable", "not available", "none", "n/a", "o.e.m",
+                                          "oem", "invalid", "chassis serial", "base board", "type1", "sku", "0123456789",
+                                          "123456789", "xxxx"};
+    for (const char* r : relleno) {
+        if (lower == r || (std::strlen(r) > 4 && lower.find(r) != std::string::npos)) return true;
+    }
+    return text.find_first_not_of(text[0]) == std::string::npos;  // "00000000", "FFFFFFFF"
+}
+
+SmbiosSystem parseSmbiosSystem(const unsigned char* table, size_t size) {
+    SmbiosSystem r;
+    size_t i = 0;
+    while (table != nullptr && i + 4 <= size) {
+        const unsigned char type = table[i], length = table[i + 1];
+        if (length < 4 || i + length > size) break;
+        // Los textos siguen a la parte con formato, terminados en cero; la estructura termina con dos ceros.
+        std::vector<std::string> strings;
+        size_t j = i + length;
+        while (j < size && table[j] != 0) {
+            const size_t start = j;
+            while (j < size && table[j] != 0) ++j;
+            strings.push_back(limpiar_ascii(reinterpret_cast<const char*>(table + start), j - start));
+            ++j;
+        }
+        const size_t next = j + 1 + (strings.empty() ? 1 : 0);
+        if (type == 1) {
+            auto text = [&](size_t offset) {
+                if (offset >= length) return std::string();
+                const unsigned index = table[i + offset];
+                if (index == 0 || index > strings.size()) return std::string();
+                const std::string& s = strings[index - 1];
+                return genericSmbiosText(s) ? std::string() : s;
+            };
+            r.fabricante = text(4);
+            r.modelo = text(5);
+            r.serie = text(7);
+            r.parte = text(0x19);  // SKU Number, SMBIOS 2.4 o posterior
+            return r;
+        }
+        if (type == 127 || next <= i) break;  // fin de la tabla
+        i = next;
+    }
+    return r;
+}
+
+bool isOfficeProduct(const std::wstring& displayName) {
+    std::wstring n;
+    for (wchar_t c : displayName) n.push_back(c >= L'A' && c <= L'Z' ? static_cast<wchar_t>(c - L'A' + L'a') : c);
+    if (n.rfind(L"microsoft office", 0) != 0 && n.rfind(L"microsoft 365", 0) != 0) return false;
+    static const wchar_t* const componentes[] = {
+        L"language", L"idioma", L"proof", L"corrección", L"correccion", L"mui", L"update", L"actualización",
+        L"click-to-run", L"extensibility", L"licensing", L"viewer", L"visor", L"compatibility", L"web components",
+        L"shared", L"compartid", L"component", L"add-in", L"complemento", L"validation", L"live meeting",
+        L"interop", L"primary interop", L"runtime", L"tools", L"herramientas", L"outlook connector", L"filter pack",
+        L"access database engine", L"personal edition"};
+    for (const wchar_t* c : componentes) {
+        if (n.find(c) != std::wstring::npos) return false;
+    }
+    return true;
+}
+
+std::string joinOffice(const std::vector<std::wstring>& names, const std::vector<std::wstring>& versions) {
+    std::vector<std::string> items;
+    for (size_t i = 0; i < names.size(); ++i) {
+        std::string item = utf8(names[i]);
+        const std::string version = i < versions.size() ? utf8(versions[i]) : std::string();
+        if (!version.empty()) item += " (" + version + ")";
+        bool repeated = false;
+        for (const std::string& e : items) repeated = repeated || e == item;
+        if (!repeated && !item.empty()) items.push_back(item);
+    }
+    std::string r;
+    for (const std::string& item : items) {
+        const std::string next = r.empty() ? item : r + "; " + item;
+        if (next.size() > 255) break;
+        r = next;
+    }
+    return r;
 }
 
 std::string utf8(const std::wstring& w) {
@@ -289,6 +439,30 @@ Inventario leer_inventario() {
     const wchar_t* bios = L"HARDWARE\\DESCRIPTION\\System\\BIOS";  // Windows 7+; en Vista puede faltar
     inv.fabricante = leer_registro(HKEY_LOCAL_MACHINE, bios, L"SystemManufacturer");
     inv.modelo = leer_registro(HKEY_LOCAL_MACHINE, bios, L"SystemProductName");
+    // Entrada 054: el firmware no cambia mientras la app está abierta; Office se vuelve a leer cada 15 minutos.
+    static SRWLOCK cacheLock = SRWLOCK_INIT;
+    static bool smbiosRead = false;
+    static SmbiosSystem smbios;
+    static std::string office;
+    static DWORD officeTick = 0;
+    static bool officeRead = false;
+    AcquireSRWLockExclusive(&cacheLock);
+    if (!smbiosRead) {
+        smbios = leer_smbios();
+        smbiosRead = true;
+    }
+    const DWORD now = GetTickCount();
+    if (!officeRead || now - officeTick >= 15 * 60 * 1000) {
+        office = leer_office();
+        officeTick = now;
+        officeRead = true;
+    }
+    inv.serie = smbios.serie;
+    inv.parte = smbios.parte;
+    inv.office = office;
+    if (inv.fabricante.empty()) inv.fabricante = smbios.fabricante.substr(0, 64);  // Vista no tiene la clave BIOS
+    if (inv.modelo.empty()) inv.modelo = smbios.modelo;
+    ReleaseSRWLockExclusive(&cacheLock);
 
     wchar_t usuario[257] = {};
     DWORD largo = 257;

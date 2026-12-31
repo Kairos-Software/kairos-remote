@@ -55,6 +55,7 @@
         </div>
         {% if pkg.digest %}
           <div class="chips">{% if pkg.version %}<span class="chip acento">Versión {{ pkg.version }}</span>{% endif %}<span class="chip">{{ pkg.size|filesizeformat }}</span></div>
+          {% if pkg.updated %}<small class="suave actualizado"><svg class="ico s"><use href="#i-calendario"/></svg>Actualizada el {{ pkg.updated|date:"d/m/Y" }} a las {{ pkg.updated|date:"H:i" }}</small>{% endif %}
           <small class="suave">{% if 'android' in pkg.arch %}APK firmado por Grupo Kairos{% else %}{% if not pkg.produccion %}Prueba local · {% endif %}Sin firma digital{% endif %}</small>
           <details><summary>Verificar SHA-256</summary><code>{{ pkg.digest }}</code></details>
           <div class="pie">

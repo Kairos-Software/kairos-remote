@@ -223,3 +223,89 @@ class HardwareTests(Base):
                 self.assertEqual(r.status_code, 400)
                 self.assertTrue(r.json()['error'].startswith('campo_invalido:'))
         self.assertEqual(Equipo.objects.count(), 0)
+
+
+class InventarioAmpliadoTests(Base):
+    """Entrada 054: número de serie y de parte, Microsoft Office e inicio automático."""
+
+    def test_se_guarda_y_se_ve_en_la_ficha(self):
+        from django.contrib.auth.models import User
+        token = secrets.token_hex(32)
+        datos = {**INVENTARIO, 'numero_serie': '5CD1234XYZ', 'numero_parte': '2UX61LA#ABM',
+                 'office': 'Microsoft Office Hogar y Empresas 2019 - es-es (16.0.10827.20181)', 'inicio_automatico': True}
+        self.assertEqual(self.enroll(token, datos).status_code, 201)
+        e = Equipo.objects.get()
+        self.assertEqual((e.numero_serie, e.numero_parte, e.inicio_automatico), ('5CD1234XYZ', '2UX61LA#ABM', True))
+        self.assertEqual(self.heartbeat(token, {'inicio_automatico': False, 'office': ''}).status_code, 200)
+        e.refresh_from_db()
+        self.assertFalse(e.inicio_automatico)
+        self.assertEqual(e.office_legible, 'No instalado')
+        self.client.force_login(User.objects.create_superuser('raiz'))
+        r = self.client.get(reverse('ficha', args=[e.pk]))
+        for texto in ('Número de serie', '5CD1234XYZ', 'Número de parte', '2UX61LA#ABM', 'Microsoft Office',
+                      'No instalado', 'Inicia con Windows', 'Arquitectura del sistema', 'Versión de Kairos Remote',
+                      'ver-clave.js'):
+            self.assertContains(r, texto)
+        # El formulario propone la serie y la parte informadas, sin pisar las cargadas a mano.
+        self.assertContains(r, 'value="2UX61LA#ABM"')
+        e.parte = 'PARTE-MANUAL'
+        e.save(update_fields=['parte'])
+        self.assertContains(self.client.get(reverse('ficha', args=[e.pk])), 'value="PARTE-MANUAL"')
+
+    def test_apps_anteriores_y_android(self):
+        e = Equipo(sistema='windows')
+        self.assertEqual(e.office_legible, 'Sin informar')  # la app no informa inicio ni Office
+        self.assertEqual(Equipo(sistema='android', inicio_automatico=True).office_legible, 'No corresponde')
+
+    def test_entradas_invalidas(self):
+        for malo in ({'inicio_automatico': 'si'}, {'inicio_automatico': 1}, {'inicio_automatico': None},
+                     {'numero_serie': 'x' * 129}, {'numero_parte': 'a\nb'}, {'office': 'o' * 256}, {'office': 5}):
+            with self.subTest(malo=malo):
+                r = self.enroll(secrets.token_hex(32), {**INVENTARIO, **malo})
+                self.assertEqual(r.status_code, 400)
+        self.assertEqual(Equipo.objects.count(), 0)
+
+
+class ClaveAccesoTests(Base):
+    """Entrada 054: la app guarda en el panel la contraseña de acceso configurada en el equipo."""
+
+    def post(self, token, cuerpo):
+        datos = cuerpo if isinstance(cuerpo, (bytes, str)) else json.dumps(cuerpo)
+        return self.client.post(reverse('api_clave_acceso'), data=datos, content_type='application/json',
+                                HTTP_AUTHORIZATION=f'Bearer {token}')
+
+    def test_guardar_ver_y_borrar(self):
+        from django.contrib.auth.models import User
+        from dispositivos.secretos import cipher
+        token = secrets.token_hex(32)
+        self.enroll(token)
+        e = Equipo.objects.get()
+        with self.assertLogs('dispositivos.auditoria', 'WARNING') as registro:
+            self.assertEqual(self.post(token, {'clave': 'Clave-de-acceso-ñ'}).status_code, 200)
+        self.assertIn('desde el equipo', registro.output[0])
+        self.assertNotIn('Clave-de-acceso', registro.output[0])
+        e.refresh_from_db()
+        self.assertEqual(cipher().decrypt(bytes(e.remoto_cifrado)).decode(), 'Clave-de-acceso-ñ')
+        # Se ve en la ficha con el permiso de ver contraseñas.
+        self.client.force_login(User.objects.create_superuser('raiz'))
+        r = self.client.post(reverse('reveal', args=[e.pk]), {'tipo': 'remoto'})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()['clave'], 'Clave-de-acceso-ñ')
+        self.client.logout()
+        self.assertEqual(self.post(token, {'clave': ''}).status_code, 200)
+        e.refresh_from_db()
+        self.assertEqual(bytes(e.remoto_cifrado), b'')
+
+    def test_entradas_invalidas_y_equipos_ajenos(self):
+        token = secrets.token_hex(32)
+        self.enroll(token)
+        for malo in ({}, {'clave': 5}, {'clave': 'a\nb'}, {'clave': 'x' * 129}, {'clave': 'ñ' * 65},
+                     {'clave': 'ok', 'codigo': 1}, [], 'no es json'):
+            with self.subTest(malo=malo):
+                self.assertEqual(self.post(token, malo).status_code, 400)
+        self.assertEqual(self.post(secrets.token_hex(32), {'clave': 'clave-123'}).status_code, 401)
+        self.assertEqual(self.client.post(reverse('api_clave_acceso'), data='{"clave":""}',
+                                          content_type='application/json').status_code, 401)
+        Equipo.objects.update(baja=timezone.now())
+        self.assertEqual(self.post(token, {'clave': 'clave-123'}).status_code, 403)
+        self.assertEqual(bytes(Equipo.objects.get().remoto_cifrado), b'')

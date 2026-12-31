@@ -17,7 +17,8 @@ from .models import Equipo, online_cutoff
 CODIGOS_EXCLUIDOS = frozenset({563192748, 842593271, 273186429})
 INTENTOS_CODIGO = 64
 CAMPOS_TECNICOS = ('nombre_equipo', 'sistema', 'version_sistema', 'arquitectura', 'version_kairos', 'procesador', 'memoria',
-                   'fabricante', 'modelo', 'usuario_actual', 'usuarios', 'discos', 'bateria', 'cargando')
+                   'fabricante', 'modelo', 'usuario_actual', 'usuarios', 'discos', 'bateria', 'cargando',
+                   'numero_serie', 'numero_parte', 'office', 'inicio_automatico')
 
 
 class EquipoDadoDeBaja(Exception):

@@ -1,3 +1,4 @@
+import os
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -81,6 +82,9 @@ class ProduccionDescargasTests(TestCase):
                 for text in ['Descargar EXE', 'Versión 0.3.0', 'se ejecuta sin instalar', 'TLS 1.3',
                              'De PC a Android', 'De Android a PC', 'De PC a PC', 'VP8']:
                     self.assertContains(page, text)
+                # Entrada 054: fecha y hora de publicación del paquete, en la hora de Argentina.
+                os.utime(path, (1798761600, 1798761600))  # 2027-01-01 00:00 UTC
+                self.assertContains(self.client.get('/descargas/'), 'Actualizada el 31/12/2026 a las 21:00')
                 path.write_bytes(b'alterado')
                 self.assertEqual(self.client.get(url).status_code, 404)
 

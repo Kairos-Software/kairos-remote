@@ -14,11 +14,15 @@ $jar = Join-Path $salida 'pruebas.jar'
 $py = Join-Path $env:LOCALAPPDATA 'KairosRemote\herramientas\panel-venv\Scripts\python.exe'
 
 $fuentes = @("$raiz\app_movil\Protocolo.kt", "$raiz\app_movil\Relay.kt", "$raiz\app_movil\Acceso.kt", "$raiz\app_movil\Gestos.kt",
-             "$raiz\app_movil\Flujo.kt", "$raiz\app_movil\Equipos.kt", "$raiz\app_movil\Paquete.kt") + (Get-ChildItem "$PSScriptRoot\*.kt").FullName
+             "$raiz\app_movil\Flujo.kt", "$raiz\app_movil\Equipos.kt", "$raiz\app_movil\Paquete.kt",
+             "$raiz\app_movil\Historial.kt") + (Get-ChildItem "$PSScriptRoot\*.kt").FullName
 java -cp "$k\lib\*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -include-runtime -d $jar @fuentes
 if ($LASTEXITCODE) { throw "Error $LASTEXITCODE al compilar" }
 
-java "-Dfile.encoding=UTF-8" -cp $jar ar.com.grupokairos.remote.PruebasProtocoloKt
+# Main.kt depende de Android. Tomar la constante real, sin duplicar la version en la prueba JVM.
+$main = Get-Content -Raw -Encoding UTF8 -LiteralPath "$raiz\app_movil\Main.kt"
+if ($main -notmatch '(?m)^const val VERSION_APP\s*=\s*"([0-9.]+)"') { throw 'No se encontro VERSION_APP' }
+java "-Dfile.encoding=UTF-8" "-Dkairos.version=$($Matches[1])" -cp $jar ar.com.grupokairos.remote.PruebasProtocoloKt
 if ($LASTEXITCODE) { throw "Fallan las pruebas del protocolo" }
 
 $env:KAIROS_PRUEBA_ANDROID_JAR = $jar

@@ -32,13 +32,17 @@
       <div><h2>Datos técnicos</h2><p>Los informa la aplicación en cada señal. No se editan a mano.</p></div></div>
     <div class="datos-tec">
       <div class="dato"><svg class="ico"><use href="#i-equipo"/></svg><div><span>Nombre del equipo</span><b>{{ equipo.nombre_equipo|default:"—" }}</b></div></div>
-      <div class="dato"><svg class="ico"><use href="#i-ajustes"/></svg><div><span>Sistema</span><b>{{ equipo.sistema_legible|default:"—" }}</b></div></div>
-      <div class="dato"><svg class="ico"><use href="#i-chip"/></svg><div><span>Arquitectura</span><b>{{ equipo.get_arquitectura_display|default:"—" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-ajustes"/></svg><div><span>Sistema operativo</span><b>{{ equipo.sistema_legible|default:"Sin informar" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-chip"/></svg><div><span>Arquitectura del sistema</span><b>{{ equipo.get_arquitectura_display|default:"Sin informar" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-cpu"/></svg><div><span>Procesador</span><b>{{ equipo.procesador|default:"Sin informar" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-memoria"/></svg><div><span>Memoria RAM</span><b>{{ equipo.memoria|default:"Sin informar" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-chip"/></svg><div><span>Marca y modelo</span><b>{% if equipo.fabricante or equipo.modelo %}{{ equipo.fabricante }} {{ equipo.modelo }}{% else %}Sin informar{% endif %}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-etiqueta"/></svg><div><span>Número de serie</span><b class="mono">{{ equipo.numero_serie|default:equipo.serie|default:"Sin informar" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-etiqueta"/></svg><div><span>Número de parte</span><b class="mono">{{ equipo.numero_parte|default:equipo.parte|default:"Sin informar" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-documento"/></svg><div><span>Microsoft Office</span><b>{{ equipo.office_legible }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-rayo"/></svg><div><span>Inicia con {% if equipo.sistema == 'android' %}el teléfono{% else %}Windows{% endif %}</span><b>{% if equipo.inicio_automatico is None %}Sin informar{% elif equipo.inicio_automatico %}Sí{% else %}No{% endif %}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-senal"/></svg><div><span>Relay de sesiones</span><b>{% if equipo.relay_conectado %}Conectado desde {{ equipo.relay_conectado|date:"d/m H:i" }}{% else %}Sin conexión{% endif %}</b></div></div>
-      <div class="dato"><svg class="ico"><use href="#i-versiones"/></svg><div><span>Versión de Kairos</span><b>{{ equipo.version_kairos|default:"—" }}</b></div></div>
+      <div class="dato"><svg class="ico"><use href="#i-versiones"/></svg><div><span>Versión de Kairos Remote</span><b>{{ equipo.version_kairos|default:"Sin informar" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-red"/></svg><div><span>Última IP</span><b class="mono">{{ equipo.ultima_ip|default:"—" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-reloj"/></svg><div><span>Última señal</span><b>{{ equipo.ultima_senal|date:"d/m/Y H:i:s"|default:"—" }}</b></div></div>
       <div class="dato"><svg class="ico"><use href="#i-calendario"/></svg><div><span>Alta</span><b>{{ equipo.alta|date:"d/m/Y H:i" }}</b></div></div>
@@ -98,7 +102,7 @@
           <div class="dato"><svg class="ico"><use href="#i-clientes"/></svg><div><span>Cliente</span><b>{{ equipo.cliente|default:"Sin asignar" }}</b></div></div>
           <div class="dato"><div><span>Tipo de equipo</span><b>{{ equipo.get_tipo_display|default:"—" }}</b></div></div>
           <div class="dato"><div><span>Marca y modelo</span><b>{{ equipo.marca|default:equipo.fabricante }} {{ equipo.modelo_manual|default:equipo.modelo }}</b></div></div>
-          <div class="dato"><div><span>Serie / parte</span><b>{{ equipo.serie|default:"—" }} / {{ equipo.parte|default:"—" }}</b></div></div>
+          <div class="dato"><div><span>Serie / parte</span><b>{{ equipo.serie|default:equipo.numero_serie|default:"—" }} / {{ equipo.parte|default:equipo.numero_parte|default:"—" }}</b></div></div>
         </div>
       {% endif %}
     </section>

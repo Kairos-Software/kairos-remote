@@ -4,6 +4,14 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 
+/** Una solicitud iniciada y terminada durante la descarga también obliga a esperar. */
+object Instalacion {
+    const val REINTENTO_MS = 10 * 60_000L
+
+    fun permitida(rol: ClienteRelay.Rol, inicio: Long, actual: Long) =
+        rol == ClienteRelay.Rol.NINGUNO && inicio == actual
+}
+
 /** Metadatos de la aplicación principal. No instalar una versión igual o anterior. */
 class Paquete(val version: String, val hash: String, val tamano: Long) {
     init {

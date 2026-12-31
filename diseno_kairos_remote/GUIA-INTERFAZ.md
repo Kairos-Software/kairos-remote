@@ -78,3 +78,12 @@ Solo el visor seleccionado ocupa el área bajo la tira. En pantalla completa la 
 Al finalizar desde el otro extremo o recibir un rechazo se mantiene la pestaña con el motivo, «Reconectar» y «Cerrar pestaña». Cerrar la ventana con sesiones salientes ofrece «Cortar las conexiones», «Seguir en la bandeja» y «Cancelar». La barra superior del asistido conserva su presentación compacta para un técnico. Con varios muestra una fila por técnico, sus acciones y «Cortar todas». La aceptación se presenta de a una solicitud por vez. Los diálogos de chat, archivos y nota identifican al equipo en su título.
 
 Ejemplos de 053: `ventanas/053-*.png`
+
+## 054 · Historial, bandeja y contraseñas
+
+- **Windows, Ajustes → Acerca de:** debajo de las opciones de actualización, la tarjeta de la versión se achica y le sigue la tarjeta «Historial de versiones» (vidrio Nébula): versión en acento (la actual en verde con «· Actual»), fecha y hora atenuadas a la derecha, resumen en texto normal y separadores finos. Se desplaza con la rueda dentro de la tarjeta, con una barra fina a la derecha. Verificado a 360, 380, 820 y 1366 px.
+- **Bandeja:** «Buscar actualizaciones» en el menú; el resultado aparece como globo con el título «Kairos Remote · Actualizaciones».
+- **Acceso sin confirmación:** una línea más de ayuda, «Se guarda cifrada en el panel de Kairos Remote para el personal autorizado.»
+- **Android, Ajustes → Acerca de:** «Historial de versiones» con las cuatro más recientes y «Ver todo».
+- **Panel:** todo campo de contraseña lleva un botón de ojo a la derecha (cian al mostrar, ícono tachado) y Descargas muestra «Actualizada el dd/mm/aaaa a las hh:mm» en cada paquete. La ficha del equipo suma número de serie y de parte, Microsoft Office e inicio con el sistema.
+

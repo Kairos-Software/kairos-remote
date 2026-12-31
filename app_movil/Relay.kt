@@ -59,8 +59,21 @@ class ClienteRelay(
         private set
     @Volatile var codigo = 0L
         private set
-    @Volatile var rol = Rol.NINGUNO
+    @Volatile var solicitudes = 0L
         private set
+    @Volatile var rol = Rol.NINGUNO
+        private set(value) {
+            if (field == Rol.NINGUNO && value != Rol.NINGUNO) solicitudes++
+            field = value
+        }
+
+    /** Evita que entre una solicitud entre la última comprobación y el commit del instalador. */
+    fun siLibre(inicio: Long, accion: () -> Unit): Boolean = synchronized(candado) {
+        if (!Instalacion.permitida(rol, inicio, solicitudes)) return false
+        accion()
+        true
+    }
+
     @Volatile var destino = 0L
         private set
     /** Permisos concedidos en la sesión en curso (por el otro equipo, o por este si es el asistido). */

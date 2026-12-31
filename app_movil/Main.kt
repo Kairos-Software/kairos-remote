@@ -7,7 +7,7 @@ import android.widget.*
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 
-const val VERSION_APP="0.5.0"
+const val VERSION_APP="0.5.1"
 
 class Main: Activity() {
     private val prefs by lazy { getSharedPreferences("local",0) }

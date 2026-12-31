@@ -389,6 +389,57 @@ fun main() {
         check(runCatching { Equipo.leer(2, listOf(fila, fila)) }.isFailure)
         check(runCatching { Equipo.leer(2, List(501) { fila }) }.isFailure)
     }
+    prueba("Clave de acceso: un solo campo, caracteres especiales y borrado") {
+        for (valor in listOf("", "  prueba\"\\ñ  ", "ñ".repeat(64), "🔑".repeat(32))) {
+            check(Acceso.pedido(valor) == mapOf("clave" to valor))
+        }
+    }
+    prueba("Clave de acceso: rechaza controles, UTF-16 inválido y exceso de bytes UTF-8") {
+        for (valor in listOf("corta", "x".repeat(129), "ñ".repeat(65), "🔑".repeat(33),
+                "pruebas\u0000", "pruebas\n", "pruebas\t", "pruebas\u007f", "pruebas\u0085",
+                "pruebas\ud800", "pruebas\udc00")) {
+            check(!Acceso.claveValida(valor))
+            check(runCatching { Acceso.pedido(valor) }.exceptionOrNull() is IllegalArgumentException)
+        }
+    }
+    prueba("Clave de acceso: reintentos y respuestas anteriores a otro cambio") {
+        for (estado in listOf(200, 403)) {
+            check(Acceso.confirmado(estado, "A", "A"))
+            check(Acceso.confirmado(estado, null, null))
+            check(!Acceso.confirmado(estado, "A", "B"))
+            check(!Acceso.confirmado(estado, "A", null))
+            check(!Acceso.confirmado(estado, null, "B"))
+        }
+        for (estado in listOf(201, 400, 401, 429, 503)) {
+            check(!Acceso.confirmado(estado, "A", "A"))
+            check(!Acceso.confirmado(estado, null, null))
+        }
+    }
+    prueba("Instalación: todos los roles, sesión breve durante la descarga y reintento") {
+        igual(600_000L, Instalacion.REINTENTO_MS)
+        for (rol in ClienteRelay.Rol.values()) {
+            igual(rol == ClienteRelay.Rol.NINGUNO, Instalacion.permitida(rol, 3, 3))
+            check(!Instalacion.permitida(rol, 3, 4))
+        }
+        val cliente = ClienteRelay({ error("No se debe conectar") }, ByteArray(32), "0.5.1", object : ClienteRelay.Oyente {})
+        var veces = 0
+        check(!cliente.siLibre(1) { veces++ })
+        check(cliente.siLibre(0) { veces++ })
+        igual(1, veces)
+    }
+    prueba("Historial: versión de Main.kt, cuatro visibles y orden de versión y hora argentina") {
+        val entradas = Historial.entradas
+        igual(System.getProperty("kairos.version"), entradas.first().version)
+        igual(4, Historial.VISIBLES)
+        check(entradas.size >= 8 && entradas.all { it.resumen.isNotBlank() })
+        val formato = java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm")
+            .withResolverStyle(java.time.format.ResolverStyle.STRICT)
+        for ((nueva, anterior) in entradas.zipWithNext()) {
+            check(Paquete.masNueva(nueva.version, anterior.version))
+            check(java.time.LocalDateTime.parse(nueva.fechaHora, formato) >
+                java.time.LocalDateTime.parse(anterior.fechaHora, formato))
+        }
+    }
     prueba("Versiones numéricas: nueva, igual, anterior e inválidas") {
         check(Paquete.masNueva("0.10.0", "0.9.99"))
         check(!Paquete.masNueva("0.5.0", "0.5.0"))

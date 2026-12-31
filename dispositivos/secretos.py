@@ -15,6 +15,11 @@ def audit_password(user, device, kind, action='Consulta'):
                   action, user.get_username(), user.pk, device.codigo, kind)
 
 
+def audit_device_password(device, action):
+    """Entrada 054: la contraseña de acceso la informó el propio equipo (sin usuario del panel)."""
+    audit.warning('%s de contraseña desde el equipo · equipo=%s tipo=remoto', action, device.codigo)
+
+
 def audit_link(user, device, link):
     """Entrada 044: quién vinculó o desvinculó un equipo de su cuenta desde la app."""
     audit.warning('%s de equipo · usuario=%r pk=%s equipo=%s', 'Vinculación' if link else 'Desvinculación',

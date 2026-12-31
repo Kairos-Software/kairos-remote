@@ -4,7 +4,16 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 053 · Claude (con ChatGPT/Codex) · 2026-12-31
+**Actualizado:** entrada 054 · Claude (con ChatGPT/Codex) · 2026-12-31
+
+**Novedad 054 (Windows 0.8.1, Android 0.5.1, panel):**
+- **Ficha del equipo:** sistema operativo, arquitectura del sistema, versión de Kairos Remote, número de serie y de parte (SMBIOS en Windows; se descartan textos de relleno como «Default string»), Microsoft Office e «Inicia con Windows / con el teléfono». El formulario propone serie y parte informadas sin pisar las cargadas a mano (migración `dispositivos.0014_inventario_ampliado`).
+- **Contraseñas en el panel:** todo campo de contraseña (también el ingreso) tiene un ojo para ver lo escrito (`static/panel/ver-clave.js`). La contraseña de «Acceso sin confirmación» que se configura en la app (Windows y Android) se guarda cifrada en el panel (`POST /api/v1/equipo/clave-acceso`) y se ve en la ficha con el permiso «Ver contraseñas». Las configuradas antes de esta versión hay que volver a escribirlas una vez.
+- **Actualizaciones:** Windows y Android buscan cada 6 h solo sin sesión (si hay, reintentan cada 10 min). Android instala con `PackageInstaller`: sin preguntar desde Android 12 cuando la app ya es la instaladora; si no, notificación «Tocá para instalar». Windows suma «Buscar actualizaciones» al menú de la bandeja, con el resultado en un globo.
+- **Historial de versiones** con fecha y hora en Ajustes → Acerca de (Windows y Android).
+- **Descargas** muestra «Actualizada el dd/mm/aaaa a las hh:mm» en cada paquete.
+- **Etapa siguiente (055, pedida y acordada):** gestor de archivos de dos paneles como AnyDesk con el diseño de Kairos; ajustes del equipo remoto desde la barra de la sesión (sin que el otro vea nada; Cuenta queda afuera); chat nuevo con burbujas que se abre solo en ambos lados; chat antes de conectar por ID, con la ventana encima de todo cada 5 minutos hasta que respondan, sin impedir conectar. Después: portapapeles directo y archivos por portapapeles.
+
 
 **Novedad 053 (Windows 0.8.0):**
 - **Varias conexiones a la vez:** técnico de varios equipos, en cadena (A→B→C) y un equipo asistido por varios técnicos. Tope de 16 por equipo; no se abren dos sesiones del mismo técnico al mismo equipo. Cada sesión tiene sus permisos, chat, archivos, monitor, privacidad y nota; cortar una no afecta a las otras.
@@ -190,7 +199,7 @@
 - Instalación por usuario sin elevación (039).
 
 **Próximo paso:**
-1. Seguir con la 0.8.1 (portapapeles directo de texto e imágenes, entrada 053). Que el propietario pruebe Windows 0.8.0 con dos o tres PC (pestañas, varias conexiones, cadena A→B→C, dos técnicos en un equipo) y 0.7.0 (archivos, chat, nota, monitores, privacidad, bloquear y cerrar sesión), asigne dueño a los clientes existentes y pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
+1. Seguir con la 055 (gestor de archivos de dos paneles, ajustes remotos, chat nuevo y chat antes de conectar); después portapapeles directo. Que el propietario pruebe Windows 0.8.0 con dos o tres PC (pestañas, varias conexiones, cadena A→B→C, dos técnicos en un equipo) y 0.7.0 (archivos, chat, nota, monitores, privacidad, bloquear y cerrar sesión), asigne dueño a los clientes existentes y pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
 2. Que el propietario pruebe la 0.5.6 con dos PC y pase una captura de la barra del visor (resolución, Mbps y FPS). Si con eso todavía no alcanza, el paso siguiente es la conexión directa en la misma red (LAN) y después UDP.
 3. Llevar el flujo a Android (VIDEO_ACK, CURSOR, codificador por hardware) y seguir la lista del propietario (entrada 041):
    - portapapeles de texto y archivos;
@@ -2381,3 +2390,21 @@ Despliegue (pedido del propietario: cada etapa se publica al terminarla), en 718
 - Respaldo `20261231-150402` (18 tablas), sin migraciones.
 - Se reiniciaron gunicorn y el relay (el relay cambió): las sesiones en curso se cortaron y las apps se reconectan solas (3 equipos reconectados en los primeros minutos, sin errores en el registro del relay). Servicios activos, `/salud/` ok, el 8443 responde con TLS 1.3 y sigue en firewalld.
 - Descargas sirve Windows 0.8.0 (`e87f89a2…` x86 y `ca14c3d1…` x64), con los hashes de lo descargado iguales a los locales. Android sigue en 0.5.0.
+
+
+## 054 · Claude (con ChatGPT/Codex) · Inventario ampliado, contraseñas, actualizaciones e historial (Windows 0.8.1, Android 0.5.1)
+Pedido del usuario: (1) en la ficha del equipo, número de parte, versión y arquitectura del sistema operativo, versión de Office, versión de Kairos Remote y si inicia con Windows o Android; poder ver la contraseña en todo el panel. (2) La contraseña de acceso configurada en la app debe guardarse en el panel y poder verse; actualización automática cada 6 h sin sesión en Windows y Android; «comprobar actualización» en la bandeja; en Descargas, versión y fecha de actualización; en Acerca de, historial de versiones con fecha y hora.
+Decisiones del propietario: ninguna nueva (los pedidos son suyos). La 0.8.1 pasó a ser esta entrega; el portapapeles directo queda para después de la 055.
+Cambios y archivos:
+- Panel: `Equipo.numero_serie`, `numero_parte`, `office`, `inicio_automatico` y `office_legible` (migración 0014); la API de alta y señal los valida; ficha y formulario; `api/views.py` `access_password` (`/api/v1/equipo/clave-acceso`, token del equipo, hasta 128 bytes, 20 por hora, auditoría sin la clave en `secretos.audit_device_password`); `static/panel/ver-clave.js` y estilos; íconos `i-ojo-no`, `i-etiqueta`, `i-documento`; Descargas con la fecha del archivo (`package_date`).
+- Windows 0.8.1 (Claude y Codex): `inventario.cpp` (SMBIOS tipo 1 con `GetSystemFirmwareTable` cargada en tiempo de ejecución; Office desde los desinstalables de 32 y 64 bits, sin componentes ni «.proof»); `kr_hardware` con serie, parte, Office e inicio; `kr_panel_build_access_password_request`; contraseña pendiente cifrada con DPAPI junto con la prueba en `acceso.bin` (`identidad.cpp`) y reintentos de 30 s a 30 min (`trabajador.cpp`); búsqueda automática solo sin sesiones (`leer_sesiones`), reintento a los 10 min; «Buscar actualizaciones» en la bandeja con globo; `changelog.h` y `changelog_ui.inc` (historial en Acerca de con rueda).
+- Android 0.5.1 (Codex): `inicio_automatico` en la señal; contraseña al panel con pendiente cifrada en el Keystore; `PackageInstaller` con `USER_ACTION_NOT_REQUIRED` (API 31+), `UPDATE_PACKAGES_WITHOUT_USER_ACTION`, receptores `ResultadoInstalacion` y `Reemplazo` (`MY_PACKAGE_REPLACED`); `Historial.kt` en Acerca de.
+- Pruebas nuevas: `api/tests/test_api.py` (inventario ampliado y clave de acceso), `usuarios/tests/test_usuarios.py` (ojo), `dispositivos/tests/test_management.py` (fecha en Descargas), `motor/tests/test_panel.cpp`, `app_windows/tests/test_app.cpp` (SMBIOS, Office, contraseña pendiente), `motor/tests/test_ui.cpp` (historial), `app_movil/pruebas`.
+- Documentación: `docs/PANEL.md`, `docs/PLAN-INTEGRACION.md`, `app_windows/README.md`, `app_movil/README.md`, sección 054 de `GUIA-INTERFAZ.md`.
+Pruebas ejecutadas y resultado real: `probar-todo.ps1` → `TODO OK` (24 pasos). Panel `Ran 256 tests … OK`; Android `45 pruebas, 0 fallas` y `Ran 12 tests … OK`; los cuatro motores `100% tests passed, 0 tests failed out of 11`, compatibles con Vista y 7. En esta PC el inventario real dio Office «Microsoft Office Profesional Plus 2019 - es-es (16.0.17425.20146)» y serie y parte vacías (la placa Gigabyte informa «Default string»). Se vieron en el navegador la ficha y el ojo del ingreso y del formulario, y en las vistas previas el historial y el diálogo de acceso. Una primera corrida de `probar-todo` quedó trabada en `DROP DATABASE` por el problema conocido del PostgreSQL de desarrollo («could not rename file pg_wal… Permission denied»); se cortó, se hizo `pg_ctl stop -m immediate`, la recuperación tardó unos 15 minutos y la segunda corrida terminó bien. Codex se quedó sin cuota al final de las dos partes; Claude terminó Windows (pruebas de interfaz y de DPAPI, filtro «.proof», documentación).
+Límites, riesgos o pendientes:
+- Sin probar en equipos reales: el envío de la contraseña al panel, el globo de la bandeja, la búsqueda que espera a que no haya sesión y, en Android, la instalación sin confirmación (solo Android 12+ y a partir de la segunda actualización hecha por la app) y el reinicio de la espera tras actualizar.
+- Las contraseñas de acceso configuradas antes de esta versión no se pueden subir (el equipo solo guardaba la prueba).
+- La copia portátil de Windows sigue sin actualizarse sola (solo avisa).
+- El PostgreSQL de desarrollo sigue con archivos `pg_wal` bloqueados: conviene que el propietario excluya `%LOCALAPPDATA%\KairosRemote` del antivirus.
+Próximo paso: 055 (gestor de archivos de dos paneles, ajustes remotos, chat nuevo y chat antes de conectar).

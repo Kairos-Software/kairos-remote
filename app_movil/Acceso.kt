@@ -7,8 +7,21 @@ object Acceso {
     const val MIN_CARACTERES = 8
     const val MAX_BYTES = 128
 
+    private fun admisible(clave: String) = clave.length <= MAX_BYTES &&
+        clave.none { it.isISOControl() } && Charsets.UTF_8.newEncoder().canEncode(clave) &&
+        clave.toByteArray(Charsets.UTF_8).size <= MAX_BYTES
+
     fun claveValida(clave: String) =
-        clave.codePointCount(0, clave.length) >= MIN_CARACTERES && clave.toByteArray(Charsets.UTF_8).size <= MAX_BYTES
+        admisible(clave) && clave.codePointCount(0, clave.length) >= MIN_CARACTERES
+
+    /** Solo el borrado admite una contraseña vacía. El JSON lo serializa JSONObject. */
+    fun pedido(clave: String): Map<String, String> {
+        require(clave.isEmpty() || claveValida(clave))
+        return mapOf("clave" to clave)
+    }
+
+    fun confirmado(estado: Int, enviado: String?, actual: String?) =
+        (estado == 200 || estado == 403) && enviado == actual
 
     /** Compara dos pruebas sin cortar en la primera diferencia. */
     fun iguales(a: ByteArray, b: ByteArray): Boolean {

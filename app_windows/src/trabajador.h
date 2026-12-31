@@ -48,6 +48,25 @@ Vista leer_vista();
 bool check_update(bool manual);
 void set_auto_update(bool enabled);
 
+// Guarda localmente antes de volver al diálogo. Solo el hilo del panel hace el envío.
+bool change_access(uint32_t code, const uint8_t* proof, const char* password);
+
+namespace panel_work {
+constexpr ULONGLONG sixHours = 6ull * 3600 * 1000;
+constexpr ULONGLONG tenMinutes = 10ull * 60 * 1000;
+struct AccessRetry {
+    ULONGLONG due = 0;  // al arrancar, buscar un cambio de la ejecución anterior
+    DWORD seconds = 30;
+    void failed(ULONGLONG now) {
+        due = now + seconds * 1000;
+        seconds = seconds >= 900 ? 1800 : seconds * 2;
+    }
+};
+inline bool confirmed(const kr_panel_reply& reply, uint32_t code) {
+    return reply.http_status == 403 || (reply.http_status == 200 && code && reply.code == code);
+}
+}  // namespace panel_work
+
 // Ambos argumentos nulos solicitan cerrar sesión.
 bool change_account(const char* user, const char* password);
 

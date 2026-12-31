@@ -25,6 +25,27 @@ void render(int w, int h, const std::wstring& name, Paint paint) {
     ReleaseDC(nullptr, screen);
 }
 
+// Entrada 054: la primera entrada del historial es la versión que se compila, y el orden es de más nueva a más vieja.
+void testChangelog() {
+    const std::string running = kr_version();
+    CHECK(std::wstring(kChangelog[0].version) == std::wstring(running.begin(), running.end()));
+    for (size_t i = 1; i < sizeof kChangelog / sizeof kChangelog[0]; ++i) {
+        CHECK(installation::compare_versions(kChangelog[i - 1].version, kChangelog[i].version) > 0);
+        CHECK(std::wcslen(kChangelog[i].published) == 16 && kChangelog[i].summary[0]);
+    }
+    // La rueda solo desplaza dentro de la tarjeta y nunca más allá del final.
+    history.first = 0;
+    const PointF inside(history.card.X + 5, history.card.Y + 5);
+    if (history.limit()) {
+        CHECK(scrollHistory(inside.X, inside.Y, -120) && history.first > 0);
+        for (int i = 0; i < 200; ++i) scrollHistory(inside.X, inside.Y, -120);
+        CHECK(history.first == history.limit());
+        CHECK(scrollHistory(inside.X, inside.Y, 120));
+    }
+    CHECK(!scrollHistory(history.card.X - 5, history.card.Y - 5, -120));
+    history.first = 0;
+}
+
 void dialog_test(DialogMode mode, bool remote = false, SettingsPrompt prompt = SettingsPrompt::None, REAL dpi = 0) {
     DialogState state{mode, 0};
     state.prompt = prompt;
@@ -670,9 +691,9 @@ int main(int argc, char** argv) {
         CHECK(chat && SendDlgItemMessageW(chat, 202, EM_GETLIMITTEXT, 0, 0) == 2000);
         ui.appendChat(chat, L"Yo · prueba");
         ui.appendChat(chat, L"Remoto · <hola>");
-        wchar_t history[128]{};
-        GetDlgItemTextW(chat, 201, history, 128);
-        CHECK(std::wstring(history) == L"Yo · prueba\r\nRemoto · <hola>\r\n");
+        wchar_t chatText[128]{};
+        GetDlgItemTextW(chat, 201, chatText, 128);
+        CHECK(std::wstring(chatText) == L"Yo · prueba\r\nRemoto · <hola>\r\n");
         DestroyWindow(chat);
         HWND progress = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(210), g_principal, SessionUI::progressProc, reinterpret_cast<LPARAM>(&ui));
         CHECK(progress && GetDlgItem(progress, 215));
@@ -729,8 +750,17 @@ int main(int argc, char** argv) {
             render(w, h, L"ajustes-" + std::to_wstring(w) + L"-" + std::to_wstring(selected),
                    [&](HDC dc) { dibujar(dc, w, h); });
             for (const auto& box : fieldBox) CHECK(box.GetBottom() <= h && box.GetRight() <= w);
+            if (selected == About) {  // entrada 054: el historial entra en la ventana y marca la versión actual
+                CHECK(!history.lines.empty() && history.visible > 0);
+                CHECK(history.card.GetBottom() <= h + 1 && history.card.GetRight() <= w + 1);
+                for (int i = 0; i < history.visible; ++i) CHECK(history.row(i).GetBottom() <= history.card.GetBottom() + 1);
+                bool current = false;
+                for (const auto& line : history.lines) current = current || (line.heading && line.current);
+                CHECK(current);
+            }
         }
     }
+    testChangelog();
     for (auto mode : {DialogMode::Access, DialogMode::Install, DialogMode::Account}) dialog_test(mode);
     dialog_test(DialogMode::Access, true);
     testPreferences();

@@ -156,3 +156,12 @@ class CuentasTests(TestCase):
         r = self.client.get(reverse('ingresar'))
         self.assertContains(r, 'Iniciar sesión')
         self.assertContains(self.client.get(reverse('downloads')), 'Descargar la aplicación')
+
+
+class VerClaveTests(TestCase):
+    """Entrada 054: todos los campos de contraseña (ingreso incluido) cargan el botón para verla."""
+
+    def test_ingreso_y_paginas_del_panel(self):
+        self.assertContains(self.client.get(reverse('ingresar')), 'panel/ver-clave.js')
+        self.client.force_login(User.objects.create_superuser('raiz54'))
+        self.assertContains(self.client.get(reverse('usuarios')), 'panel/ver-clave.js')

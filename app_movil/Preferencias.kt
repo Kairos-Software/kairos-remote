@@ -7,7 +7,9 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.json.JSONObject
 import java.security.KeyStore
+import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -79,21 +81,50 @@ class Preferencias(contexto: Context) {
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.ENCRYPT_MODE, claveAlmacen())
             val datos = clave.toByteArray(Charsets.UTF_8)
-            val cifrado = c.iv + c.doFinal(datos)
-            datos.fill(0)
-            p.edit().putString("acceso", Base64.encodeToString(cifrado, Base64.NO_WRAP)).commit()
+            val cifrado = try { c.iv + c.doFinal(datos) } finally { datos.fill(0) }
+            cambiarClave(Base64.encodeToString(cifrado, Base64.NO_WRAP))
         }.getOrDefault(false)
     }
 
-    fun borrarClave() { p.edit().remove("acceso").commit() }
+    fun borrarClave() = cambiarClave(null)
 
-    /** La contraseña descifrada, o null si no hay o no se puede leer. Solo para calcular la prueba. */
-    fun clave(): String? = runCatching {
-        val crudo = Base64.decode(p.getString("acceso", null) ?: return null, Base64.NO_WRAP)
+    // Una sola copia cifrada. La marca y la clave cambian juntas, incluso al quitarla.
+    private fun cambiarClave(cifrado: String?): Boolean {
+        val guardado = synchronized(cambios) {
+            p.edit().putString("acceso", cifrado).putBoolean(PENDIENTE, true).commit()
+        }
+        if (guardado) sincronizarClave()
+        return guardado
+    }
+
+    fun sincronizarClave() {
+        if (!p.getBoolean(PENDIENTE, false)) return
+        envios.execute {
+            runCatching {
+                val enviado = synchronized(cambios) {
+                    if (!p.getBoolean(PENDIENTE, false)) return@execute
+                    p.getString("acceso", null)
+                }
+                // Un error del almacén nunca se interpreta como un pedido de borrado.
+                val valor = if (enviado == null) "" else descifrar(enviado) ?: return@execute
+                val estado = Panel.post("equipo/clave-acceso", JSONObject(Acceso.pedido(valor))).estado
+                synchronized(cambios) {
+                    if (Acceso.confirmado(estado, enviado, p.getString("acceso", null)))
+                        p.edit().remove(PENDIENTE).commit()
+                }
+            }
+        }
+    }
+
+    fun clave(): String? = p.getString("acceso", null)?.let { descifrar(it) }
+
+    private fun descifrar(cifrado: String): String? = runCatching {
+        val crudo = Base64.decode(cifrado, Base64.NO_WRAP)
         if (crudo.size <= 12) return null
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, claveAlmacen(), GCMParameterSpec(128, crudo, 0, 12))
-        String(c.doFinal(crudo, 12, crudo.size - 12), Charsets.UTF_8)
+        val datos = c.doFinal(crudo, 12, crudo.size - 12)
+        try { String(datos, Charsets.UTF_8) } finally { datos.fill(0) }
     }.getOrNull()
 
     private fun claveAlmacen(): SecretKey {
@@ -109,6 +140,9 @@ class Preferencias(contexto: Context) {
     }
 
     companion object {
+        private const val PENDIENTE = "acceso_pendiente"
+        private val cambios = Any()
+        private val envios = Executors.newSingleThreadExecutor()
         val CALIDADES = listOf(
             Calidad("Ahorro", 960, 1500),
             Calidad("Equilibrada", 1280, 3000),

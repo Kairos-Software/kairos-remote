@@ -10,6 +10,7 @@
 #include "identidad.h"
 #include "inventario.h"
 #include "installation.h"
+#include "sesion.h"
 
 #include <bcrypt.h>
 
@@ -34,7 +35,9 @@ struct Compartido {
     std::string note;
     NoteResult result = NoteResult::Failed;
     HANDLE updateEvent = nullptr;     // entrada 047
-    bool updateManual = false, autoUpdate = true;
+    bool updateManual = false;
+    HANDLE accessEvent = nullptr;
+    unsigned accessGeneration = 0;
     unsigned generation = 0;
     char devicePassword[129]{};
     std::unique_ptr<DeviceResult> pending, completed;
@@ -44,6 +47,18 @@ struct Compartido {
 };
 
 Compartido* g = nullptr;
+
+// Independiente de la sección del panel: el relay también consulta leer_vista().
+SRWLOCK updateLock = SRWLOCK_INIT;
+bool autoUpdate = false;
+
+bool canCheckAutomatically(bool& busy) {
+    AcquireSRWLockShared(&updateLock);
+    const bool enabled = autoUpdate;
+    busy = enabled && !leer_sesiones().empty();
+    ReleaseSRWLockShared(&updateLock);
+    return enabled && !busy;
+}
 
 void publicar(Estado e, uint32_t codigo, int http_status) {
     EnterCriticalSection(&g->cs);
@@ -121,6 +136,10 @@ Intercambio llamar(kr_panel_op op, const Identidad& id, const kr_inventory& inv,
     hw.users = usuarios.empty() ? nullptr : usuarios.data();
     hw.user_count = static_cast<uint32_t>(usuarios.size());
     hw.current_user = info.usuario_actual.c_str();
+    hw.serial_number = info.serie.c_str();
+    hw.part_number = info.parte.c_str();
+    hw.office = info.office.c_str();
+    hw.autostart = installation::startup() ? 2 : 1;  // entrada 054
     r.detalle = kr_panel_build_hardware_request(op, g->config.url.host_header.c_str(), id.token, clave, &inv, &hw,
                                                 peticion, sizeof peticion, &n);
     if (r.detalle == KR_ERR_BUFFER || r.detalle == KR_ERR_ARGUMENT) {
@@ -346,6 +365,41 @@ std::string sha256Hex(const uint8_t* data, size_t size) {
     return hex;
 }
 
+// Nunca mantener el bloqueo durante la conexión. Si se guardó otra clave mientras
+// llegaba la respuesta, el nuevo archivo y su señal pertenecen al siguiente envío.
+bool processAccess(const Identidad& id, bool retired) {
+    struct Secret {
+        uint8_t proof[32]{};
+        char password[129]{}, request[KR_PANEL_MAX_REQUEST]{};
+        ~Secret() { SecureZeroMemory(this, sizeof *this); }
+    } secret;
+    EnterCriticalSection(&g->cs);
+    const unsigned generation = g->accessGeneration;
+    LeaveCriticalSection(&g->cs);
+    const auto& folder = g->config.carpeta;
+    const Carga result = load_pending_access(folder, id.codigo, secret.proof, secret.password);
+    if (result != Carga::Ok) return result == Carga::NoExiste;
+    const bool clear = !*secret.password;
+    if (!retired) {
+        size_t length = 0;
+        const auto status = kr_panel_build_access_password_request(g->config.url.host_header.c_str(), id.token,
+            secret.password, secret.request, sizeof secret.request, &length);
+        SecureZeroMemory(secret.password, sizeof secret.password);
+        if (status != KR_OK) return false;
+        kr_panel_reply reply{};
+        std::vector<uint8_t> response;
+        const bool ok = httpsExchange(secret.request, length, KR_PANEL_MAX_RESPONSE, response,
+            [&](const uint8_t* d, size_t n, int closed) { return kr_panel_parse_response(d, n, closed, &reply); });
+        SecureZeroMemory(secret.request, sizeof secret.request);
+        if (!ok || !panel_work::confirmed(reply, id.codigo)) return false;
+    }
+    EnterCriticalSection(&g->cs);
+    const bool done = generation != g->accessGeneration ||
+        (clear ? remove_access(folder) : save_access(folder, id.codigo, secret.proof));
+    LeaveCriticalSection(&g->cs);
+    return done;
+}
+
 void processNote(const Identidad& id) {
     char request[KR_PANEL_MAX_REQUEST]{};
     size_t length = 0;
@@ -384,7 +438,8 @@ void processUpdate(const Identidad& id, bool manual) {
     const std::wstring remote(info.version, info.version + std::strlen(info.version));
     const std::wstring running = installation::running_version();
     if (installation::compare_versions(remote, running) <= 0) {
-        return updateStatus(manual ? L"Tenés la última versión (" + remote + L")." : L"", false);
+        const std::string version = kr_version();
+        return updateStatus(manual ? L"Tenés la última versión (" + std::wstring(version.begin(), version.end()) + L")." : L"", false);
     }
     // Automática: solo la copia instalada, que se reinicia sola cuando no hay sesión.
     if (!manual && !installation::current()) {
@@ -473,6 +528,7 @@ unsigned __stdcall hilo_principal(void*) {
     DWORD espera_red = 5;
     DWORD intervalo = 30;
     ULONGLONG proximaVersion = GetTickCount64() + 90 * 1000;
+    panel_work::AccessRetry access;
     bool registrado = false;
     bool caido = false;  // para anotar cuando vuelve la conexión
     char texto[256];
@@ -502,7 +558,10 @@ unsigned __stdcall hilo_principal(void*) {
             espera_red = 5;
             siguiente = intervalo;
             if (r.reply.code != id.codigo) {
+                EnterCriticalSection(&g->cs);
+                g->vista.codigo = 0;  // no admitir un guardado para el ID anterior
                 if (!remove_access(g->config.carpeta)) registrar("no se pudo borrar la prueba del ID anterior");
+                LeaveCriticalSection(&g->cs);
                 id.codigo = r.reply.code;
                 if (!guardar_identidad(g->config.carpeta, id)) registrar("aviso: no se pudo guardar el ID recibido");
             }
@@ -555,25 +614,42 @@ unsigned __stdcall hilo_principal(void*) {
             caido = true;
             espera_red = espera_red * 2 > 60 ? 60 : espera_red * 2;
         }
-        // Entrada 047: buscar actualizaciones a los 90 s de estar en línea y después cada 6 h.
-        if (registrado && GetTickCount64() >= proximaVersion) {
-            proximaVersion = GetTickCount64() + 6ull * 3600 * 1000;
-            EnterCriticalSection(&g->cs);
-            const bool automatica = g->autoUpdate;
-            LeaveCriticalSection(&g->cs);
-            if (automatica) processUpdate(id, false);
-        }
+        const bool retired = op == KR_PANEL_ENROLL && r.resultado == Resultado::Ok && r.reply.http_status == 403;
         const ULONGLONG deadline = GetTickCount64() + siguiente * 1000;
-        HANDLE signals[] = {g->parar, g->accountEvent, g->deviceEvent, g->updateEvent, g->noteEvent};
+        HANDLE signals[] = {g->parar, g->accountEvent, g->deviceEvent, g->updateEvent, g->noteEvent, g->accessEvent};
         for (;;) {
             const ULONGLONG now = GetTickCount64();
             if (now >= deadline) break;
-            const DWORD event = WaitForMultipleObjects(5, signals, FALSE, static_cast<DWORD>(deadline - now));
+            ULONGLONG wake = deadline;
+            if (id.codigo && g->config.url.https) {
+                if (access.due <= now) {
+                    if (processAccess(id, retired)) access.due = ~0ull;
+                    else access.failed(GetTickCount64());
+                    continue;
+                }
+                if (access.due < wake) wake = access.due;
+            }
+            if (registrado) {
+                if (now >= proximaVersion) {
+                    bool occupied = false;
+                    const bool enabled = canCheckAutomatically(occupied);
+                    EnterCriticalSection(&g->cs);
+                    const bool run = enabled && !g->vista.updateBusy;
+                    if (run) g->vista.updateBusy = true;
+                    LeaveCriticalSection(&g->cs);
+                    proximaVersion = now + (occupied ? panel_work::tenMinutes : panel_work::sixHours);
+                    if (run) processUpdate(id, false);
+                    continue;
+                }
+                if (proximaVersion < wake) wake = proximaVersion;
+            }
+            const DWORD event = WaitForMultipleObjects(6, signals, FALSE, static_cast<DWORD>(wake - now));
             if (event == WAIT_OBJECT_0 + 1) process_account(id);
             else if (event == WAIT_OBJECT_0 + 2) processDevices(id);
-            else if (event == WAIT_OBJECT_0 + 3) processUpdate(id, true);
+            else if (event == WAIT_OBJECT_0 + 3) processUpdate(id, g->updateManual);
             else if (event == WAIT_OBJECT_0 + 4) processNote(id);
-            else break;
+            else if (event == WAIT_OBJECT_0 + 5) access = {};
+            else if (event != WAIT_TIMEOUT) break;
         }
     }
     borrar(&id);
@@ -594,6 +670,8 @@ bool iniciar_trabajador(const Configuracion& config, HWND ventana, UINT mensaje)
     g->deviceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g->updateEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g->noteEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    g->accessEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g->accessEvent) return false;
     if (!g->noteEvent || !g->parar || !g->accountEvent || !g->deviceEvent || !g->updateEvent) return false;
     g->hilo = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, hilo_principal, nullptr, 0, nullptr));
     return g->hilo != nullptr;
@@ -613,6 +691,7 @@ void detener_trabajador(DWORD espera_ms) {
     if (g->accountEvent) CloseHandle(g->accountEvent);
     if (g->deviceEvent) CloseHandle(g->deviceEvent);
     if (g->noteEvent) CloseHandle(g->noteEvent);
+    if (g->accessEvent) CloseHandle(g->accessEvent);
     if (g->updateEvent) CloseHandle(g->updateEvent);
     if (g->parar != nullptr) CloseHandle(g->parar);
     DeleteCriticalSection(&g->cs);
@@ -635,10 +714,22 @@ bool check_update(bool manual) {
 }
 
 void set_auto_update(bool enabled) {
-    if (!g) return;
+    AcquireSRWLockExclusive(&updateLock);
+    autoUpdate = enabled;
+    ReleaseSRWLockExclusive(&updateLock);
+}
+
+bool change_access(uint32_t code, const uint8_t* proof, const char* password) {
+    if (!g || !g->accessEvent || !code) return false;
     EnterCriticalSection(&g->cs);
-    g->autoUpdate = enabled;
+    const bool saved = g->vista.codigo == code &&
+        save_pending_access(g->config.carpeta, code, proof, password);
+    if (saved) {
+        ++g->accessGeneration;
+        SetEvent(g->accessEvent);
+    }
     LeaveCriticalSection(&g->cs);
+    return saved;
 }
 
 bool change_account(const char* user, const char* password) {

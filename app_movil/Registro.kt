@@ -47,6 +47,8 @@ object Registro {
             val result = runCatching {
                 val body = JSONObject().put("nombre_equipo", Build.MODEL).put("sistema", "android")
                     .put("version_sistema", Build.VERSION.RELEASE).put("version_kairos", VERSION_APP)
+                    // Entrada 054: si la app vuelve a quedar disponible sola al encender el teléfono.
+                    .put("inicio_automatico", prefs.segundoPlano && prefs.iniciarConTelefono)
                 hardware(body)
                 bateria(body)
                 val r = Panel.post(ruta, body)
@@ -68,6 +70,7 @@ object Registro {
                     }
                     if (!Sesiones.conectado) runCatching { Sesiones.arrancar(app, tokenDispositivo(), VERSION_APP) }
                     runCatching { Actualizaciones.programar(app) }
+                    prefs.sincronizarClave()
                 }
                 oyentes.toList().forEach { it(enrolled) }
                 timer.postDelayed(sync, (result?.optInt("intervalo", 30) ?: 60).coerceIn(15, 300) * 1000L)

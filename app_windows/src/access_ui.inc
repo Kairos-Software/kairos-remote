@@ -3,7 +3,7 @@ HWND destinationPassword = nullptr;
 HWND g_principal = nullptr;
 
 struct Password {
-    char bytes[128]{};
+    char bytes[129]{};  // 128 bytes UTF-8 y el terminador
     int size = 0, characters = 0;
     ~Password() { SecureZeroMemory(bytes, sizeof bytes); }
 
@@ -19,12 +19,12 @@ struct Password {
     }
 };
 
-const wchar_t* saveAccess(HWND dialog, uint32_t code, bool enabled) {
+const wchar_t* saveAccess(HWND dialog, uint32_t code, bool enabled, bool hadAccess) {
     const wchar_t* error = nullptr;
     if (leer_sesion().rol != Rol::Ninguno) {
         error = L"Finalizá la sesión antes de cambiar el acceso.";
     } else if (!enabled) {
-        if (!remove_access(g_config.carpeta)) error = L"No se pudo borrar la prueba de acceso.";
+        if (hadAccess && !change_access(code, nullptr, "")) error = L"No se pudo desactivar el acceso.";
     } else if (!code || leer_vista().codigo != code) {
         error = L"Verificá el ID del equipo y volvé a abrir Seguridad.";
     } else {
@@ -32,6 +32,9 @@ const wchar_t* saveAccess(HWND dialog, uint32_t code, bool enabled) {
         uint8_t proof[32]{};
         if (!first.read(GetDlgItem(dialog, 102)) || !second.read(GetDlgItem(dialog, 103)))
             error = L"El máximo es de 128 bytes en UTF-8.";
+        else if (std::any_of(first.bytes, first.bytes + first.size,
+                             [](unsigned char c) { return c < 32 || c == 127; }))
+            error = L"La contraseña no admite caracteres de control.";
         else if (first.size != second.size || std::memcmp(first.bytes, second.bytes, first.size))
             error = L"Las contraseñas no coinciden.";
         else if (!first.size && load_access(g_config.carpeta, code, proof)) {
@@ -39,7 +42,7 @@ const wchar_t* saveAccess(HWND dialog, uint32_t code, bool enabled) {
         } else if (first.characters < 8) error = L"Usá al menos 8 caracteres.";
         else if (kr_access_proof(first.bytes, first.size, code, proof) != KR_OK ||
                  leer_vista().codigo != code || leer_sesion().rol != Rol::Ninguno ||
-                 !save_access(g_config.carpeta, code, proof)) error = L"No se pudo guardar el acceso para este ID.";
+                 !change_access(code, proof, first.bytes)) error = L"No se pudo guardar el acceso para este ID.";
         SecureZeroMemory(proof, sizeof proof);
     }
     return error;

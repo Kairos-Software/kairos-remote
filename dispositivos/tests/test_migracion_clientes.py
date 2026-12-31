@@ -38,7 +38,9 @@ class UpgradeTests(TestCase):
             MigrationExecutor(connection).migrate([('dispositivos', '0011_sesion_cuenta')])
             self.assertEqual(list(Equipo.objects.values_list('cuenta_id', 'sesion_cuenta_id')), [(None, user.pk)])
             # Entrada 051: los clientes existentes quedan sin dueño (solo los ven los administradores).
-            MigrationExecutor(connection).migrate([('dispositivos', '0013_cliente_propietario')])
+            # Hasta la última migración: el resto de la prueba usa los modelos actuales.
+            ultima = MigrationExecutor(connection)
+            ultima.migrate(ultima.loader.graph.leaf_nodes('dispositivos'))
             self.assertFalse(Cliente.objects.filter(propietario__isnull=False).exists())
             client = Equipo.objects.get().cliente
             # Incluso una reserva residual ya no debe impedir el alta.

@@ -56,7 +56,10 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dp
     int rows = 0;  // entrada 050: Seguridad también tiene cuatro opciones
     for (const auto& field : groups[selected].fields) rows += field.key != nullptr;
     rows = std::max(rows, 3);
-    const REAL line = std::min(102.f * u, (room - title - bar - noteHeight) / rows);
+    const REAL aboutNote = settingsMessage.empty() ? 0 : noteHeight;
+    const REAL aboutRoom = room - title - bar - aboutNote;
+    const REAL line = selected == About ? std::min(84 * u, aboutRoom * .19f)
+                                        : std::min(102.f * u, (room - title - bar - noteHeight) / rows);
     label(RectF(x + 3, y, width - 6, title), groups[selected].name, 22 * u, kTexto, true);
     for (int i = 0; i < 4; ++i) {
         fieldBox[i] = {};
@@ -85,6 +88,7 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dp
         const bool stacked = name && available < 300 * u;
         const REAL cap = name && !stacked ? std::min(198 * u, available * .56f) : available;
         const bool detail = stacked || (r.Height >= 55 && (name || cap > 205));
+        if (!detail && selected == About && i == 1 && !v.updateMessage.empty()) caption = v.updateMessage;
         label(RectF(x + inset, r.Y + (detail ? r.Height * .10f : 0), cap, detail ? r.Height * .4f : r.Height),
               caption, 16 * u, kTexto, true);
         if (detail && !stacked) label(RectF(x + inset, r.Y + r.Height * .49f, cap, r.Height * .37f), desc, 13 * u, kTenue);
@@ -111,11 +115,20 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dp
     }
     if (selected == About) {
         const std::string ver = kr_version();
-        RectF box(x, y + title + 2 * line, width, line);  // debajo de las dos opciones de actualización
+        const std::wstring running(ver.begin(), ver.end());
+        const REAL banner = std::min(72 * u, aboutRoom * .14f);
+        RectF box(x, y + title + 2 * line, width, banner);
         tarjetaVidrio(g, box, 15 * u, accent());
-        label(RectF(x, box.Y, width, line * .55f), L"Kairos Remote para Windows", 20 * u, kTexto, true, StringAlignmentCenter);
-        label(RectF(x, box.Y + line * .45f, width, line * .5f), L"Grupo Kairos  ·  Versión " + std::wstring(ver.begin(), ver.end()),
-              15 * u, accent(), false, StringAlignmentCenter);
+        if (banner >= 58 * u) {
+            label(RectF(x, box.Y, width, banner * .55f), L"Kairos Remote para Windows", 19 * u, kTexto, true, StringAlignmentCenter);
+            label(RectF(x, box.Y + banner * .5f, width, banner * .46f), L"Grupo Kairos  ·  Versión " + running,
+                  15 * u, accent(), false, StringAlignmentCenter);
+        } else {
+            label(RectF(x + 8, box.Y, width - 16, banner), L"Kairos Remote para Windows  ·  Grupo Kairos  ·  Versión " + running,
+                  14 * u, accent(), true, StringAlignmentCenter);
+        }
+        const REAL start = box.GetBottom() + std::min(11 * u, aboutRoom * .035f);
+        paintHistory(g, RectF(x, start, width, h - pad - bar - aboutNote - start), u, running);
     }
     const bool signedIn = selected == Account && !v.account.empty();
     if (signedIn) {
@@ -125,7 +138,8 @@ void paintPreferences(Graphics& g, REAL w, REAL h, REAL top, REAL scale, REAL dp
     }
     const auto note = signedIn ? accountNotice(v) :
         selected == Account && settingsMessage.empty() ? v.accountMessage : settingsMessage;
-    const REAL noteY = signedIn ? y + title + line + std::min(2 * line, (width < 565 * u ? 128 : 94) * u) :
+    const REAL noteY = selected == About ? h - pad - bar - aboutNote :
+        signedIn ? y + title + line + std::min(2 * line, (width < 565 * u ? 128 : 94) * u) :
         y + title + (selected == Account ? 1 : rows) * line;
     label(RectF(x, noteY, width, noteHeight),
           note, 14 * u, note == L"Cambios guardados" ? kVerde : kTenue);

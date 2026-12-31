@@ -463,6 +463,11 @@ typedef struct kr_hardware {
     const char* const* users;   /* usuarios del sistema (64 cada uno) */
     uint32_t user_count;
     const char* current_user;   /* usuario que ejecuta la app (64) */
+    /* Entrada 054 (pueden ser NULL o vacíos: no se envían). */
+    const char* serial_number;  /* número de serie del equipo (128) */
+    const char* part_number;    /* número de parte o SKU (128) */
+    const char* office;         /* versiones de Microsoft Office (255) */
+    uint32_t autostart;         /* inicia con el sistema: 0 no se informa, 1 no, 2 sí */
 } kr_hardware;
 
 /* Como kr_panel_build_inventory_request, con el hardware detallado. hardware puede ser NULL.
@@ -479,6 +484,12 @@ KR_API kr_status kr_panel_build_hardware_request(kr_panel_op op, const char* hos
 KR_API kr_status kr_panel_build_account_request(const char* host, const uint8_t device_token[KR_DEVICE_TOKEN_SIZE],
                                                 const char* username, const char* password,
                                                 char* out, size_t out_size, size_t* written);
+
+/* Contraseña de este equipo, hasta 128 bytes UTF-8 sin controles. Vacía = borrar.
+ * El llamador debe borrar la petición después del intercambio. */
+KR_API kr_status kr_panel_build_access_password_request(const char* host,
+    const uint8_t device_token[KR_DEVICE_TOKEN_SIZE], const char* password_utf8,
+    char* out, size_t out_size, size_t* written);
 
 #define KR_PANEL_MAX_DEVICES 500u
 #define KR_PANEL_MAX_DEVICE_RESPONSE (2u * 1024u * 1024u)

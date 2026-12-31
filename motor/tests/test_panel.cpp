@@ -196,6 +196,31 @@ void test_update() {
     std::printf("actualización: pedidos, versión y descarga\n");
 }
 
+void test_access_password() {
+    char out[KR_PANEL_MAX_REQUEST]{};
+    size_t n = 0;
+    auto buildAccess = [&](const char* value) {
+        return kr_panel_build_access_password_request("panel.test", kToken, value, out, sizeof out, &n);
+    };
+    CHECK(buildAccess("prueba-ñ\"\\") == KR_OK);
+    const std::string wire(out, n);
+    CHECK(wire.find("POST /api/v1/equipo/clave-acceso HTTP/1.0\r\nHost: panel.test\r\n") == 0);
+    CHECK(wire.find("\r\nAuthorization: Bearer 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\r\n") != wire.npos);
+    const std::string escaped = R"({"clave":"prueba-ñ\"\\"})";
+    CHECK(body_of(wire) == escaped);
+    CHECK(buildAccess("") == KR_OK && body_of(std::string(out, n)) == R"({"clave":""})");
+    const auto limit = std::string(126, 'a') + "ñ";
+    CHECK(buildAccess(limit.c_str()) == KR_OK && body_of(std::string(out, n)) == "{\"clave\":\"" + limit + "\"}");
+    for (const char* invalid : {"a\nb", "\x7f", "\xc0\xaf", "\xf0\x9f", "\xed\xa0\x80"})
+        CHECK(buildAccess(invalid) == KR_ERR_ARGUMENT && n == 0);
+    CHECK(buildAccess((limit + "a").c_str()) == KR_ERR_ARGUMENT && n == 0);
+    CHECK(buildAccess(nullptr) == KR_ERR_ARGUMENT && n == 0);
+    const uint8_t zero[KR_DEVICE_TOKEN_SIZE]{};
+    CHECK(kr_panel_build_access_password_request("h", zero, "", out, sizeof out, &n) == KR_ERR_ARGUMENT);
+    CHECK(kr_panel_build_access_password_request("h\r\n", kToken, "", out, sizeof out, &n) == KR_ERR_ARGUMENT);
+    CHECK(kr_panel_build_access_password_request("h", kToken, "", out, 1, &n) == KR_ERR_BUFFER && n == 0);
+}
+
 void test_account() {
     kr_panel_reply r{};
     auto run = [&](const std::string& body) { return parse(http("HTTP/1.0 200 OK", body), 0, &r); };
@@ -552,6 +577,31 @@ int main() {
         CHECK(kr_panel_build_hardware_request(KR_PANEL_HEARTBEAT, "h", kToken, nullptr, nullptr, &solo, request,
                                               sizeof request, &count) == KR_OK);
         CHECK(std::string(request, count).find("\r\n\r\n{\"usuarios\":[\"Caja\"]}") != std::string::npos);
+        // Entrada 054: serie, parte, Office e inicio automático (0 = no se informa).
+        kr_hardware extra = {};
+        extra.autostart = 2;
+        CHECK(kr_panel_build_hardware_request(KR_PANEL_HEARTBEAT, "h", kToken, nullptr, nullptr, &extra, request,
+                                              sizeof request, &count) == KR_OK);
+        CHECK(std::string(request, count).find("\r\n\r\n{\"inicio_automatico\":true}") != std::string::npos);
+        extra = hw;
+        extra.serial_number = "5CD1234XYZ";
+        extra.part_number = "2UX61LA#ABM";
+        extra.office = "Microsoft Office Hogar y Empresas 2019 - es-es (16.0.10827.20181)";
+        extra.autostart = 1;
+        CHECK(kr_panel_build_hardware_request(KR_PANEL_HEARTBEAT, "h", kToken, nullptr, &inv, &extra, request,
+                                              sizeof request, &count) == KR_OK);
+        const std::string con_extra(request, count);
+        CHECK(con_extra.find("\"numero_serie\":\"5CD1234XYZ\",\"numero_parte\":\"2UX61LA#ABM\",\"office\":\"Microsoft Office "
+                             "Hogar y Empresas 2019 - es-es (16.0.10827.20181)\",\"inicio_automatico\":false") !=
+              std::string::npos);
+        CHECK(cuerpo.find("inicio_automatico") == std::string::npos);  // sin informar, como las apps anteriores
+        extra.autostart = 3;
+        CHECK(kr_panel_build_hardware_request(KR_PANEL_HEARTBEAT, "h", kToken, nullptr, &inv, &extra, request,
+                                              sizeof request, &count) == KR_ERR_ARGUMENT);
+        extra.autostart = 2;
+        extra.office = "Office\x01";
+        CHECK(kr_panel_build_hardware_request(KR_PANEL_HEARTBEAT, "h", kToken, nullptr, &inv, &extra, request,
+                                              sizeof request, &count) == KR_ERR_ARGUMENT);
         // Inválidos.
         kr_hardware malo = hw;
         malo.disk_count = KR_PANEL_MAX_DISKS + 1;
@@ -600,6 +650,7 @@ int main() {
     test_build_truncates_by_code_points();
     test_build_rejects_invalid();
     test_account();
+    test_access_password();
     test_update();
     test_devices();
     test_battery();

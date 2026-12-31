@@ -131,32 +131,67 @@ bool guardar_identidad(const std::wstring& carpeta, const Identidad& id) {
     return write_protected(carpeta + kArchivo, cifrado);
 }
 
+namespace {
 // DPAPI autentica también la entropía. Un ID distinto no puede abrir la prueba anterior.
-bool save_access(const std::wstring& folder, uint32_t code, uint8_t proof[32]) {
-    if (folder.empty() || !proof || code < 100000000 || code > 999999999) return false;
+bool writeAccess(const std::wstring& folder, uint32_t code, BYTE* data, DWORD size) {
+    if (folder.empty() || !data || code < 100000000 || code > 999999999) return false;
     DATA_BLOB entropy{sizeof code, reinterpret_cast<BYTE*>(&code)};
-    DATA_BLOB input{32, proof}, encrypted{};
+    DATA_BLOB input{size, data}, encrypted{};
     if (!CryptProtectData(&input, L"Kairos Remote", &entropy, nullptr, nullptr,
                           CRYPTPROTECT_UI_FORBIDDEN, &encrypted)) return false;
     return write_protected(folder + L"\\acceso.bin", encrypted);
 }
 
-bool load_access(const std::wstring& folder, uint32_t code, uint8_t proof[32]) {
-    if (!proof) return false;
+// Formatos descifrados: prueba sola (32), o prueba + versión + 0..128 bytes.
+// Sin contraseña queda una baja pendiente, que nunca sirve para autorizar un acceso.
+Carga readAccess(const std::wstring& folder, uint32_t code, uint8_t* proof, char* pending) {
     SecureZeroMemory(proof, 32);
-    if (folder.empty() || code < 100000000 || code > 999999999) return false;
+    if (pending) SecureZeroMemory(pending, 129);
+    if (folder.empty() || code < 100000000 || code > 999999999) return Carga::Error;
     std::vector<uint8_t> data;
     bool missing;
-    if (!leer_archivo(folder + L"\\acceso.bin", &data, &missing)) return false;
+    if (!leer_archivo(folder + L"\\acceso.bin", &data, &missing)) return missing ? Carga::NoExiste : Carga::Error;
     DATA_BLOB entropy{sizeof code, reinterpret_cast<BYTE*>(&code)};
     DATA_BLOB encrypted{static_cast<DWORD>(data.size()), data.data()}, plain{};
     if (!CryptUnprotectData(&encrypted, nullptr, &entropy, nullptr, nullptr,
-                            CRYPTPROTECT_UI_FORBIDDEN, &plain)) return false;
-    const bool ok = plain.cbData == 32;
-    if (ok) std::memcpy(proof, plain.pbData, 32);
+                            CRYPTPROTECT_UI_FORBIDDEN, &plain)) return Carga::Danada;
+    Carga result = Carga::Danada;
+    if (plain.cbData == 32) {
+        result = pending ? Carga::NoExiste : Carga::Ok;
+    } else if (plain.cbData >= 33 && plain.cbData <= 161 && plain.pbData[32] == 1 &&
+               !std::memchr(plain.pbData + 33, 0, plain.cbData - 33)) {
+        result = pending || plain.cbData > 33 ? Carga::Ok : Carga::NoExiste;
+        if (pending) std::memcpy(pending, plain.pbData + 33, plain.cbData - 33);
+    }
+    if (result == Carga::Ok) std::memcpy(proof, plain.pbData, 32);
     SecureZeroMemory(plain.pbData, plain.cbData);
     LocalFree(plain.pbData);
+    return result;
+}
+}  // namespace
+
+bool save_access(const std::wstring& folder, uint32_t code, uint8_t proof[32]) {
+    return writeAccess(folder, code, proof, 32);
+}
+
+bool save_pending_access(const std::wstring& folder, uint32_t code, const uint8_t* proof, const char* password) {
+    if (!password || (proof != nullptr) != (*password != 0) || std::strlen(password) > 128) return false;
+    const DWORD length = static_cast<DWORD>(std::strlen(password));
+    BYTE data[33 + 128]{};
+    if (proof) std::memcpy(data, proof, 32);
+    data[32] = 1;
+    std::memcpy(data + 33, password, length);
+    const bool ok = writeAccess(folder, code, data, 33 + length);
+    SecureZeroMemory(data, sizeof data);
     return ok;
+}
+
+bool load_access(const std::wstring& folder, uint32_t code, uint8_t proof[32]) {
+    return proof && readAccess(folder, code, proof, nullptr) == Carga::Ok;
+}
+
+Carga load_pending_access(const std::wstring& folder, uint32_t code, uint8_t (&proof)[32], char (&password)[129]) {
+    return readAccess(folder, code, proof, password);
 }
 
 bool remove_access(const std::wstring& folder) {

@@ -254,3 +254,15 @@ class Arranque : BroadcastReceiver() {
         }
     }
 }
+
+/** La actualización termina el proceso anterior. No depende de «Iniciar con el teléfono». */
+class Reemplazo : BroadcastReceiver() {
+    override fun onReceive(contexto: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        Actualizaciones.limpiar(contexto)
+        if (Preferencias(contexto).segundoPlano) {
+            ServicioRemoto.reabrir()
+            ServicioRemoto.actualizar(contexto)
+        }
+    }
+}

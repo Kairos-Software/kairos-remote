@@ -168,6 +168,45 @@ void test_inventario_detallado() {
     CHECK(limpiar_ascii(crudo, sizeof crudo) == "Samsung SSD 870");
     CHECK(limpiar_ascii("        ", 8).empty());
     CHECK(std::string(nombre_bus(17)) == "NVMe" && std::string(nombre_bus(11)) == "SATA" && nombre_bus(99)[0] == 0);
+    std::printf("inventario: serie \"%s\", parte \"%s\", office \"%s\"\n", inv.serie.c_str(), inv.parte.c_str(),
+                inv.office.c_str());
+
+    // Entrada 054: SMBIOS tipo 1. Primero una estructura tipo 0 (BIOS) con un texto, después la del sistema.
+    const unsigned char tabla[] = {
+        0, 5, 0, 0, 1, 'A', 'M', 'I', 0, 0,
+        1, 0x1B, 1, 0, 1, 2, 3, 4,  // fabricante 1, modelo 2, versión 3, serie 4
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 5, 0,  // UUID, despertar, SKU 5
+        'H', 'P', 0, 'H', 'P', ' ', 'P', 'r', 'o', 'D', 'e', 's', 'k', 0, '1', '.', '0', 0,
+        '5', 'C', 'D', '1', '2', '3', '4', 'X', 'Y', 'Z', 0, '2', 'U', 'X', '6', '1', 'L', 'A', '#', 'A', 'B', 'M', 0, 0,
+        127, 4, 0, 0, 0, 0};
+    SmbiosSystem s = parseSmbiosSystem(tabla, sizeof tabla);
+    CHECK(s.fabricante == "HP" && s.modelo == "HP ProDesk" && s.serie == "5CD1234XYZ" && s.parte == "2UX61LA#ABM");
+    // Textos de relleno, índices fuera de rango y estructuras truncadas.
+    unsigned char relleno[] = {1, 0x1B, 1, 0, 1, 9, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0,
+                               'T', 'o', ' ', 'b', 'e', ' ', 'f', 'i', 'l', 'l', 'e', 'd', ' ', 'b', 'y', ' ', 'O', '.',
+                               'E', '.', 'M', '.', 0, '0', '0', '0', '0', '0', '0', 0, 0};
+    s = parseSmbiosSystem(relleno, sizeof relleno);
+    CHECK(s.fabricante.empty() && s.modelo.empty() && s.serie.empty() && s.parte.empty());
+    CHECK(parseSmbiosSystem(relleno, 10).serie.empty());
+    CHECK(parseSmbiosSystem(nullptr, 100).serie.empty());
+    const unsigned char corta[] = {1, 2, 0, 0};  // longitud menor que el encabezado
+    CHECK(parseSmbiosSystem(corta, sizeof corta).modelo.empty());
+    CHECK(genericSmbiosText("Default string") && genericSmbiosText("System Serial Number") && genericSmbiosText("FFFFFFFF"));
+    CHECK(!genericSmbiosText("PF2ABCDE") && !genericSmbiosText("20L5S0XX00"));
+
+    CHECK(isOfficeProduct(L"Microsoft Office Hogar y Empresas 2019 - es-es"));
+    CHECK(isOfficeProduct(L"Microsoft 365 Apps para empresas - es-es"));
+    CHECK(isOfficeProduct(L"Microsoft Office Professional Plus 2010"));
+    CHECK(!isOfficeProduct(L"Microsoft Office Proofing Tools 2016 - Español"));
+    CHECK(!isOfficeProduct(L"Microsoft Office Profesional Plus 2019 - es-es.proof"));  // visto en una PC real
+    CHECK(!isOfficeProduct(L"Microsoft Office 2010 Language Pack"));
+    CHECK(!isOfficeProduct(L"Microsoft Visual C++ 2015 Redistributable"));
+    CHECK(!isOfficeProduct(L"LibreOffice 7.6"));
+    CHECK(!isOfficeProduct(L""));
+    CHECK(joinOffice({L"Microsoft Office Standard 2016", L"Microsoft Office Standard 2016", L"Microsoft 365"},
+                     {L"16.0.4266.1001", L"16.0.4266.1001", L""}) ==
+          "Microsoft Office Standard 2016 (16.0.4266.1001); Microsoft 365");
+    CHECK(joinOffice({std::wstring(300, L'x')}, {L"1"}).empty());  // nunca más de 255
 }
 
 void test_url() {
@@ -244,6 +283,23 @@ void test_identidad() {
     CHECK(load_access(c, 123456789, loaded) && !std::memcmp(proof, loaded, 32));
     CHECK(!load_access(c, 123456788, loaded) && loaded[0] == 0);
     CHECK(remove_access(c) && !load_access(c, 123456789, loaded));
+    CHECK(remove_access(c));
+    // Entrada 054: contraseña pendiente de enviar al panel, cifrada junto con la prueba.
+    uint8_t pendingProof[32]{};
+    char pending[129]{};
+    CHECK(!save_pending_access(c, 123456789, nullptr, "sin-prueba"));
+    CHECK(!save_pending_access(c, 123456789, proof, ""));
+    CHECK(save_pending_access(c, 123456789, proof, "Clave-ñ-123"));
+    CHECK(load_access(c, 123456789, loaded) && !std::memcmp(proof, loaded, 32));  // ya sirve para autorizar
+    CHECK(load_pending_access(c, 123456789, pendingProof, pending) == Carga::Ok &&
+          std::string(pending) == "Clave-ñ-123" && !std::memcmp(proof, pendingProof, 32));
+    CHECK(load_pending_access(c, 123456788, pendingProof, pending) != Carga::Ok && !pending[0]);
+    CHECK(save_access(c, 123456789, proof));  // enviada: queda solo la prueba
+    CHECK(load_pending_access(c, 123456789, pendingProof, pending) == Carga::NoExiste);
+    CHECK(save_pending_access(c, 123456789, nullptr, ""));  // baja pendiente
+    CHECK(!load_access(c, 123456789, loaded));              // nunca autoriza
+    CHECK(load_pending_access(c, 123456789, pendingProof, pending) == Carga::Ok && !pending[0]);
+    CHECK(!save_pending_access(c, 123456789, proof, std::string(129, 'x').c_str()));
     CHECK(remove_access(c));
     CHECK(std::memcmp(id.token, nueva.token, sizeof id.token) == 0 && id.codigo == 0);
 

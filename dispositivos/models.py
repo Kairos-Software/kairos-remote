@@ -103,6 +103,12 @@ class Equipo(models.Model):
     # [{"modelo", "bus", "capacidad", "particiones": [{"unidad", "etiqueta", "sistema_archivos",
     #   "total", "libre"}]}], validado en api/views.py.
     discos = models.JSONField('discos', default=list, blank=True)
+    # Entrada 054: número de serie y de parte (SKU) que informa el firmware del equipo (SMBIOS en Windows),
+    # versiones de Microsoft Office instaladas y si la app arranca sola con el sistema (None = la app no lo informa).
+    numero_serie = models.CharField('número de serie informado', max_length=128, blank=True)
+    numero_parte = models.CharField('número de parte informado', max_length=128, blank=True)
+    office = models.CharField('Microsoft Office', max_length=255, blank=True)
+    inicio_automatico = models.BooleanField('inicia con el sistema', null=True, blank=True)
     # Lo escribe el relay: desde cuándo el equipo está conectado al servicio de sesiones.
     relay_conectado = models.DateTimeField('conectado al relay desde', null=True, blank=True)
     relay_ip = models.GenericIPAddressField('IP en el relay', null=True, blank=True)
@@ -173,6 +179,15 @@ class Equipo(models.Model):
         if self.sistema == 'android' and version and not version.lower().startswith('android'):
             return f'Android {version}'
         return version or self.get_sistema_display()
+
+    @property
+    def office_legible(self):
+        """Entrada 054: las apps viejas no informan Office; las nuevas informan siempre si inician con el sistema."""
+        if self.office:
+            return self.office
+        if self.sistema == 'android':
+            return 'No corresponde'
+        return 'No instalado' if self.inicio_automatico is not None else 'Sin informar'
 
     @property
     def en_linea(self):
