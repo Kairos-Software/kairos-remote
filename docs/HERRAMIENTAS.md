@@ -42,6 +42,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\probar-todo.ps1
 | Android platform-tools (adb) | 37.0.3 (`adb` 1.0.41) | `D:\Android\Sdk\platform-tools`, en el PATH del usuario (entrada 050) | Instalar y probar la app en un celular por USB (`scripts\android-usb.ps1`) | Ídem |
 | Gradle | [9.9.4](https://services.gradle.org/distributions/gradle-9.9.4-bin.zip) · 10/12/2026 · SHA-256 oficial verificado `b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b` | `%LOCALAPPDATA%\KairosRemote\herramientas\gradle-9.9.4`, `bin` en el PATH del usuario (entrada 050) | A disposición del propietario y de Codex para probar Android. La app no lo usa: se compila con `app_movil\compilar.ps1` | Apache-2.0 |
 
+**Asistentes de programación (entrada 059).** Claude coordina y reparte tareas a otras IA por línea de comandos, cada una en una copia aparte del repositorio (`git worktree`), sin commits; Claude revisa, prueba y publica.
+
+| Herramienta | Versión | Instalación | Cómo se llama | Estado |
+|---|---|---|---|---|
+| Codex CLI (OpenAI) | la instalada por el propietario | `%APPDATA%\npm\codex` | `codex exec -s workspace-write --skip-git-repo-check -c 'approval_policy="never"' -C <copia> - < encargo.md` | En uso desde la entrada 038; cuota propia que se agota y se renueva |
+| Gemini CLI (Google) | 0.72.0 | `%APPDATA%\npm\gemini` (npm `@google/gemini-cli`) | `gemini --skip-trust -p "<pedido>"` desde la copia (para editar archivos, `--approval-mode yolo`) | Funciona con la clave de API `GEMINI_API_KEY` (variable del usuario, nunca en Git). El acceso con cuenta personal de Google ya no está permitido por Google; `~/.gemini/settings.json` usa `gemini-api-key` (copia anterior en `settings.json.bak-kairos`) |
+| GitHub Copilot CLI | [1.0.128](https://www.npmjs.com/package/@github/copilot) · 16/12/2026 | `%APPDATA%\npm\copilot` (npm `@github/copilot`); en PowerShell usar `copilot.cmd` (la política de ejecución bloquea los `.ps1`) | `copilot.cmd -p "<pedido>"` desde la copia | Sesión de GitHub iniciada, pero GitHub responde que la suscripción no incluye la CLI o que falta habilitarla en https://github.com/settings/copilot |
+
 **Variables del usuario de Windows (entrada 050)**, para que las encuentren Codex, PowerShell y cualquier terminal nueva (las ya abiertas hay que cerrarlas):
 - `JAVA_HOME` = `C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`;
 - `ANDROID_HOME` y `ANDROID_SDK_ROOT` = `D:\Android\Sdk`;

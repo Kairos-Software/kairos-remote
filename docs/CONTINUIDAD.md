@@ -2525,3 +2525,16 @@ Despliegue (pedido del propietario), en ace742f:
 - Respaldo `20270101-071223` (18 tablas). Migración `relay.0007_sesion_con_contrasena` aplicada.
 - Se reiniciaron gunicorn y el relay: las sesiones en curso se cortaron y las apps se reconectan solas (3 equipos reconectados, sin errores en el registro). Servicios activos, `/salud/` ok, el 8443 responde con TLS 1.3 y sigue en firewalld. Los demás sitios de la VPS siguen respondiendo.
 - Descargas sirve Windows 0.8.5 (`112386a0…` x86 y `c6d3b36c…` x64), con hashes de lo descargado iguales a los locales.
+
+
+## 059 · Claude · Gemini y Copilot para trabajar en conjunto
+Pedido del usuario: conectar Gemini y Copilot como Codex para trabajar en conjunto.
+Decisiones del propietario: creó una clave de API de Gemini y la guardó como variable de su usuario (`GEMINI_API_KEY`); inició sesión en Copilot CLI con su cuenta de GitHub.
+Cambios y archivos: Copilot CLI 1.0.128 instalado con npm (`@github/copilot`, publicado el 16/12/2026). `~/.gemini/settings.json` pasó de `oauth-personal` a `gemini-api-key` (copia en `settings.json.bak-kairos`), porque Google respondió que ese acceso «ya no es compatible con Gemini Code Assist para cuentas individuales». `docs/HERRAMIENTAS.md` (tabla de asistentes) y `AGENTS.md` (regla para las otras IA).
+Pruebas ejecutadas y resultado real: `gemini --skip-trust -p "Respondé solamente con la palabra LISTO."` → `LISTO` (la primera llamada con la clave dio un error pasajero y la segunda respondió). `copilot.cmd -p ...` → «Your Copilot subscription does not include this feature · Required policies have not been enabled by your administrator». Solo documentación en el repositorio: no se corrió `probar-todo.ps1` (la última corrida, en la 058 y con el mismo código, dio `TODO OK`).
+Límites, riesgos o pendientes:
+- Copilot no responde hasta que el propietario habilite Copilot CLI en https://github.com/settings/copilot (o tenga un plan que lo incluya).
+- La clave de Gemini se pegó en el chat: conviene reemplazarla por una nueva en Google AI Studio y volver a guardarla con el mismo comando.
+- El Bash de Claude no ve la variable hasta reiniciar la app; se lee del registro del usuario y se pasa solo al proceso de Gemini.
+Próximo paso: repartir la próxima tarea grande entre Codex y Gemini (y Copilot cuando esté habilitado), cada uno en su copia.
+
