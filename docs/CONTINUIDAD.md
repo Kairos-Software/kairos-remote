@@ -2490,3 +2490,8 @@ Límites, riesgos o pendientes:
 - Sin probar con dos PC. El aviso del acceso depende de que el equipo del cliente tenga la 0.8.4 (informa en su señal cada 30 s) y de que el técnico tenga la sesión del panel iniciada.
 Próximo paso: 0.8.5 (copiar y pegar archivos, confirmaciones de Kairos, contraseña guardada para equipos fuera de la cuenta).
 
+
+Despliegue (pedido del propietario), en 8a48863:
+- Respaldo `20270101-010431` (18 tablas). Migración `dispositivos.0015_acceso_configurado` aplicada.
+- Se reiniciaron gunicorn y el relay (el relay cambió): las sesiones en curso se cortaron y las apps se reconectan solas. Servicios activos, `/salud/` ok y el 8443 sigue en firewalld.
+- Descargas sirve Windows 0.8.4 (`e31936d7…` x86 y `e386df56…` x64), con hashes de lo descargado iguales a los locales.
