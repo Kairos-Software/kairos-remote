@@ -2520,3 +2520,8 @@ Límites, riesgos o pendientes:
 - La primera corrida de `probar-todo` quedó cortada al cerrarse la sesión anterior (el panel y Android ya habían pasado) y PostgreSQL de desarrollo estaba apagado; se levantó de nuevo antes de la corrida final.
 Próximo paso: el propietario prueba la 0.8.5 entre dos PC.
 
+
+Despliegue (pedido del propietario), en ace742f:
+- Respaldo `20270101-071223` (18 tablas). Migración `relay.0007_sesion_con_contrasena` aplicada.
+- Se reiniciaron gunicorn y el relay: las sesiones en curso se cortaron y las apps se reconectan solas (3 equipos reconectados, sin errores en el registro). Servicios activos, `/salud/` ok, el 8443 responde con TLS 1.3 y sigue en firewalld. Los demás sitios de la VPS siguen respondiendo.
+- Descargas sirve Windows 0.8.5 (`112386a0…` x86 y `c6d3b36c…` x64), con hashes de lo descargado iguales a los locales.
