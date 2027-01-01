@@ -8,6 +8,8 @@ struct ReleaseEntry {
 };
 
 constexpr ReleaseEntry kChangelog[] = {
+    {L"0.8.4", L"31/12/2026 22:05", L"Conectar desde el chat usa la contraseña escrita, la pide si el equipo tiene una o espera "
+        L"a que el cliente acepte. El chat se acopla a la pestaña de la conexión."},
     {L"0.8.3", L"31/12/2026 20:00", L"Chat previo sin conexión corregido. Chat más compacto, oscuro y anclado a la pestaña de cada equipo. "
         L"Registro de la asistencia renovado. La contraseña con la que te conectás queda guardada en el panel."},
     {L"0.8.2", L"31/12/2026 18:00", L"Gestor de archivos de dos paneles. Ajustes del equipo remoto desde la sesión. "

@@ -41,7 +41,7 @@ void test_versions() {
     CHECK(compare_versions(L"1.2.3.4.5", L"1.2.3.4") < 0);
     CHECK(compare_versions(L"70000.0", L"1.0") < 0);
     CHECK(compare_versions(L"0.5.0 ", L"0.4.0") < 0);
-    CHECK(installation::version_of(self()) == L"0.8.3.0");
+    CHECK(installation::version_of(self()) == L"0.8.4.0");
     CHECK(installation::version_of(L"C:\\no\\existe.exe").empty());
 }
 
@@ -72,7 +72,7 @@ void test_install(const std::wstring& root) {
         CHECK(WaitForSingleObject(pi.hProcess, 0) == WAIT_TIMEOUT);
         CHECK(installation::install());
         CHECK(exists(target) && exists(target + L".viejo0"));
-        CHECK(installation::installed_version() == L"0.8.3.0");
+        CHECK(installation::installed_version() == L"0.8.4.0");
         installation::cleanup();
         CHECK(exists(target + L".viejo0"));  // todavía en uso: queda para después
         TerminateProcess(pi.hProcess, 0);

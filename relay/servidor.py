@@ -540,6 +540,12 @@ class Relay:
             return
         if not peer.enviar(Tipo.PRECHAT, p.prechat(cid, op, origin, text, name, verified)):
             self._close_chat(cid, peer)
+        elif op == p.OPEN:
+            # 056: «Entregado». Al técnico verificado se le dice si el destino tiene contraseña de acceso, así
+            # «Conectar» la pide o espera a que el cliente acepte.
+            acceso = await self._bd(basedatos.acceso_configurado, peer.equipo.id) if verified else None
+            estado = 0 if acceso is None else 2 if acceso else 1
+            c.enviar(Tipo.PRECHAT, p.prechat(cid, p.DELIVERED, code, access=estado))
 
     def _herramientas(self, c, tipo, carga):
         chat = tipo == Tipo.CHAT

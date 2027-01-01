@@ -151,10 +151,11 @@ def _inventario(request):
         if charging is not None and not isinstance(charging, bool):
             return None, (400, 'campo_invalido:cargando')
         inventario['cargando'] = charging
-    if 'inicio_automatico' in datos:
-        if not isinstance(datos['inicio_automatico'], bool):
-            return None, (400, 'campo_invalido:inicio_automatico')
-        inventario['inicio_automatico'] = datos['inicio_automatico']
+    for campo in ('inicio_automatico', 'acceso_configurado'):
+        if campo in datos:
+            if not isinstance(datos[campo], bool):
+                return None, (400, f'campo_invalido:{campo}')
+            inventario[campo] = datos[campo]
     for campo, maximo in LIMITES_TEXTO.items():
         if campo in datos:
             valor = datos[campo]

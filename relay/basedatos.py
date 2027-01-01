@@ -43,6 +43,12 @@ def verificado(equipo_id) -> bool:
     return Equipo.objects.filter(pk=equipo_id, baja__isnull=True, sesion_cuenta__is_active=True).exists()
 
 
+def acceso_configurado(equipo_id):
+    """Entrada 056: lo que informó el equipo en su última señal (None si no lo informa)."""
+    _renovar()
+    return Equipo.objects.filter(pk=equipo_id).values_list('acceso_configurado', flat=True).first()
+
+
 def buscar_codigo(codigo: int):
     """Equipo activo con ese ID público, o None."""
     _renovar()

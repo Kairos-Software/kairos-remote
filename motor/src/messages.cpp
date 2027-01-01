@@ -774,7 +774,8 @@ bool valid_settings(const kr_msg_settings& m) {
 }
 
 bool valid_prechat(const kr_msg_prechat& m) {
-    if (all_zero(m.id, 16) || !valid_code(m.peer) || m.op < KR_PRE_OPEN || m.op > KR_PRE_LIMIT || m.verified > 1 ||
+    if (all_zero(m.id, 16) || !valid_code(m.peer) || m.op < KR_PRE_OPEN || m.op > KR_PRE_DELIVERED || m.verified > 1 ||
+        m.access > 2 || (m.access && m.op != KR_PRE_DELIVERED) ||
         !clean_string(m.name, 128) || !terminated(m.text, sizeof m.text)) return false;
     return m.op <= KR_PRE_MESSAGE ? valid_chat(reinterpret_cast<const uint8_t*>(m.text), std::strlen(m.text))
                                   : !m.text[0];
@@ -820,6 +821,7 @@ extern "C" kr_status kr_msg_encode_prechat(const kr_msg_prechat* m, uint8_t* out
     write_string(pb.text, m->text);
     write_string(pb.name, m->name);
     pb.verified = m->verified;
+    pb.access = m->access;
     return encode(kairos_v1_Prechat_fields, &pb, out, cap, written);
 }
 
@@ -834,6 +836,7 @@ extern "C" kr_status kr_msg_decode_prechat(const uint8_t* data, size_t size, kr_
     parsed.op = pb.op;
     parsed.peer = pb.peer;
     parsed.verified = pb.verified;
+    parsed.access = pb.access;
     if (!valid_prechat(parsed)) return KR_ERR_ARGUMENT;
     *m = parsed;
     return KR_OK;

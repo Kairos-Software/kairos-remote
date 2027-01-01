@@ -65,10 +65,20 @@ class ChatSettingsTests(BaseRelay):
             with self.assertRaises(p.ErrorProtocolo):
                 p.leer_prechat(p.prechat(cid, op, 123456789, text, name))
 
-    async def receive(self, client):
+    async def receive(self, client, delivered=False):
+        """Siguiente PRECHAT; el aviso de entrega (056) se saltea salvo que se pida."""
+        while True:
+            kind, data = await client.recibir()
+            self.assertEqual(kind, Tipo.PRECHAT)
+            message = p.leer_prechat(data, server=True)
+            if delivered or message[1] != p.DELIVERED:
+                return message
+
+    async def entrega(self, client):
         kind, data = await client.recibir()
-        self.assertEqual(kind, Tipo.PRECHAT)
-        return p.leer_prechat(data, server=True)
+        c = p.campos(data, enteros=(2, 3, 6, 7))
+        self.assertEqual((kind, p._entero(c, 2)), (Tipo.PRECHAT, p.DELIVERED))
+        return p._entero(c, 7)
 
     async def test_nombre_y_verificado(self):
         """055: el chat muestra el nombre que eligió el emisor; la marca de verificado la pone el relay solo si
@@ -87,8 +97,10 @@ class ChatSettingsTests(BaseRelay):
             c = p.campos(data, enteros=(2, 3, 6))
             return p._texto(c, 5, 128), p._entero(c, 6)
 
+        await Equipo.objects.filter(codigo=code).aupdate(acceso_configurado=True)
         a.enviar(Tipo.PRECHAT, p.prechat(b'v' * 16, p.OPEN, code, 'hola', 'Ana   de Soporte'))
         self.assertEqual(await entregado(b), ('Ana de Soporte', 0))  # sin sesión del panel: sin marca
+        self.assertEqual(await self.entrega(a), 0)  # 056: sin verificar, no se revela si tiene contraseña
         with self.assertRaises(p.ErrorProtocolo):  # el cliente no puede ponerse la marca
             p.leer_prechat(p.codificar((1, b'w' * 16), (2, p.OPEN), (3, code), (4, 'x'), (6, 1)))
         usuario = await User.objects.acreate(username='ana-soporte')
@@ -98,6 +110,7 @@ class ChatSettingsTests(BaseRelay):
         a, origin = await self.presentar(TOKEN_TECNICO, 3)  # conexión nueva: sin caché de verificación
         a.enviar(Tipo.PRECHAT, p.prechat(b'x' * 16, p.OPEN, code, 'de nuevo'))
         self.assertEqual(await entregado(b), ('SOPORTE-01', 1))  # sin nombre propio: el del equipo
+        self.assertEqual(await self.entrega(a), 2)  # 056: verificado y el destino tiene contraseña de acceso
         # Solicitud de sesión: nombre del chat y marca solo para receptores con la capacidad 2.
         sesion = os.urandom(16)
         a.enviar(Tipo.SESSION_REQUEST, p.solicitud(sesion, code, p.PERM_VER, 'x', nombre_chat='Ana · Soporte'))

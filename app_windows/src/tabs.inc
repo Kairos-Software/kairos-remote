@@ -295,6 +295,7 @@ void alCambiarSesion(HWND principal, WPARAM event, uint32_t id = 0) {
         if (i >= 0) {
             tabs[i].role = Rol::Ninguno;
             wipeSecret(tabs[i].secret);
+            restorePrechat(tabs[i].code);
             tabs[i].reason = ended.aviso.empty() ? L"La sesión terminó." : ended.aviso;
         } else if (!ended.otro && !ended.aviso.empty()) feedback = ended.aviso;
     }
@@ -323,7 +324,7 @@ void alCambiarSesion(HWND principal, WPARAM event, uint32_t id = 0) {
             }
             std::vector<ChatWindow::Line> history;
             if (chat_allowed(state) && takePrechatHistory(state.otro, state.rol == Rol::Compartiendo, history)) {
-                ui->chat.lines = history;
+                ui->chat.lines = history;  // puede estar vacía si se pidió Conectar desde el chat sin mensajes
                 ui->showChat(true);
                 ui->chat.show(true);
             }

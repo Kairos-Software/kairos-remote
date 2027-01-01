@@ -140,6 +140,11 @@ Intercambio llamar(kr_panel_op op, const Identidad& id, const kr_inventory& inv,
     hw.part_number = info.parte.c_str();
     hw.office = info.office.c_str();
     hw.autostart = installation::startup() ? 2 : 1;  // entrada 054
+    {   // 056: el panel sabe si el equipo tiene contraseña de acceso (el chat previo avisa al técnico verificado).
+        uint8_t proof[32]{};
+        hw.access_configured = load_access(g->config.carpeta, id.codigo, proof) ? 2 : 1;
+        SecureZeroMemory(proof, sizeof proof);
+    }
     r.detalle = kr_panel_build_hardware_request(op, g->config.url.host_header.c_str(), id.token, clave, &inv, &hw,
                                                 peticion, sizeof peticion, &n);
     if (r.detalle == KR_ERR_BUFFER || r.detalle == KR_ERR_ARGUMENT) {

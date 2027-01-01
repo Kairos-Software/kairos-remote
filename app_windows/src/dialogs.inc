@@ -12,6 +12,7 @@ struct DialogState {
     std::wstring* remoteName = nullptr;
     RemoteAccessEdit* remoteAccess = nullptr;  // 055: contraseña para el equipo remoto (no se guarda en este)
     bool chatName = false;                     // 055: el nombre que se edita es el del chat
+    std::string* connectPassword = nullptr;    // 056: contraseña para Conectar desde el chat
 };
 
 // 055: mismas reglas que saveAccess, pero el resultado se envía al equipo remoto.
@@ -124,6 +125,7 @@ void layoutDialog(HWND dialog, DialogState& state, REAL dpi) {
             SendMessageW(edit, EM_SETLIMITTEXT, 130, 0);
             SendMessageW(edit, WM_SETFONT, reinterpret_cast<WPARAM>(state.font), TRUE);
             SetWindowTextW(edit, (state.remoteName ? *state.remoteName : draftName).c_str());
+            if (state.connectPassword) SendMessageW(edit, EM_SETPASSWORDCHAR, L'•', 0);  // 056
             SendMessageW(edit, EM_SETSEL, 0, -1);
             positionEdit(edit, state.fields[0], 0, size);
         }
@@ -169,12 +171,14 @@ void paintDialog(HDC dc, REAL w, REAL h, const DialogState& state) {
         return;
     }
     if (state.prompt == SettingsPrompt::Name) {
-        line(16, 40, 22, state.chatName ? L"Nombre en el chat" : state.remoteName ? L"Nombre del equipo remoto" :
-             L"Nombre de este equipo", kTexto, true);
-        line(53, 32, 14, state.chatName ? L"Así te verán quienes reciban tus mensajes." :
+        line(16, 40, 22, state.connectPassword ? L"Contraseña de acceso" : state.chatName ? L"Nombre en el chat" :
+             state.remoteName ? L"Nombre del equipo remoto" : L"Nombre de este equipo", kTexto, true);
+        line(53, 32, 14, state.connectPassword ? (L"El equipo " + formatear_codigo(state.code) +
+             L" tiene acceso con contraseña.").c_str() : state.chatName ? L"Así te verán quienes reciban tus mensajes." :
              L"Así te identificarán en el panel y al conectarte.", kTenue);
         fieldSurface(g, state.fields[0], GetFocus() == GetDlgItem(GetActiveWindow(), 102));
-        line(148, 46, 14, state.error ? state.error : state.chatName ?
+        line(148, 46, 14, state.error ? state.error : state.connectPassword ?
+             L"Dejala vacía para pedir que el cliente acepte la conexión." : state.chatName ?
              L"Hasta 64 caracteres. Dejalo vacío para usar el nombre del equipo." :
              L"Hasta 64 caracteres. Dejalo vacío para usar el nombre de Windows.", state.error ? 0xff91a5 : kTenue);
         return;
@@ -215,6 +219,12 @@ void paintDialog(HDC dc, REAL w, REAL h, const DialogState& state) {
 
 bool submitDialog(HWND window, DialogState& state) {
     if (state.prompt == SettingsPrompt::Leave) return true;
+    if (state.prompt == SettingsPrompt::Name && state.connectPassword) {
+        Password password;
+        if (!password.read(GetDlgItem(window, 102))) { state.error = L"El máximo es de 128 bytes en UTF-8."; return false; }
+        state.connectPassword->assign(password.bytes, password.size);
+        return true;
+    }
     if (state.prompt == SettingsPrompt::Name) {
         wchar_t raw[131]{};
         GetDlgItemTextW(window, 102, raw, 131);
@@ -279,8 +289,12 @@ INT_PTR CALLBACK dialogProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         const bool install = state.mode == DialogMode::Install;
         if (state.prompt != SettingsPrompt::None) {
             const bool name = state.prompt == SettingsPrompt::Name;
-            SetWindowTextW(window, state.chatName ? L"Nombre en el chat" : state.remoteName ? L"Nombre del equipo remoto" :
-                           name ? L"Nombre de este equipo" : L"¿Aplicar los cambios?");
+            SetWindowTextW(window, state.connectPassword ? L"Contraseña de acceso" : state.chatName ? L"Nombre en el chat" :
+                           state.remoteName ? L"Nombre del equipo remoto" : name ? L"Nombre de este equipo" : L"¿Aplicar los cambios?");
+            if (state.connectPassword) {
+                SetDlgItemTextW(window, IDOK, L"Conectar");
+                SetDlgItemTextW(window, 101, L"Cancelar");
+            }
             SetDlgItemTextW(window, IDOK, name ? L"Aceptar" : L"Aplicar");
             SetDlgItemTextW(window, 101, L"Descartar");
             layoutDialog(window, state, escalaDe(g_principal));
@@ -375,6 +389,18 @@ INT_PTR CALLBACK dialogProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (state->error) InvalidateRect(window, nullptr, FALSE);
     return TRUE;
+}
+
+bool askConnectPassword(uint32_t code, std::string& password) {
+    DialogState state{DialogMode::Access, code};
+    state.prompt = SettingsPrompt::Name;
+    std::wstring unused;
+    state.remoteName = &unused;
+    state.connectPassword = &password;
+    const INT_PTR result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(100), g_principal,
+                                           dialogProc, reinterpret_cast<LPARAM>(&state));
+    if (state.font) DeleteObject(state.font);
+    return result == IDOK;
 }
 
 bool editChatName() {

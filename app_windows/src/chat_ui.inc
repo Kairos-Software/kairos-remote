@@ -37,6 +37,22 @@ void chatIcon(Graphics& g, REAL x, REAL y, REAL d) {
     for (int i = 0; i < 3; ++i) g.FillEllipse(&dot, x + d * (.22f + i * .22f), y + d * .31f, d * .14f, d * .14f);
 }
 
+bool askConnectPassword(uint32_t code, std::string& password);  // dialogs.inc
+
+// 056: contraseña escrita en Inicio para ese mismo ID (se usa y se borra del campo), como «Conectar» de Inicio.
+bool takeHomePassword(uint32_t code, std::string& password) {
+    password.clear();
+    if (!destinationPassword || static_cast<uint32_t>(std::wcstoul(target.c_str(), nullptr, 10)) != code ||
+        !GetWindowTextLengthW(destinationPassword)) return false;
+    Password typed;
+    if (!typed.read(destinationPassword) || !typed.size) return false;
+    password.assign(typed.bytes, typed.size);
+    SendMessageW(destinationPassword, EM_SETPASSWORDCHAR, L'•', 0);
+    SetWindowTextW(destinationPassword, L"");
+    SendMessageW(destinationPassword, EM_EMPTYUNDOBUFFER, 0, 0);
+    return true;
+}
+
 std::wstring chatId(uint32_t code, const std::wstring& name) {
     if (!code) return name;
     const auto id = formatear_codigo(code);
@@ -50,6 +66,8 @@ struct ChatWindow {
     bool receiver = false, started = false, retired = false, readPending = false;
     bool assisted = false, verified = false;  // 055: equipo asistido en la sesión; el relay verificó al técnico
     HWND dock = nullptr;  // 056: visor de la pestaña donde va anclado el chat de la sesión (técnico)
+    uint32_t access = 0;  // 056: el relay avisó si el destino tiene contraseña (0 no se sabe, 1 no, 2 sí)
+    bool connecting = false;  // 056: se apretó Conectar; el chat pasa a la pestaña al aceptarse
     bool incoming() const { return receiver || assisted; }
     ChatReminder reminder;
     unsigned unread = 0;
@@ -424,7 +442,18 @@ struct ChatWindow {
             if (closeBox.Width && closeBox.Contains(x,y)) { hide(); return TRUE; }
             if (send.Contains(x,y)) submit();
             else if (connect.Width && connect.Contains(x,y)) {
-                if (openTab(peer, nullptr, 0)) {
+                // 056: con la contraseña escrita en Inicio entra directo; si el equipo tiene contraseña y no
+                // estaba escrita, se pide; si no tiene, se espera a que el cliente acepte.
+                std::string password;
+                if (!takeHomePassword(peer, password) && access == 2 && !askConnectPassword(peer, password)) {
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    return TRUE;
+                }
+                const bool ok = openTab(peer, password.empty() ? nullptr : password.data(), password.size());
+                if (!password.empty()) SecureZeroMemory(&password[0], password.size());
+                if (ok) {
+                    connecting = true;
+                    hide();  // vuelve anclado a la pestaña cuando el cliente acepta
                     ShowWindow(g_principal, SW_RESTORE);
                     SetForegroundWindow(g_principal);
                 } else status = L"No se pudo conectar. Probá de nuevo desde Inicio.";
@@ -480,7 +509,7 @@ void openPrechat(uint32_t code) {
 bool takePrechatHistory(uint32_t peer, bool receiverSide, std::vector<ChatWindow::Line>& lines) {
     for (auto& item : prechats) {
         auto& chat = *item.second;
-        if (chat.retired || chat.peer != peer || chat.receiver != receiverSide || chat.lines.empty()) continue;
+        if (chat.retired || chat.peer != peer || chat.receiver != receiverSide || (chat.lines.empty() && !chat.connecting)) continue;
         lines = chat.lines;
         chat.stopReminder();
         if (!receiverSide && chat.started) chat.transmit(KR_PRE_CLOSE);
@@ -490,6 +519,17 @@ bool takePrechatHistory(uint32_t peer, bool receiverSide, std::vector<ChatWindow
         return true;
     }
     return false;
+}
+
+// 056: si la conexión pedida desde el chat no se concreta, el chat vuelve a mostrarse.
+void restorePrechat(uint32_t peer) {
+    for (auto& item : prechats) {
+        auto& chat = *item.second;
+        if (chat.retired || chat.receiver || chat.peer != peer || !chat.connecting) continue;
+        chat.connecting = false;
+        chat.status = L"La conexión no se concretó. Podés seguir chateando o volver a conectar.";
+        chat.show(false);
+    }
 }
 
 void processPrechat(WPARAM event) {
@@ -525,6 +565,10 @@ void processPrechat(WPARAM event) {
                 chat.append(chatText(message.text), false);
                 break;
             case KR_PRE_READ: chat.status = L"Leído"; break;
+            case KR_PRE_DELIVERED:
+                if (chat.status.empty()) chat.status = L"Entregado";
+                chat.access = message.access;
+                break;
             case KR_PRE_LIMIT: chat.status = L"Límite de mensajes. Probá más tarde."; break;
             case KR_PRE_CLOSE: case KR_PRE_UNAVAILABLE:
                 chat.stopReminder();

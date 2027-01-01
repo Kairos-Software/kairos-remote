@@ -207,4 +207,7 @@ message Prechat {
   bytes text = 4;
   bytes name = 5;
   uint32 verified = 6;  // 055: lo pone el relay (sesión de un usuario activo del panel en la app del emisor)
+  // 056: en DELIVERED (op 7, solo relay → quien abrió el chat): 0 desconocido, 1 sin contraseña, 2 con contraseña de
+  // acceso configurada en el destino. Solo se informa a emisores verificados.
+  uint32 access = 7;
 }

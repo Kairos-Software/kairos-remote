@@ -533,24 +533,24 @@ def leer_escritorio(tipo, carga):
 
 
 # 055. El primer mensaje abre la conversación. Un envío posterior nunca la crea.
-OPEN, MESSAGE, READ, CLOSE_CHAT, UNAVAILABLE, THROTTLED = range(1, 7)
+OPEN, MESSAGE, READ, CLOSE_CHAT, UNAVAILABLE, THROTTLED, DELIVERED = range(1, 8)
 
 
-def prechat(cid, op, peer, text='', name='', verified=False):
-    return codificar((1, cid), (2, op), (3, peer), (4, text), (5, name), (6, int(verified)))
+def prechat(cid, op, peer, text='', name='', verified=False, access=0):
+    return codificar((1, cid), (2, op), (3, peer), (4, text), (5, name), (6, int(verified)), (7, access))
 
 
 def leer_prechat(data, *, server=False):
     if len(data) > MAX_PRECHAT:
         raise ErrorProtocolo('PRECHAT demasiado grande')
-    c = campos(data, enteros=(2, 3, 6))
+    c = campos(data, enteros=(2, 3, 6, 7))
     op, peer = _entero(c, 2), _entero(c, 3)
     text, name = _texto(c, 4, MAX_CHAT), _texto(c, 5, 128)
     # 055: el emisor puede mandar su nombre para el chat (hasta 64 bytes); la marca de verificado (6) la pone el relay.
-    if (not codigo_valido(peer) or not OPEN <= op <= (THROTTLED if server else CLOSE_CHAT)
+    if (not codigo_valido(peer) or not OPEN <= op <= (DELIVERED if server else CLOSE_CHAT)
             or bool(text) != (op in (OPEN, MESSAGE)) or len(text) > 2000 or '\0' in text
             or (name and not name.isprintable()) or (not server and _entero(c, 6))
-            or _entero(c, 6) > 1):
+            or _entero(c, 6) > 1 or _entero(c, 7) > 2 or (_entero(c, 7) and op != DELIVERED)):
         raise ErrorProtocolo('PRECHAT inválido')
     return _sesion(c), op, peer, text, name
 

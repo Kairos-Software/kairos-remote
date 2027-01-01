@@ -236,9 +236,10 @@ class InventarioAmpliadoTests(Base):
         self.assertEqual(self.enroll(token, datos).status_code, 201)
         e = Equipo.objects.get()
         self.assertEqual((e.numero_serie, e.numero_parte, e.inicio_automatico), ('5CD1234XYZ', '2UX61LA#ABM', True))
-        self.assertEqual(self.heartbeat(token, {'inicio_automatico': False, 'office': ''}).status_code, 200)
+        self.assertEqual(self.heartbeat(token, {'inicio_automatico': False, 'office': '', 'acceso_configurado': True}).status_code, 200)
         e.refresh_from_db()
         self.assertFalse(e.inicio_automatico)
+        self.assertTrue(e.acceso_configurado)  # 056
         self.assertEqual(e.office_legible, 'No instalado')
         self.client.force_login(User.objects.create_superuser('raiz'))
         r = self.client.get(reverse('ficha', args=[e.pk]))
@@ -259,6 +260,7 @@ class InventarioAmpliadoTests(Base):
 
     def test_entradas_invalidas(self):
         for malo in ({'inicio_automatico': 'si'}, {'inicio_automatico': 1}, {'inicio_automatico': None},
+                     {'acceso_configurado': 'si'}, {'acceso_configurado': None},
                      {'numero_serie': 'x' * 129}, {'numero_parte': 'a\nb'}, {'office': 'o' * 256}, {'office': 5}):
             with self.subTest(malo=malo):
                 r = self.enroll(secrets.token_hex(32), {**INVENTARIO, **malo})

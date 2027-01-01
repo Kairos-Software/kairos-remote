@@ -238,7 +238,8 @@ enum { KR_SETTINGS_GET = 1, KR_SETTINGS_APPLY, KR_SETTINGS_CHECK, KR_SETTINGS_VA
        KR_SETTINGS_ACCESS };  /* 055, decisión del propietario: fijar (detail) o quitar (vacío) la contraseña de acceso */
 /* Operaciones que envía el técnico; el resto las responde el equipo asistido. */
 #define KR_SETTINGS_FROM_TECHNICIAN(op) ((op) <= KR_SETTINGS_CHECK || (op) == KR_SETTINGS_ACCESS)
-enum { KR_PRE_OPEN = 1, KR_PRE_MESSAGE, KR_PRE_READ, KR_PRE_CLOSE, KR_PRE_UNAVAILABLE, KR_PRE_LIMIT };
+enum { KR_PRE_OPEN = 1, KR_PRE_MESSAGE, KR_PRE_READ, KR_PRE_CLOSE, KR_PRE_UNAVAILABLE, KR_PRE_LIMIT,
+       KR_PRE_DELIVERED };  /* 056: el relay entregó la apertura (con el estado del acceso con contraseña) */
 typedef struct kr_msg_settings {
     uint8_t session_id[16];
     uint32_t op;
@@ -251,6 +252,7 @@ typedef struct kr_msg_prechat {
     uint32_t op, peer;
     char text[8001], name[129];
     uint32_t verified;  /* 055: 1 si el relay verificó al emisor */
+    uint32_t access;    /* 056: en DELIVERED, 0 desconocido, 1 sin contraseña, 2 con contraseña de acceso */
 } kr_msg_prechat;
 KR_API kr_status kr_msg_encode_settings(const kr_msg_settings*, uint8_t*, size_t, size_t*);
 KR_API kr_status kr_msg_decode_settings(const uint8_t*, size_t, kr_msg_settings*);
@@ -507,6 +509,7 @@ typedef struct kr_hardware {
     const char* part_number;    /* número de parte o SKU (128) */
     const char* office;         /* versiones de Microsoft Office (255) */
     uint32_t autostart;         /* inicia con el sistema: 0 no se informa, 1 no, 2 sí */
+    uint32_t access_configured; /* 056: contraseña de acceso configurada: 0 no se informa, 1 no, 2 sí */
 } kr_hardware;
 
 /* Como kr_panel_build_inventory_request, con el hardware detallado. hardware puede ser NULL.

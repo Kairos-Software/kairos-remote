@@ -109,6 +109,8 @@ class Equipo(models.Model):
     numero_parte = models.CharField('número de parte informado', max_length=128, blank=True)
     office = models.CharField('Microsoft Office', max_length=255, blank=True)
     inicio_automatico = models.BooleanField('inicia con el sistema', null=True, blank=True)
+    # Entrada 056: el equipo tiene contraseña de «Acceso sin confirmación» configurada (None = no lo informa).
+    acceso_configurado = models.BooleanField('acceso con contraseña configurado', null=True, blank=True)
     # Lo escribe el relay: desde cuándo el equipo está conectado al servicio de sesiones.
     relay_conectado = models.DateTimeField('conectado al relay desde', null=True, blank=True)
     relay_ip = models.GenericIPAddressField('IP en el relay', null=True, blank=True)

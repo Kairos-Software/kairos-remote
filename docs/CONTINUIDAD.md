@@ -4,7 +4,10 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 056 · Claude · 2026-12-31
+**Actualizado:** entrada 057 · Claude · 2026-12-31
+
+**Novedad 057 (Windows 0.8.4):** «Conectar» desde el chat usa la contraseña escrita en Inicio para ese ID; si no estaba escrita y el equipo tiene contraseña de acceso (el relay lo avisa al técnico verificado con el aviso «Entregado», a partir de lo que cada equipo informa en su señal: `Equipo.acceso_configurado`), la pide; si no tiene, espera a que el cliente acepte. Al apretar Conectar, el chat se oculta y vuelve anclado a la pestaña cuando el cliente acepta (o vuelve a mostrarse si la conexión no se concreta). En preparación para la 0.8.5: copiar y pegar archivos directo (Codex, entrada 058), confirmaciones con el diseño de Kairos y guardado de la contraseña de equipos fuera de la cuenta.
+
 
 **Novedad 056 (Windows 0.8.3, correcciones de la 0.8.2 que reportó el propietario):**
 - **Chat previo sin conexión:** no enviaba (el envío rechazaba los mensajes con el nombre del chat). Corregido.
@@ -2472,3 +2475,18 @@ Despliegue (pedido del propietario), en 995a998:
 - Respaldo `20261231-225713` (18 tablas), sin migraciones.
 - Solo se reinició gunicorn (el relay no cambió en esta entrada): las sesiones en curso no se cortaron. Servicios activos y `/salud/` ok.
 - Descargas sirve Windows 0.8.3 (`05d7c91e…` x86 y `552c14bf…` x64), con hashes de lo descargado iguales a los locales.
+
+
+## 057 · Claude · Conectar desde el chat (Windows 0.8.4)
+Pedido del usuario: si la contraseña ya está escrita en la aplicación y se aprieta Conectar en el chat, que entre; si no estaba escrita y el cliente tiene contraseña, que la pida; si no tiene, recién ahí que espere a que el cliente acepte. Y que el chat se acople a la pestaña de esa conexión al apretar Conectar.
+Decisiones del propietario: ninguna nueva. Diseño de Claude: el estado del acceso con contraseña solo se informa a técnicos verificados (sesión del panel en su app).
+Cambios y archivos:
+- Protocolo: PRECHAT op 7 DELIVERED (solo relay → quien abrió) con el campo 7 `access` (0 desconocido, 1 sin contraseña, 2 con contraseña); `kr_hardware.access_configured` → `acceso_configurado` en la señal. `motor/proto`, `kairos.h`, `messages.cpp`, `panel.cpp`, `relay/protocolo.py`, `relay/servidor.py`, `relay/basedatos.acceso_configurado`.
+- Panel: `Equipo.acceso_configurado` (migración `dispositivos.0015_acceso_configurado`), API de señal y ficha («Acceso con contraseña»).
+- Windows: `trabajador.cpp` informa el acceso; `chat_ui.inc` (`takeHomePassword`, `askConnectPassword`, estado «Entregado», Conectar oculta el chat y lo pasa a la pestaña, `restorePrechat`), `tabs.inc`, `dialogs.inc` (cuadro «Contraseña de acceso»). Versión 0.8.4 e historial.
+- Pruebas: relay (`test_chat_settings.py`: aviso de entrega con y sin verificación), API (`acceso_configurado`), `test_panel.cpp`, `test_messages.cpp`.
+Pruebas ejecutadas y resultado real: `probar-todo.ps1` → `TODO OK` (24 pasos). Panel `Ran 269 tests … OK`; Android `45 pruebas, 0 fallas` y `Ran 12 tests … OK`; los cuatro motores `100% tests passed, 0 tests failed out of 11`, compatibles con Vista y 7. La base de pruebas de PostgreSQL volvió a demorar unos 15 minutos en borrarse (archivos `pg_wal` bloqueados), sin fallas.
+Límites, riesgos o pendientes:
+- Sin probar con dos PC. El aviso del acceso depende de que el equipo del cliente tenga la 0.8.4 (informa en su señal cada 30 s) y de que el técnico tenga la sesión del panel iniciada.
+Próximo paso: 0.8.5 (copiar y pegar archivos, confirmaciones de Kairos, contraseña guardada para equipos fuera de la cuenta).
+

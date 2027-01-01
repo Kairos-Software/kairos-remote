@@ -107,7 +107,11 @@ bool add_hardware(std::string& body, const kr_hardware* hw) {
         !add_field(body, "numero_parte", hw->part_number, 128) || !add_field(body, "office", hw->office, 255)) {
         return false;
     }
-    if (hw->autostart > 2) return false;
+    if (hw->autostart > 2 || hw->access_configured > 2) return false;
+    if (hw->access_configured != 0) {
+        body.append(body.size() > 1 ? ",\"acceso_configurado\":" : "\"acceso_configurado\":")
+            .append(hw->access_configured == 2 ? "true" : "false");
+    }
     if (hw->autostart != 0) {
         body.append(body.size() > 1 ? ",\"inicio_automatico\":" : "\"inicio_automatico\":")
             .append(hw->autostart == 2 ? "true" : "false");

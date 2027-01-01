@@ -665,6 +665,21 @@ void test_chat_settings() {
           !std::strcmp(verifiedOut.name, "Ana de Soporte"));
     verifiedIn.verified = 2;
     CHECK(kr_msg_encode_prechat(&verifiedIn, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    // 056: aviso de entrega con el estado del acceso con contraseña (solo en DELIVERED, de 0 a 2).
+    kr_msg_prechat delivered{};
+    delivered.id[0] = 9;
+    delivered.peer = 123456789;
+    delivered.op = KR_PRE_DELIVERED;
+    delivered.access = 2;
+    CHECK(kr_msg_encode_prechat(&delivered, buf, sizeof buf, &n) == KR_OK);
+    CHECK(kr_msg_decode_prechat(buf, n, &verifiedOut) == KR_OK && verifiedOut.access == 2 &&
+          verifiedOut.op == KR_PRE_DELIVERED);
+    delivered.access = 3;
+    CHECK(kr_msg_encode_prechat(&delivered, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
+    delivered.access = 1;
+    delivered.op = KR_PRE_OPEN;
+    strcpy_s(delivered.text, "x");
+    CHECK(kr_msg_encode_prechat(&delivered, buf, sizeof buf, &n) == KR_ERR_ARGUMENT);
     kr_msg_settings in{}, out{};
     in.session_id[0] = 2;
     in.op = KR_SETTINGS_APPLY;

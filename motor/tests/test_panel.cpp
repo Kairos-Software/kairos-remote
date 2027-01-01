@@ -588,11 +588,14 @@ int main() {
         extra.part_number = "2UX61LA#ABM";
         extra.office = "Microsoft Office Hogar y Empresas 2019 - es-es (16.0.10827.20181)";
         extra.autostart = 1;
+        extra.access_configured = 2;  // 056
         CHECK(kr_panel_build_hardware_request(KR_PANEL_HEARTBEAT, "h", kToken, nullptr, &inv, &extra, request,
                                               sizeof request, &count) == KR_OK);
+        CHECK(std::string(request, count).find("\"acceso_configurado\":true") != std::string::npos);
+        extra.access_configured = 0;
         const std::string con_extra(request, count);
         CHECK(con_extra.find("\"numero_serie\":\"5CD1234XYZ\",\"numero_parte\":\"2UX61LA#ABM\",\"office\":\"Microsoft Office "
-                             "Hogar y Empresas 2019 - es-es (16.0.10827.20181)\",\"inicio_automatico\":false") !=
+                             "Hogar y Empresas 2019 - es-es (16.0.10827.20181)\"") != std::string::npos && con_extra.find("\"inicio_automatico\":false") !=
               std::string::npos);
         CHECK(cuerpo.find("inicio_automatico") == std::string::npos);  // sin informar, como las apps anteriores
         extra.autostart = 3;
