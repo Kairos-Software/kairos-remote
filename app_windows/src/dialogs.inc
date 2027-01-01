@@ -244,8 +244,9 @@ bool submitDialog(HWND window, DialogState& state) {
         else if (std::any_of(password.bytes, password.bytes + password.size,
                  [](unsigned char c) { return c < 32 || c == 127; }))
             state.error = L"La contraseña no admite caracteres de control.";
-        else if (!password.size && MessageBoxW(window, L"¿Borrar la contraseña guardada en el panel?",
-                 L"Mis equipos", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return false;
+        else if (!password.size && kairosAsk(window, L"Borrar la contraseña",
+                 L"¿Borrar la contraseña guardada en el panel para este equipo?", {L"Cancelar", L"Borrar"}, true) != 1)
+            return false;
         else {
             char value[129]{};
             std::memcpy(value, password.bytes, password.size);

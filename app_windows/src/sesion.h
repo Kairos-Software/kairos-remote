@@ -21,7 +21,15 @@ enum class Rol {
     Compartiendo   // equipo asistido: está enviando su pantalla
 };
 
+struct ClipStatus {
+    std::wstring text;
+    bool busy = false, managerWaiting = false;
+    unsigned percent = 0;
+    ULONGLONG until = 0;
+};
+
 struct EstadoSesion {
+    ClipStatus clipFiles;
     EstadoRelay relay = EstadoRelay::Esperando;
     Rol rol = Rol::Ninguno;
     uint32_t generation = 0;
@@ -69,6 +77,8 @@ constexpr uint32_t kSessionPermissions = KR_PERM_VIEW | KR_PERM_CONTROL | KR_PER
 uint32_t pedir_sesion(uint32_t codigo, const char* password, size_t size);
 void responder_solicitud(uint32_t permissions, uint32_t generation);
 void start_sharing(uint32_t generation);
+bool paste_files(uint32_t generation, std::vector<std::wstring> paths, const kr_msg_input* click = nullptr);
+void cancel_paste(uint32_t generation);
 bool send_input(kr_msg_input event, uint32_t generation);
 void send_clipboard(const std::string& text, uint32_t generation);
 bool take_clipboard(std::string& text, uint32_t generation);
@@ -109,12 +119,18 @@ inline bool files_allowed(const EstadoSesion& state) {
 inline bool manager_allowed(const EstadoSesion& state) {
     return files_allowed(state) && (state.features & KR_FEATURE_FILEMANAGER) && (state.permisos & KR_PERM_VIEW);
 }
+inline bool clipfiles_allowed(const EstadoSesion& state) {
+    return manager_allowed(state) && (state.features & KR_FEATURE_CLIPFILES);
+}
 inline bool file_frame_allowed(const EstadoSesion& state, const kr_msg_file& m) {
     if (!files_allowed(state)) return false;
     if (m.op <= KR_FILE_CANCEL && !m.job && !m.path_size)
         return true;  // envío manual de 051, sin ruta elegida
     if (!manager_allowed(state)) return false;
     const bool fromTech = state.rol == Rol::Compartiendo;
+    if (m.op >= KR_FILE_CLIPDIR)
+        return clipfiles_allowed(state) && (fromTech ? m.op == KR_FILE_CLIPDIR || m.op == KR_FILE_CLIPSET
+                                                    : m.op == KR_FILE_CLIPPATH || m.op == KR_FILE_CLIPOFFER);
     if (m.op == KR_FILE_DIR || m.op == KR_FILE_BEGIN) return fromTech == !!(m.id & 1);
     if (m.op == KR_FILE_DONE) return fromTech != !!(m.id & 1);
     const bool reply = m.op == KR_FILE_PAGE || m.op == KR_FILE_RESULT || m.op == KR_FILE_CONFLICT;

@@ -212,9 +212,9 @@ bool openTab(uint32_t code, const char* password, size_t size) {
 void closeTab(uint32_t id) {
     int i = tabIndex(id);
     if (i < 0) return;
-    if (tabs[i].role == Rol::Viendo && MessageBoxW(g_principal,
-        (L"¿Cortar la conexión con " + tabs[i].name + L"?").c_str(), L"Kairos Remote",
-        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
+    if (tabs[i].role == Rol::Viendo && kairosAsk(g_principal, L"Cortar la conexión",
+        L"¿Cortar la conexión con " + tabs[i].name + L"? Vas a dejar de ver y controlar ese equipo.",
+        {L"Cancelar", L"Cortar la conexión"}, true) != 1) return;
     i = tabIndex(id);
     if (i < 0) return;
     if (id == activeTab) leaveFullscreen();

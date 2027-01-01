@@ -32,10 +32,11 @@ FUNCION_PRIVACIDAD = 16
 FUNCION_SISTEMA = 32
 FUNCION_GESTOR = 64
 FEATURE_SETTINGS = 128
+FEATURE_CLIPFILES = 256
 MAX_SETTINGS = 1024
 MAX_PRECHAT = 8192
 FUNCIONES_CONOCIDAS = (FUNCION_FLUJO | FUNCION_ARCHIVOS | FUNCION_CHAT | FUNCION_MONITORES | FUNCION_PRIVACIDAD |
-                       FUNCION_SISTEMA | FUNCION_GESTOR | FEATURE_SETTINGS)
+                       FUNCION_SISTEMA | FUNCION_GESTOR | FEATURE_SETTINGS | FEATURE_CLIPFILES)
 MAX_ESCRITORIO = 192
 MAX_CHAT = 8000
 MAX_BLOQUE = 32768
@@ -464,6 +465,19 @@ def leer_chat(carga: bytes):
     return _sesion(c), texto
 
 
+def _clip_component(name):
+    stem = name.split('.')[0].rstrip(' ').upper()
+    return (name and len(name.encode('utf-16-le')) <= 510 and not name.endswith((' ', '.'))
+            and '..' not in name and not any(ord(c) < 32 or c in '\\/:*?"<>|' or '\u202a' <= c <= '\u202e' for c in name)
+            and stem not in ('CON', 'AUX', 'NUL', 'PRN', 'CLOCK$', 'CONIN$', 'CONOUT$')
+            and not (len(stem) == 4 and stem[:3] in ('COM', 'LPT') and stem[3] in '0123456789¹²³'))
+
+
+def _clip_path(path):
+    return (len(path) > 3 and len(path.encode('utf-16-le')) < 520 and path[0].isascii()
+            and path[0].isalpha() and path[1:3] == ':\\' and all(map(_clip_component, path[3:].split('\\'))))
+
+
 def leer_archivo(carga: bytes):
     """El relay solo comprueba el sobre. La app valida los nombres, el orden y el SHA."""
     c = campos(carga, enteros=(2, 3, 4, 6, 8))
@@ -488,6 +502,18 @@ def leer_archivo(carga: bytes):
             3: 0 < size <= (1 << 31) - offset, 4: size == 32 and not offset,
             5: not size, 6: not (size or offset), 7: not (size or offset),
         }[op]
+    elif 21 <= op <= 24:
+        technician = op in (21, 23)
+        valid = not (job or parent) and (offset <= 1 if op == 24 else not offset)
+        if op in (22, 23):
+            valid = valid and _clip_path(_texto(c, 7, 1036))
+        else:
+            valid = valid and not path
+        if op in (23, 24):
+            check = _clip_path if op == 24 else _clip_component
+            valid = valid and 0 < size <= 1020 and all(map(check, _texto(c, 5, 1020).split('\0')))
+        else:
+            valid = valid and not size
     else:
         technician = op in (8, 10, 11, 12, 13, 14, 17, 20)
         valid = not (parent or job) and {
@@ -505,7 +531,7 @@ def leer_archivo(carga: bytes):
         }.get(op, False)
     if not valid:
         raise ErrorProtocolo('operación de archivo inválida')
-    return _sesion(c), technician
+    return _sesion(c), technician, op
 
 
 def leer_escritorio(tipo, carga):

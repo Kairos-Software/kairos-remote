@@ -58,7 +58,7 @@ La barra del visor ofrece las herramientas que negocian ambos extremos. En venta
 
 Con el permiso de archivos y las funciones 2 y 64, **Archivos** abre una ventana del técnico por conexión. El permiso de archivos comienza desactivado en la aceptación manual. El aviso explica que habilita leer, modificar y eliminar. La sesión con contraseña conserva la concesión de los permisos solicitados y compatibles. El asistido mantiene la barra de sesión y puede cortar en cualquier momento.
 
-- Abrí una unidad o carpeta en ambos paneles. Seleccioná con Ctrl o Mayús y elegí **Cargar** o **Descargar**, o arrastrá al otro panel. También podés soltar sobre el panel remoto desde el Explorador. Al soltar sobre el visor se abre el gestor. Elegí el destino y pulsá Cargar.
+- Abrí una unidad o carpeta en ambos paneles. Seleccioná con Ctrl o Mayús y elegí **Cargar** o **Descargar**, o arrastrá al otro panel. También podés soltar sobre el panel remoto desde el Explorador. Si hay gestor pero falta la función 256 o el control, al soltar sobre el visor se abre el gestor. Elegí el destino y pulsá Cargar.
 - F2 renombra, Supr pide confirmación para enviar a la Papelera, F5 actualiza y Retroceso sube un nivel. Ctrl+L edita la ruta. Doble clic o Enter entra en una carpeta. Los archivos no se ejecutan. La lista muestra las primeras 20 000 entradas admitidas. Se omiten enlaces de reanálisis, nombres incompatibles y rutas fuera del límite de Win32.
 - El destino queda fijado al encolar cada selección. Ante coincidencias elegí reemplazar, omitir o mantener ambos. Reemplazar una carpeta combina el contenido y conserva los archivos ajenos. Cancelar o cerrar el gestor interrumpe la cola y conserva lo ya confirmado. La Papelera se solicita solo en unidades fijas con Papelera consultable. La posibilidad de recuperar un elemento depende de Windows y de su configuración.
 - `file_window.inc`, `file_paint.inc` y `file_input.inc` implementan la interfaz. `file_browser.inc`, `file_manager.inc`, `transfer.h` y `transfer_worker.inc` resuelven las órdenes fuera del hilo de interfaz. El asistido no recibe una ventana por una operación del gestor. El envío manual desde su barra sigue disponible.
@@ -216,3 +216,22 @@ La implementación se reparte entre `chat_ui.inc`, `remote_settings.inc`, `sesio
 - **Barra del asistido:** «Recibiendo Asistencia Técnica · Mostrar Opciones».
 - **Contraseña de acceso en el panel:** si te conectás con contraseña y el equipo la acepta, la app del técnico la guarda en el panel (cifrada, con la sesión del panel iniciada y permiso para cambiar equipos). Las contraseñas configuradas antes de la 0.8.1 no se pueden leer del equipo, así que esta es la forma de cargarlas sin volver a escribirlas en cada equipo.
 - **Registro de la asistencia:** al terminar una sesión, ventana nueva con el diseño de Kairos: etiquetas rápidas (Instalación, Actualización, Configuración, Impresora, Red / Internet, Correo, Mantenimiento, Capacitación) y detalle opcional. Se guarda como nota de la sesión y el panel la muestra en Sesiones y en la ficha del equipo («Historial de asistencias»).
+
+## 057 · Copiar y pegar archivos
+
+Con dos Windows compatibles y **Transferir archivos** concedido, podés copiar sin abrir el gestor.
+
+- Para enviar con control, copiá archivos o carpetas en el Explorador de tu PC. Elegí el escritorio o una carpeta en el visor y pulsá **Ctrl+V**. También podés soltar la selección sobre la imagen remota. Kairos guarda ese punto para hacer clic allí antes de pegar. Mantené el destino abierto hasta que termine.
+- Para recibir, copiá en el Explorador remoto con **Ctrl+C** o **Copiar**. Cuando la pestaña indique **Listo para pegar**, usá **Ctrl+V** en tu PC antes de cerrar la sesión. Si la selección supera los 1020 bytes de rutas, se ofrece la primera parte y se indica «selección parcial». Para enviar una lista de nombres que supere el límite, dividila en lotes o usá el gestor.
+- La X de la franja de progreso cancela la copia directa. **Archivos** conserva el gestor de dos paneles. Ambos se turnan en la misma sesión. Cada pestaña gestiona su copia y la última descarga que termina escribe el portapapeles local compartido.
+- El destino final lo resuelve Windows. Una confirmación de reemplazo o un error de permisos puede requerir atención en el Explorador. El pegado siempre usa **copiar**, incluso si el origen se marcó para cortar.
+
+El hilo de archivos usa `clip_worker.inc` y `clipfiles.h`. Observa cambios de CF_HDROP desde la aceptación y evita reenviar sus propias escrituras. Conserva `%TEMP%\Kairos Remote\Portapapeles\<número aleatorio>` hasta cerrar la sesión. La limpieza omite enlaces y puede dejar archivos en uso. Se aplican los mismos límites de tamaño, cantidad y ruta que en 051 y 055. El texto mantiene el circuito de 037.
+
+Para probar entre dos PC, verificá escritorio y carpetas en ambos sentidos, soltar con la imagen escalada, una carpeta con subcarpetas vacías, permisos denegados, espera con el gestor ocupado, dos pestañas, cancelación y compatibilidad con un equipo anterior.
+
+## 058 · Confirmaciones y contraseña (Windows 0.8.5)
+
+- **Confirmaciones con el diseño de Kairos** (`KairosAsk`, `kairosAsk` en `chat_ui.inc`, sobre el diálogo 230): «Cortar la conexión», «Cerrar la sesión de Windows», «Hay conexiones abiertas» al cerrar la ventana, «Salir» desde la bandeja y «Borrar la contraseña». Barra de título oscura, ícono, texto y botones Nébula; Esc cancela y Enter elige el botón principal.
+- **Contraseña guardada para equipos fuera de la cuenta:** el relay marca la sesión pedida con contraseña (`Sesion.con_contrasena`) y el panel permite que la app técnica guarde esa contraseña si el equipo la aceptó en las últimas 12 horas, aunque el equipo no sea de su cuenta ni tenga permiso para cambiar equipos. No permite verla ni borrarla.
+- **Soltar archivos:** si se sueltan fuera de la pantalla remota (por ejemplo sobre la barra), siguen como antes (gestor de archivos) en vez de descartarse.

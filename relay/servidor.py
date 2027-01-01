@@ -342,7 +342,7 @@ class Relay:
         c.sesiones.add(sv)
         receptor.sesiones.add(sv)
         creada = await self._bd(basedatos.crear_sesion, sesion, c.equipo.id, receptor.equipo.id, destino, permisos,
-                                'solicitada', c.ip, receptor.ip)
+                                'solicitada', c.ip, receptor.ip, bool(prueba))
         if not creada:  # identificador repetido: nunca se pisa una sesión existente
             self._liberar(sv)
             rechazar(Rechazo.SIN_MOTIVO)
@@ -549,7 +549,7 @@ class Relay:
 
     def _herramientas(self, c, tipo, carga):
         chat = tipo == Tipo.CHAT
-        sesion, technician = (p.leer_chat(carga)[0], None) if chat else p.leer_archivo(carga)
+        sesion, technician, op = (p.leer_chat(carga)[0], None, 0) if chat else p.leer_archivo(carga)
         sv = self._sesion_de(c, sesion)
         if not sv or not sv.activa or not sv.concedidos & p.PERM_VER:
             return
@@ -559,6 +559,8 @@ class Relay:
         elif not (sv.funciones & p.FUNCION_ARCHIVOS and sv.concedidos & p.PERM_ARCHIVOS):
             return
         elif technician is not None and (not sv.funciones & p.FUNCION_GESTOR or technician != (c is sv.tecnico)):
+            return
+        elif op >= 21 and not sv.funciones & p.FEATURE_CLIPFILES:
             return
         destino = sv.otro(c)
         if chat or (destino not in sv.archivos and destino.pendiente() + len(carga) + p.CABECERA <= LIMITE_COLA_VIDEO):

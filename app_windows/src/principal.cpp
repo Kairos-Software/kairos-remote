@@ -24,7 +24,7 @@
 #include <objidl.h>
 #include <shellapi.h>
 #include <commdlg.h>
-#include "transfer.h"
+#include "clipfiles.h"
 
 #include <algorithm>
 namespace Gdiplus {
@@ -678,7 +678,10 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CTLCOLOREDIT: return editColor(wp);
         case WM_CLOSE:
             if (!saliendo && hasTechnicians()) {
-                const auto answer = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(230), hwnd, closeProc, 0);
+                const int choice = kairosAsk(hwnd, L"Hay conexiones abiertas",
+                    L"Podés dejarlas funcionando con Kairos Remote en la bandeja o cortarlas y cerrar.",
+                    {L"Cancelar", L"Seguir en la bandeja", L"Cortar las conexiones"});
+                const auto answer = choice == 1 ? 232 : choice == 2 ? 231 : 0;
                 if (answer == 232 && enBandeja) { ShowWindow(hwnd, SW_HIDE); return 0; }
                 if (answer != 231) return 0;
                 for (const auto& t : tabs) terminar_sesion(t.id);
@@ -1031,8 +1034,8 @@ LRESULT CALLBACK procedimiento(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                              L"Se necesita una conexión segura con el panel.", L"Kairos Remote · Actualizaciones");
                 } else if (elegido == kMenuSalir) {
                     if (leer_sesion().rol != Rol::Ninguno &&
-                        MessageBoxW(hwnd, L"Si salís, se cortan todas las conexiones de asistencia.\n\n¿Salir igual?",
-                                    L"Kairos Remote", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return 0;
+                        kairosAsk(hwnd, L"Salir de Kairos Remote", L"Si salís, se cortan todas las conexiones de asistencia.",
+                                  {L"Cancelar", L"Salir igual"}, true) != 1) return 0;
                     saliendo = true;
                     PostMessageW(hwnd, WM_CLOSE, 0, 0);
                 }

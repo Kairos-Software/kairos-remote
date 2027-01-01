@@ -115,3 +115,7 @@ PRECHAT (19) usa el bit 2 de HELLO en ambos extremos. El relay asigna el ID y no
 SETTINGS (18) requiere sesión activa, función común 128 y permisos VIEW y CONTROL. Se validan sentido, claves, índices y tamaños antes de reenviar. El relay reconstruye las tramas con los campos validados. Los límites y operaciones se detallan en [el protocolo de 055 B](../motor/PROTOCOLO.md). Las pruebas están en `tests/test_chat_settings.py`. ACCESS (op 7) lleva la contraseña de acceso nueva o vacía; APPLY y ACCESS se registran en `Sesion.ajustes_remotos` (hora y nombres de los ajustes, sin valores) y el panel los muestra en Sesiones.
 
 **Nombre en el chat (055).** PRECHAT y SESSION_REQUEST llevan el nombre que eligió el emisor para el chat; el relay lo normaliza y agrega la marca de verificado solo si la app del emisor tiene iniciada la sesión de un usuario activo del panel (`basedatos.verificado`, caché de 60 s por conexión). Solo se envían a conexiones con `KR_CAP_PRECHAT`.
+
+## 057 · Archivos del portapapeles
+
+FILE 21 a 24 requiere VIEW, FILES (8) y funciones comunes 2, 64 y 256. CLIPDIR y CLIPSET salen del técnico. CLIPPATH y CLIPOFFER salen del asistido. El relay valida las rutas y listas UTF-8 de hasta 1020 bytes, conserva el aviso de oferta parcial y reenvía por la cola de archivos de la sesión. Las copias usan las operaciones de 055. Sin el bit común 256 no se reenvían las cuatro operaciones nuevas. Ver [protocolo](../motor/PROTOCOLO.md) y las pruebas de negociación, sentido y límites en `tests/test_herramientas.py`.

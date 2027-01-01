@@ -36,23 +36,73 @@ void selectFiles(HWND owner, uint32_t generation) {
     offerFiles(owner, generation, std::move(paths));
 }
 
-void droppedFiles(HWND owner, HDROP drop) {
-    const UINT count = DragQueryFileW(drop, 0xffffffff, nullptr, 0);
-    std::vector<std::wstring> paths;
-    if (count <= transfer::maxEntries) for (UINT i = 0; i < count; ++i) {
-        wchar_t path[MAX_PATH];
-        if (DragQueryFileW(drop, i, nullptr, 0) >= MAX_PATH || !DragQueryFileW(drop, i, path, MAX_PATH)) {
-            paths.clear();
-            break;
-        }
-        paths.emplace_back(path);
+static constexpr UINT_PTR kClipTimer = 57;
+static constexpr uint32_t kCancelClip = 11;
+RectF cancelClip;
+ClipStatus shownClip;
+bool swallowingPaste = false;
+
+void startPaste(HWND hwnd, clipfiles::Paths paths, const kr_msg_input* click = nullptr) {
+    if (!paste_files(viewerGeneration, std::move(paths), click)) {
+        if (!snapshot().clipFiles.busy)
+            MessageBoxW(hwnd, L"No se pudo leer la selección o falta el permiso de control.",
+                        L"Copiar archivos", MB_ICONINFORMATION);
     }
+}
+
+void droppedFiles(HWND owner, HDROP drop) {
+    POINT point{};
+    const bool inside = DragQueryPoint(drop, &point) != FALSE;
+    auto paths = clipfiles::readDrop(drop);
     DragFinish(drop);
     const auto state = snapshot();
-    if (manager_allowed(state) && state.rol == Rol::Viendo) {
+    kr_msg_input click{};
+    // 058: soltar fuera de la pantalla remota (por ejemplo sobre la barra) no descarta los archivos: sigue como antes.
+    if (clipfiles_allowed(state) && state.rol == Rol::Viendo && (state.permisos & KR_PERM_CONTROL) && inside &&
+        point.y >= static_cast<LONG>(barraPx) && normalize_point(imageRect, point, false, click)) {
+        click.button = 1;
+        startPaste(owner, std::move(paths), &click);
+    } else if (manager_allowed(state) && state.rol == Rol::Viendo) {
         openManager(state);
         if (managerWindow->hwnd) managerWindow->acceptDrop(std::move(paths), true);
     } else offerFiles(owner, viewerGeneration, std::move(paths));
+}
+
+void refreshClip(HWND hwnd) {
+    auto status = snapshot().clipFiles;
+    if (!status.busy && GetTickCount64() >= status.until) status = {};
+    if (status.managerWaiting && managerWindow && managerWindow->running)
+        managerWindow->dispatched = GetTickCount64();  // el plazo de la orden comienza al darle el turno
+    if (shownClip.text == status.text && shownClip.percent == status.percent &&
+        shownClip.managerWaiting == status.managerWaiting && shownClip.busy == status.busy) return;
+    shownClip = status;
+    if (!status.text.empty()) mostrarBarra = true;
+    if (pantallaCompleta) SetTimer(hwnd, kTimerBarra, 2500, nullptr);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void drawClip(Graphics& gr, const ClipStatus& status, REAL width, REAL top, REAL u) {
+    const REAL height = 38 * u;
+    SolidBrush clipBackground(rgb(0x0b2038));
+    gr.FillRectangle(&clipBackground, 0.f, top, width, height);
+    const bool ready = status.text.find(L"Listo para pegar") == 0 || status.text == L"Pegado solicitado";
+    const auto color = status.busy ? accent() : ready ? kVerde : kAmbar;
+    const REAL margin = 16 * u;
+    REAL right = width - margin;
+    if (status.busy) {
+        cancelClip = RectF(right - 30*u, top + 3*u, 30*u, 30*u);
+        botonMarca(gr, cancelClip, L"", IcoCruz, false, hoverVisor == kCancelClip, 13*u);
+        right = cancelClip.X - 8*u;
+        texto(gr, std::to_wstring(status.percent) + L" %", L"Segoe UI", FontStyleBold, 13*u, color,
+              RectF(right - 54*u, top, 54*u, height), StringAlignmentFar);
+        right -= 62*u;
+        LinearGradientBrush fill(RectF(0, top, width, height), rgb(0x00ffff), rgb(0x1f7bff), LinearGradientModeHorizontal);
+        gr.FillRectangle(&fill, 0.f, top + height - 2*u, width * status.percent / 100.f, 2*u);
+    }
+    auto label = status.text;
+    if (status.managerWaiting) label += L" · Gestor en espera";
+    texto(gr, label, L"Segoe UI", FontStyleBold, 13*u, color, RectF(margin, top, right - margin, height),
+          StringAlignmentNear);
 }
 
 void showChat(bool incoming) {

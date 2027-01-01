@@ -25,6 +25,114 @@ void kairosWindowFrame(HWND hwnd) {
     if (smallIcon) SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
 }
 
+// Entrada 058: confirmación con el diseño de Kairos Remote en lugar del cuadro estándar de Windows.
+// Devuelve el índice del botón elegido o -1 (Esc, la X o cerrar). El último botón es el principal.
+struct KairosAsk {
+    std::wstring title, text;
+    std::vector<std::wstring> buttons;
+    bool danger = false;
+    std::vector<RectF> boxes;
+    int hover = -1, choice = -1;
+    HWND window = nullptr;
+
+    void layout(REAL w, REAL h, REAL u) {
+        boxes.assign(buttons.size(), RectF());
+        REAL right = w - 24 * u;
+        for (size_t i = buttons.size(); i-- > 0;) {
+            const REAL width = std::max(112.f * u, (buttons[i].size() * 8.2f + 44) * u);
+            boxes[i] = RectF(right - width, h - 66 * u, width, 42 * u);
+            right -= width + 10 * u;
+        }
+    }
+    void paint(HDC dc, REAL w, REAL h) {
+        const REAL u = escalaDe(window);
+        layout(w, h, u);
+        Graphics g(dc);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+        LinearGradientBrush base(RectF(0, 0, w, h), rgb(0x0c203c), rgb(0x040a16), LinearGradientModeVertical);
+        g.FillRectangle(&base, 0.f, 0.f, w, h);
+        Pen glow(rgb(danger ? kRojo : accent(), 170), 2 * u);
+        g.DrawLine(&glow, 0.f, 1 * u, w, 1 * u);
+        cajaIcono(g, RectF(24 * u, 24 * u, 46 * u, 46 * u), danger ? IcoCruz : IcoDar, danger ? kRojo : accent());
+        texto(g, title, L"Segoe UI", FontStyleBold, 18 * u, kTexto, RectF(86 * u, 22 * u, w - 110 * u, 28 * u),
+              StringAlignmentNear, true);
+        texto(g, text, L"Segoe UI", FontStyleRegular, 13.5f * u, kTenue,
+              RectF(86 * u, 54 * u, w - 110 * u, h - 54 * u - 82 * u), StringAlignmentNear);
+        for (size_t i = 0; i < buttons.size(); ++i) {
+            const bool primary = i + 1 == buttons.size();
+            botonMarca(g, boxes[i], buttons[i], primary ? (danger ? IcoCruz : IcoCheck) : IcoBack, primary,
+                       hover == static_cast<int>(i), 13.5f * u);
+        }
+    }
+    int hit(LPARAM lp) const {
+        const REAL x = static_cast<short>(LOWORD(lp)), y = static_cast<short>(HIWORD(lp));
+        for (size_t i = 0; i < boxes.size(); ++i) if (boxes[i].Contains(x, y)) return static_cast<int>(i);
+        return -1;
+    }
+    static INT_PTR CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+        if (msg == WM_INITDIALOG) SetWindowLongPtrW(hwnd, DWLP_USER, lp);
+        auto* self = reinterpret_cast<KairosAsk*>(GetWindowLongPtrW(hwnd, DWLP_USER));
+        if (!self) return FALSE;
+        switch (msg) {
+        case WM_INITDIALOG: {
+            self->window = hwnd;
+            kairosWindowFrame(hwnd);
+            SetWindowTextW(hwnd, (L"Kairos Remote · " + self->title).c_str());
+            for (HWND child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+                ShowWindow(child, SW_HIDE);
+            const REAL u = escalaDe(hwnd);
+            HWND owner = GetParent(hwnd);
+            RECT area{};
+            if (owner && IsWindowVisible(owner)) GetWindowRect(owner, &area);
+            else SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
+            const int w = static_cast<int>(480 * u), h = static_cast<int>(210 * u);
+            SetWindowPos(hwnd, HWND_TOP, (area.left + area.right - w) / 2, (area.top + area.bottom - h) / 2, w, h, 0);
+            SetFocus(hwnd);
+            return FALSE;
+        }
+        case WM_ERASEBKGND: return TRUE;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(hwnd, &ps);
+            pintarCon(hwnd, dc, [self](HDC mem, REAL w, REAL h) { self->paint(mem, w, h); });
+            EndPaint(hwnd, &ps);
+            return TRUE;
+        }
+        case WM_MOUSEMOVE: {
+            const int over = self->hit(lp);
+            if (over != self->hover) { self->hover = over; InvalidateRect(hwnd, nullptr, FALSE); }
+            return TRUE;
+        }
+        case WM_LBUTTONUP: {
+            const int chosen = self->hit(lp);
+            if (chosen >= 0) EndDialog(hwnd, chosen);
+            return TRUE;
+        }
+        case WM_COMMAND:
+            if (LOWORD(wp) == IDOK) { EndDialog(hwnd, static_cast<INT_PTR>(self->buttons.size()) - 1); return TRUE; }
+            if (LOWORD(wp) == IDCANCEL) { EndDialog(hwnd, -1); return TRUE; }
+            return TRUE;  // los botones del recurso quedan ocultos
+        case WM_CLOSE:
+            EndDialog(hwnd, -1);
+            return TRUE;
+        }
+        return FALSE;
+    }
+};
+
+int kairosAsk(HWND owner, const std::wstring& title, const std::wstring& text, std::vector<std::wstring> buttons,
+              bool danger = false) {
+    KairosAsk ask;
+    ask.title = title;
+    ask.text = text;
+    ask.buttons = std::move(buttons);
+    ask.danger = danger;
+    const INT_PTR result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(230), owner, KairosAsk::proc,
+                                           reinterpret_cast<LPARAM>(&ask));
+    return result >= 0 && result < static_cast<INT_PTR>(ask.buttons.size()) ? static_cast<int>(result) : -1;
+}
+
 // Globo de chat con los colores de Kairos (cabecera del chat).
 void chatIcon(Graphics& g, REAL x, REAL y, REAL d) {
     GraphicsPath bubble;

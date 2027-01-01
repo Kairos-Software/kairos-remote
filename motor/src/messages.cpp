@@ -559,6 +559,18 @@ bool file_page(const uint8_t* s, size_t n, uint32_t first) {
     return first < KR_FILE_ROWS || s[0] != 0;
 }
 
+bool clip_list(const uint8_t* data, size_t size, bool paths) {
+    if (!size || size > 1020) return false;
+    size_t start = 0;
+    for (size_t i = 0; i <= size; ++i) {
+        if (i < size && data[i]) continue;
+        const size_t n = i - start;
+        if (!n || (paths ? n <= 3 || !file_path(data + start, n) : !file_name(data + start, n))) return false;
+        start = i + 1;
+    }
+    return true;
+}
+
 bool valid_file(const kr_msg_file& m) {
     if (all_zero(m.session_id, KR_SESSION_ID_SIZE) || !m.id || m.offset > KR_FILE_LIMIT ||
         (m.size && !m.data) || (m.path_size && !file_path(m.path, m.path_size))) return false;
@@ -569,6 +581,10 @@ bool valid_file(const kr_msg_file& m) {
     if (m.parent) return false;
     if (m.op == KR_FILE_DONE && m.job) return !m.path_size && !m.size && m.offset == KR_FILE_SKIP;
     if (m.job) return false;
+    if (m.op == KR_FILE_CLIPDIR) return !m.offset && !m.path_size && !m.size;
+    if (m.op == KR_FILE_CLIPPATH) return !m.offset && m.path_size > 3 && !m.size;
+    if (m.op == KR_FILE_CLIPSET) return !m.offset && m.path_size > 3 && clip_list(m.data, m.size, false);
+    if (m.op == KR_FILE_CLIPOFFER) return m.offset <= 1 && !m.path_size && clip_list(m.data, m.size, true);
     if (m.op == KR_FILE_LIST) return !m.size && !m.offset;
     if (m.op == KR_FILE_GET || m.op == KR_FILE_TRASH) return m.path_size > 3 && !m.size && !m.offset;
     if (m.op == KR_FILE_MKDIR || m.op == KR_FILE_RENAME)

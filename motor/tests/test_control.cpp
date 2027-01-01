@@ -33,6 +33,17 @@ bool load_access(const std::wstring&, uint32_t code, uint8_t proof[32]) {
     return code == localCode;
 }
 
+std::vector<std::wstring> pastedFiles;
+volatile LONG simulateCopy = 0;
+std::vector<std::wstring> test_read_files() {
+    if (!InterlockedExchange(&simulateCopy, 0)) return {};
+    return pastedFiles;
+}
+bool test_put_files(const std::vector<std::wstring>& paths) {
+    pastedFiles = paths;
+    return true;
+}
+
 bool benchmark = false;
 volatile LONG privacyAvailable = 0;
 bool test_privacy_available() { return InterlockedCompareExchange(&privacyAvailable, 0, 0) != 0; }
@@ -749,6 +760,139 @@ void exchange_text(HWND window, const uint8_t* id, bool allowed) {
     fake::fakeEmptyClipboard();
 }
 
+// Dos sesiones del mismo proceso hacen de extremos. El relay de prueba cambia únicamente
+// el identificador de sesión. Los archivos y las tramas son reales, el portapapeles es simulado.
+void test_clip_worker() {
+    const auto tech = pedir_sesion(123456789, nullptr, 0);
+    kr_msg_session_request request{};
+    expect(KR_FRAME_SESSION_REQUEST, request, kr_msg_decode_session_request);
+    auto incoming = request;
+    incoming.target_code = localCode;
+    incoming.features = KR_FEATURE_FILES | KR_FEATURE_FILEMANAGER | KR_FEATURE_CLIPFILES;
+    incoming.session_id[0] ^= 1;
+    transmit(KR_FRAME_SESSION_REQUEST, incoming, kr_msg_encode_session_request);
+    wait_until([] { return leer_sesiones().size() == 2; });
+    const auto host = leer_sesiones().back().generation;
+    responder_solicitud(15, host);
+    start_sharing(host);
+    kr_msg_session_accept accepted{};
+    expect(KR_FRAME_SESSION_ACCEPT, accepted, kr_msg_decode_session_accept);
+    CHECK(accepted.features == incoming.features);
+    std::memcpy(accepted.session_id, request.session_id, 16);
+    transmit(KR_FRAME_SESSION_ACCEPT, accepted, kr_msg_encode_session_accept);
+    EstadoSesion state;
+    wait_until([&] { return leer_sesion(tech, state) && clipfiles_allowed(state); });
+
+    wchar_t tmp[MAX_PATH]{}, source[MAX_PATH]{};
+    CHECK(GetTempPathW(MAX_PATH, tmp) && GetTempFileNameW(tmp, L"k57", 0, source));
+    HANDLE file = CreateFileW(source, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    DWORD count = 0;
+    CHECK(file != INVALID_HANDLE_VALUE && WriteFile(file, "clip", 4, &count, nullptr) && count == 4);
+    CloseHandle(file);
+    std::wstring remote;
+    auto forward = [&](uint32_t op) {
+        uint8_t type = 0;
+        std::vector<uint8_t> body;
+        CHECK(read_frame(5000, type, body) && type == KR_FRAME_FILE);
+        kr_msg_file msg{};
+        CHECK(kr_msg_decode_file(body.data(), body.size(), &msg) == KR_OK && msg.op == op);
+        const bool fromTech = !std::memcmp(msg.session_id, request.session_id, 16);
+        if (op == KR_FILE_CLIPPATH) remote = transfer::wide(msg.path, msg.path_size);
+        if (op == KR_FILE_CLIPSET) CHECK(transfer::wide(msg.path, msg.path_size) == remote);
+        if (op == KR_FILE_RESULT) CHECK(!msg.size);
+        std::memcpy(msg.session_id, fromTech ? incoming.session_id : request.session_id, 16);
+        transmit(KR_FRAME_FILE, msg, kr_msg_encode_file);
+    };
+    kr_msg_input click{};
+    click.button = 1;
+    click.x = 4200;
+    click.y = 5100;
+    CHECK(!paste_files(host, {source}) && !paste_files(tech, {}));
+    CHECK(paste_files(tech, {source}, &click));
+    forward(KR_FILE_CLIPDIR);
+    CHECK(manager_request(tech, {77, KR_FILE_LIST, true, L"C:\\", {}}));
+    for (auto op : {KR_FILE_CLIPPATH, KR_FILE_BEGIN, KR_FILE_ACK, KR_FILE_DATA, KR_FILE_ACK,
+                    KR_FILE_END, KR_FILE_DONE, KR_FILE_RELEASE, KR_FILE_CLIPSET, KR_FILE_RESULT}) forward(op);
+    const uint32_t keys[] = {0, 0, VK_CONTROL, 'V', 'V', VK_CONTROL};
+    size_t keyIndex = 0;
+    for (auto kind : {KR_INPUT_MOUSE_DOWN, KR_INPUT_MOUSE_UP, KR_INPUT_KEY_DOWN, KR_INPUT_KEY_DOWN,
+                      KR_INPUT_KEY_UP, KR_INPUT_KEY_UP}) {
+        kr_msg_input event{};
+        expect(KR_FRAME_INPUT, event, kr_msg_decode_input);
+        CHECK(event.kind == static_cast<uint32_t>(kind));
+        if (event.button) CHECK(event.x == click.x && event.y == click.y && event.button == 1);
+        CHECK(event.key == keys[keyIndex++]);
+    }
+    CHECK(pastedFiles.size() == 1 && transfer::parentOf(pastedFiles.front()) == remote);
+    const auto offered = transfer::utf8(pastedFiles.front());
+    kr_msg_file offer{};
+    std::memcpy(offer.session_id, request.session_id, 16);
+    offer.id = 5;
+    offer.op = KR_FILE_CLIPOFFER;
+    offer.data = reinterpret_cast<const uint8_t*>(offered.data());
+    offer.size = offered.size();
+    // El listado ya está en curso. El copiador debe esperar a que vuelva PAGE.
+    kr_msg_file list{};
+    expect(KR_FRAME_FILE, list, kr_msg_decode_file);
+    CHECK(list.id == 77 && list.op == KR_FILE_LIST);
+    InterlockedExchange(&simulateCopy, 1);
+    forward(KR_FILE_CLIPOFFER);
+    wait_until([&] { return leer_sesion(tech, state) && state.clipFiles.text == L"Esperando al gestor de archivos"; });
+    const uint8_t empty[] = {1};
+    kr_msg_file page{};
+    std::memcpy(page.session_id, request.session_id, 16);
+    page.id = 77;
+    page.op = KR_FILE_PAGE;
+    page.data = empty;
+    page.size = sizeof empty;
+    transmit(KR_FRAME_FILE, page, kr_msg_encode_file);
+    for (auto op : {KR_FILE_GET, KR_FILE_BEGIN, KR_FILE_ACK, KR_FILE_DATA, KR_FILE_ACK,
+                    KR_FILE_END, KR_FILE_DONE, KR_FILE_RESULT, KR_FILE_RELEASE}) forward(op);
+    wait_until([&] { return leer_sesion(tech, state) && state.clipFiles.text == L"Listo para pegar"; });
+    transfer::Reply reply;
+    CHECK(manager_reply(tech, reply) && reply.id == 77 && !manager_reply(tech, reply));
+    CHECK(pastedFiles.size() == 1);
+    const auto local = transfer::parentOf(pastedFiles.front());
+    CHECK(local != remote);
+    file = CreateFileW(pastedFiles.front().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    char bytes[4]{};
+    CHECK(file != INVALID_HANDLE_VALUE && ReadFile(file, bytes, 4, &count, nullptr) && count == 4 &&
+          !std::memcmp(bytes, "clip", 4));
+    CloseHandle(file);
+    offer.offset = 1;
+    transmit(KR_FRAME_FILE, offer, kr_msg_encode_file);
+    for (auto op : {KR_FILE_GET, KR_FILE_BEGIN, KR_FILE_ACK, KR_FILE_DATA, KR_FILE_ACK,
+                    KR_FILE_END, KR_FILE_DONE, KR_FILE_RESULT, KR_FILE_RELEASE}) forward(op);
+    wait_until([&] { return leer_sesion(tech, state) && state.clipFiles.text == L"Listo para pegar · selección parcial"; });
+    CHECK(transfer::parentOf(pastedFiles.front()) != local);
+    CHECK(paste_files(tech, {source}));
+    forward(KR_FILE_CLIPDIR);
+    forward(KR_FILE_CLIPPATH);
+    forward(KR_FILE_BEGIN);
+    // Retener ACK hasta cancelar con el archivo abierto en los dos extremos.
+    kr_msg_file ack{};
+    expect(KR_FRAME_FILE, ack, kr_msg_decode_file);
+    CHECK(ack.op == KR_FILE_ACK);
+    cancel_paste(tech);
+    forward(KR_FILE_CANCEL);
+    forward(KR_FILE_RELEASE);
+    kr_msg_file cancelled{};
+    expect(KR_FRAME_FILE, cancelled, kr_msg_decode_file);
+    CHECK(cancelled.op == KR_FILE_RESULT && cancelled.size);
+    wait_until([&] { return leer_sesion(tech, state) && state.clipFiles.text == L"Copia cancelada"; });
+    CHECK(DeleteFileW(source));
+    for (auto generation : {tech, host}) {
+        terminar_sesion(generation);
+        kr_msg_close closed{};
+        expect(KR_FRAME_CLOSE, closed, kr_msg_decode_close);
+    }
+    FinishedSession ended;
+    CHECK(take_finished(ended) && ended.generation == tech);
+    wait_until([&] { return GetFileAttributesW(local.c_str()) == INVALID_FILE_ATTRIBUTES &&
+                            GetFileAttributesW(remote.c_str()) == INVALID_FILE_ATTRIBUTES; });
+    std::printf("057: subida, CLIPSET, clic, pegado, espera, oferta, descarga, cancelación y limpieza OK\n");
+}
+
 // El asistido autorizado crea una carpeta de prueba sin publicar progreso de 051 ni abrir un gestor.
 void test_manager_receiver(kr_msg_session_request request) {
     request.features = KR_FEATURE_FILES | KR_FEATURE_FILEMANAGER;
@@ -1098,6 +1242,7 @@ void test_sessions() {
         expect(KR_FRAME_CLOSE, close, kr_msg_decode_close);
     }
     test_file_worker();
+    if (!benchmark) test_clip_worker();
     CHECK(pedir_sesion(localCode, testPassword, sizeof testPassword - 1));
     kr_msg_session_request request{};
     expect(KR_FRAME_SESSION_REQUEST, request, kr_msg_decode_session_request);

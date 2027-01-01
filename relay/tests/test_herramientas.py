@@ -67,9 +67,36 @@ class ToolsTests(BaseRelay):
     def test_manager_bounds(self):
         for op, offset, data, path in [(8, 0, b'', bytes(1037)), (9, 0, bytes(32769), b''),
                                        (10, 20000, b'', b''), (12, 0, bytes(1021), b'C:\\'),
-                                       (17, 4, b'', b''), (11, 0, b'', b''), (21, 0, b'', b'')]:
+                                       (17, 4, b'', b''), (11, 0, b'', b''), (25, 0, b'', b'')]:
             with self.assertRaises(p.ErrorProtocolo):
                 p.leer_archivo(p.codificar((1, b'x' * 16), (2, 1), (3, op), (4, offset), (5, data), (7, path)))
+
+    async def test_clipfiles(self):
+        path = b'C:\\temp'
+        for request, grant, perms in ((322, 322, 15), (66, 322, 15), (322, 66, 15),
+                                      (258, 322, 15), (320, 322, 15), (322, 322, 7)):
+            a, b, sid = await self.connect(request, grant, perms)
+            for op, offset, data, route in [(21, 0, b'', b''), (22, 0, b'', path),
+                                             (23, 0, b'a\0b', path), (24, 1, path + b'\0D:\\foto', b'')]:
+                message = p.codificar((1, sid), (2, 1), (3, op), (4, offset), (5, data), (7, route))
+                src, dst = (a, b) if op in (21, 23) else (b, a)
+                dst.enviar(Tipo.FILE, message)
+                src.enviar(Tipo.FILE, message)
+                if request & grant == 322 and perms & 8:
+                    self.assertEqual(await dst.recibir(), (Tipo.FILE, message))
+                for peer in (src, dst):
+                    peer.enviar(Tipo.PING)
+                    self.assertEqual(await peer.recibir(), (Tipo.PING, b''))
+            await self.terminar()
+
+    def test_clip_bounds(self):
+        path = b'C:\\temp'
+        for op, offset, data, route in [(21, 0, b'a', b''), (22, 0, b'', b'C:\\..\\a'),
+                                        (23, 0, b'a\0', path), (23, 0, b'NUL', path),
+                                        (23, 0, b'a\0' * 510 + b'b', path), (24, 2, path, b''),
+                                        (24, 0, b'C:\\x:s', b''), (24, 0, b'C:\\\xff', b'')]:
+            with self.assertRaises(p.ErrorProtocolo):
+                p.leer_archivo(p.codificar((1, b'x' * 16), (2, 1), (3, op), (4, offset), (5, data), (7, route)))
 
     async def test_backpressure(self):
         a, b, sid = await self.connect()

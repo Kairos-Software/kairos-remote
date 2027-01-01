@@ -35,6 +35,9 @@ class Sesion(models.Model):
     aceptada = models.DateTimeField('aceptada', null=True, blank=True)
     finalizada = models.DateTimeField('finalizada', null=True, blank=True)
     nota = models.TextField(blank=True)
+    # Entrada 058: el técnico pidió la sesión con la prueba de la contraseña de acceso. Si el equipo la aceptó, la
+    # contraseña era correcta y la app técnica puede guardarla en el panel aunque el equipo no sea de su cuenta.
+    con_contrasena = models.BooleanField('pedida con contraseña', default=False)
     # Entrada 055: ajustes que el técnico cambió desde la sesión, [{"hora", "ajustes": [nombres]}], sin valores.
     ajustes_remotos = models.JSONField('ajustes cambiados desde la sesión', default=list, blank=True)
     fin_por = models.CharField('terminó', max_length=8, choices=LADOS, blank=True)

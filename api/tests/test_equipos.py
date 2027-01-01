@@ -162,3 +162,28 @@ class AccountDevicesTests(TestCase):
         self.assertEqual(self.post().status_code, 429)
         clock.return_value += 60
         self.assertEqual(self.post().status_code, 200)
+
+
+class ProvenPasswordTests(AccountDevicesTests):
+    """Entrada 058: la app técnica guarda la contraseña con la que acaba de entrar a un equipo ajeno a su cuenta."""
+
+    def test_guarda_solo_con_una_sesion_aceptada_con_contrasena(self):
+        import uuid
+        from relay.models import Sesion
+        ajeno = Equipo.objects.create(codigo=777000111, cuenta=self.other, nombre_equipo='Ajeno', token_hash=b'c' * 32)
+        escribir = {'codigo': ajeno.codigo, 'accion': 'guardar', 'clave': 'Clave-probada-1'}
+        self.assert_error(self.post(escribir, self.password), 404, 'equipo_desconocido')  # sin sesión probada
+        ahora = timezone.now()
+        base = dict(tecnico=self.source, receptor=ajeno, codigo_destino=ajeno.codigo, permisos_pedidos=3,
+                    solicitada=ahora, estado='activa')
+        Sesion.objects.create(id=uuid.uuid4(), aceptada=ahora, con_contrasena=False, **base)
+        self.assert_error(self.post(escribir, self.password), 404, 'equipo_desconocido')  # aceptada sin contraseña
+        Sesion.objects.create(id=uuid.uuid4(), aceptada=ahora - timezone.timedelta(hours=13), con_contrasena=True, **base)
+        self.assert_error(self.post(escribir, self.password), 404, 'equipo_desconocido')  # vieja
+        Sesion.objects.create(id=uuid.uuid4(), aceptada=ahora, con_contrasena=True, **base)
+        self.assertEqual(self.post(escribir, self.password).status_code, 200)  # sin permiso de cambiar equipos
+        ajeno.refresh_from_db()
+        self.assertEqual(cipher().decrypt(bytes(ajeno.remoto_cifrado)).decode(), 'Clave-probada-1')
+        # Probar la contraseña no permite verla ni borrarla.
+        self.assert_error(self.post({'codigo': ajeno.codigo, 'accion': 'ver'}, self.password), 404, 'equipo_desconocido')
+        self.assert_error(self.post(dict(escribir, clave=''), self.password), 404, 'equipo_desconocido')

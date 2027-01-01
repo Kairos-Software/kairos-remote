@@ -729,6 +729,19 @@ void testTabs() {
         content.reset();
         drawStrip(dc, 1280, 1);
     });
+    for (bool busy : {true, false}) {
+        state.clipFiles = {busy ? L"Copiando 3 elementos al equipo remoto" : L"Listo para pegar", busy, false, 45};
+        render(1280, 720, busy ? L"057-copiando" : L"057-listo", [&](HDC dc) {
+            const int top = stripHeight(1280);
+            Surface content;
+            CHECK(content.create(dc, 1280, 720 - top));
+            ui->dibujarVisor(content.dc, 1280, static_cast<REAL>(720 - top), &state);
+            CHECK((ui->cancelClip.Width > 0) == busy);
+            BitBlt(dc, 0, top, 1280, 720 - top, content.dc, 0, 0, SRCCOPY);
+            content.reset();
+            drawStrip(dc, 1280, 1);
+        });
+    }
     selectTab(3);
     CHECK(!(GetWindowLongW(ui->g_visor, GWL_STYLE) & WS_VISIBLE));
     ui->closeWindows();
@@ -895,6 +908,21 @@ int main(int argc, char** argv) {
         HWND note = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(220), g_principal, noteProc, 0);
         CHECK(note && SendDlgItemMessageW(note, 222, EM_GETLIMITTEXT, 0, 0) == 2000);
         DestroyWindow(note);
+        {   // 058: confirmación con el diseño de Kairos.
+            KairosAsk ask;
+            ask.title = L"Cortar la conexión";
+            ask.text = L"¿Cortar la conexión con PC COBRANZAS? Vas a dejar de ver y controlar ese equipo.";
+            ask.buttons = {L"Cancelar", L"Cortar la conexión"};
+            ask.danger = true;
+            HWND window = CreateDialogParamW(wc.hInstance, MAKEINTRESOURCEW(230), nullptr, KairosAsk::proc,
+                                             reinterpret_cast<LPARAM>(&ask));
+            CHECK(window);
+            render(480, 210, L"058-confirmar", [&](HDC dc) {
+                ask.paint(dc, 480.f, 210.f);
+                CHECK(ask.boxes.size() == 2 && ask.boxes[0].GetRight() < ask.boxes[1].X && ask.boxes[1].GetRight() <= 480);
+            });
+            DestroyWindow(window);
+        }
         {   // 056: registro de la asistencia con etiquetas rápidas.
             NotePrompt prompt;
             prompt.device = L"PC COBRANZAS";

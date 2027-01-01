@@ -10,7 +10,7 @@
 #include "identidad.h"
 #include "control.h"
 #include "tramas.h"
-#include "transfer.h"
+#include "clipfiles.h"
 #include "trabajador.h"
 #include "escala.h"
 #include "flujo.h"
@@ -24,6 +24,8 @@
 
 #ifdef KAIROS_TEST_CAPTURE
 // El relay simulado nunca captura el escritorio de quien ejecuta las pruebas.
+clipfiles::Paths test_read_files();
+bool test_put_files(const clipfiles::Paths& paths);
 bool test_inject(const kr_msg_input& m);
 bool test_privacy_available();
 kr_status test_open(kr_capturer**);
@@ -89,6 +91,10 @@ struct Session {
     HANDLE fileThread = nullptr, fileEvent = nullptr;
     std::deque<std::vector<uint8_t>> incoming;
     std::vector<std::wstring> paths;
+    clipfiles::Paths paste;
+    kr_msg_input pasteClick{};
+    DWORD fileSequence = 0;
+    bool cancelPaste = false;
     std::deque<transfer::Request> commands;
     std::deque<transfer::Reply> replies;
     transfer::Progress progress[2], managerProgress;
@@ -297,6 +303,8 @@ void reset_session(Session* ctx) {
     ctx->incoming.clear();
     ctx->paths.clear();
     ctx->commands.clear();
+    ctx->vista.clipFiles = {};
+    ctx->paste.clear();
     ctx->replies.clear();
     ctx->managerProgress = {};
     ctx->cancel[0] = ctx->cancel[1] = 0;
@@ -1280,6 +1288,10 @@ void start_sharing(uint32_t generation) {
         ctx->hayAcuse = false;
         encolar(ctx, mensaje(KR_FRAME_SESSION_ACCEPT, m, kr_msg_encode_session_accept));
         ctx->vista.rol = Rol::Compartiendo;
+        if (clipfiles_allowed(ctx->vista)) {
+            ctx->fileSequence = GetClipboardSequenceNumber();
+            SetEvent(ctx->fileEvent);
+        }
         refresh_screens(ctx);
         InterlockedExchange(&ctx->capturando, 1);
         avisar();
@@ -1468,12 +1480,44 @@ bool take_chat(std::wstring& text, uint32_t generation) {
     return true;
 }
 
+bool paste_files(uint32_t generation, std::vector<std::wstring> paths, const kr_msg_input* click) {
+    if (!g || paths.empty() || paths.size() > transfer::maxEntries) return false;
+    Bloqueo lock(&g->cs);
+    auto* ctx = lookup(generation);
+    if (!ctx || !clipfiles_allowed(ctx->vista) || ctx->vista.rol != Rol::Viendo ||
+        !(ctx->vista.permisos & KR_PERM_CONTROL) || ctx->vista.clipFiles.busy || !ctx->paste.empty()) return false;
+    ctx->paste = std::move(paths);
+    ctx->pasteClick = click ? *click : kr_msg_input{};
+    ctx->vista.clipFiles = {L"Preparando archivos", true};
+    SetEvent(ctx->fileEvent);
+    return true;
+}
+
+void cancel_paste(uint32_t generation) {
+    if (!g) return;
+    Bloqueo lock(&g->cs);
+    auto* ctx = lookup(generation);
+    if (ctx && ctx->vista.clipFiles.busy) {
+        ctx->cancelPaste = true;
+        SetEvent(ctx->fileEvent);
+    }
+}
+
 bool manager_request(uint32_t generation, const transfer::Request& request) {
     if (!g) return false;
     Bloqueo lock(&g->cs);
     auto* ctx = lookup(generation);
     if (!ctx || !manager_allowed(ctx->vista) || ctx->vista.rol != Rol::Viendo ||
         ctx->commands.size() >= 16) return false;
+    if (ctx->vista.clipFiles.busy && request.op == KR_FILE_RELEASE) {
+        for (auto it = ctx->commands.begin(); it != ctx->commands.end(); ++it) {
+            if (it->id == request.id && (it->op == KR_FILE_BEGIN || it->op == KR_FILE_GET)) {
+                ctx->replies.push_back({it->id, it->op, L"Transferencia cancelada", {}});
+                ctx->commands.erase(it);
+                return true;
+            }
+        }
+    }
     ctx->commands.push_back(request);
     SetEvent(ctx->fileEvent);
     return true;

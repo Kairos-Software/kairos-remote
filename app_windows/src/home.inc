@@ -578,16 +578,21 @@ void paintHome(Graphics& g, REAL w, REAL h, const Vista& v, const Presentacion& 
         const REAL izq = rec.X + ip;
         const REAL disponible = rec.Width - ip * 2 - (conAnillo ? zonaAnillo + 16.f * u : 0.f);
         const REAL yId = rec.Y + ip + ic + (shortCard ? 2.f : std::max(10.f, cardH * .09f));
-        etiqueta(RectF(izq, yId, disponible, 18.f * u), espaciado(L"TU ID"), 11.f * u, 0x8199b8, true);
         const std::wstring codigo = groups[3].fields[0].value ? std::wstring(L"••• ••• •••") : formatear_codigo(v.codigo);
         const REAL escalaId = groups[1].fields[1].value == 1 ? 1.2f : groups[1].fields[1].value == 2 ? .8f : 1.f;
         const REAL hBoton = shortCard ? 26.f : std::max(38.f, std::min(48.f * u, cardH * .16f));
         const REAL hId = std::max(18.f, cardH - (yId - rec.Y) - 18.f * u - hBoton - ip - 26.f * u);
-        REAL tamId = std::min(hId * .82f, 60.f * u * escalaId);
+        // Entrada 058: «TU ID» y el número forman un grupo compacto, centrado entre el encabezado y «Copiar ID»
+        // (antes el número se centraba en todo el alto libre y quedaba lejos de su etiqueta).
+        const REAL libreId = hId + 18.f * u;
+        REAL tamId = std::min(libreId * .52f, 50.f * u * escalaId);
         tamId = ajustar(g, codigo, L"Segoe UI", FontStyleBold, tamId, disponible);
+        const REAL altoId = tamId * 1.2f, rotulo = 20.f * u;
+        const REAL yGrupo = yId + std::max(0.f, (libreId - rotulo - altoId) / 2);
+        etiqueta(RectF(izq, yGrupo, disponible, rotulo), espaciado(L"TU ID"), 12.f * u, 0x8fb3d9, true);
         {
             Font f(L"Segoe UI", tamId, FontStyleBold, UnitPixel);
-            RectF caja(izq - tamId * .05f, yId + 18.f * u, disponible, hId);
+            RectF caja(izq - tamId * .05f, yGrupo + rotulo, disponible, altoId);
             LinearGradientBrush relleno(caja, rgb(v.codigo ? 0xffffff : 0x6e85a3), rgb(v.codigo ? 0x8ff6ff : 0x6e85a3),
                                         LinearGradientModeVertical);
             StringFormat fmt;

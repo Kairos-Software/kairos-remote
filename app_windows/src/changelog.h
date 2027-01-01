@@ -8,6 +8,8 @@ struct ReleaseEntry {
 };
 
 constexpr ReleaseEntry kChangelog[] = {
+    {L"0.8.5", L"01/01/2027 04:15", L"Copiar y pegar archivos directo con Ctrl+C y Ctrl+V o arrastrando al visor, en los dos "
+        L"sentidos. Confirmaciones con el diseño de Kairos. La contraseña con la que entrás queda guardada en el panel."},
     {L"0.8.4", L"31/12/2026 22:05", L"Conectar desde el chat usa la contraseña escrita, la pide si el equipo tiene una o espera "
         L"a que el cliente acepte. El chat se acopla a la pestaña de la conexión."},
     {L"0.8.3", L"31/12/2026 20:00", L"Chat previo sin conexión corregido. Chat más compacto, oscuro y anclado a la pestaña de cada equipo. "

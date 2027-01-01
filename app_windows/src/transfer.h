@@ -443,6 +443,7 @@ public:
         : next(technician ? 1u : 2u), root(destination), legacyRoot(std::move(destination)), emit(std::move(output)),
           report(std::move(update)), interrupted(std::move(cancel)), technicianSide(technician) {}
 
+    bool busy() const { return job.id || tx || rx || listId || actionId; }
     bool managedCopy() const { return job.id != 0; }
 
     void submit(const std::vector<std::wstring>& paths) {

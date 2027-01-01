@@ -1,6 +1,6 @@
 // Dos extremos conectados por mensajes nanopb reales, solo dentro de una carpeta temporal propia.
 #include "sesion.h"
-#include "transfer.h"
+#include "clipfiles.h"
 #include <cstdio>
 #include <winioctl.h>
 #include <cstdlib>
@@ -234,6 +234,60 @@ void managerTests(const std::wstring& root, const std::wstring& source, const st
     create(join(dest, L"ñ.txt"), "original");
 }
 
+void clipTests() {
+    using namespace clipfiles;
+    EstadoSesion state;
+    state.permisos = KR_PERM_VIEW | KR_PERM_FILES;
+    state.features = KR_FEATURE_FILES | KR_FEATURE_FILEMANAGER;
+    kr_msg_file m{};
+    for (auto op : {KR_FILE_CLIPDIR, KR_FILE_CLIPPATH, KR_FILE_CLIPSET, KR_FILE_CLIPOFFER}) {
+        m.op = op;
+        state.rol = op == KR_FILE_CLIPDIR || op == KR_FILE_CLIPSET ? Rol::Compartiendo : Rol::Viendo;
+        CHECK(!file_frame_allowed(state, m));
+        state.features |= KR_FEATURE_CLIPFILES;
+        CHECK(file_frame_allowed(state, m));
+        state.rol = state.rol == Rol::Viendo ? Rol::Compartiendo : Rol::Viendo;
+        CHECK(!file_frame_allowed(state, m));
+        state.features &= ~KR_FEATURE_CLIPFILES;
+    }
+    CHECK(intercept(true, 'V', true, true));
+    CHECK(!intercept(true, 'V', true, false) && !intercept(true, 'V', false, true));
+    CHECK(!intercept(false, 'V', true, true) && !intercept(true, 'C', true, true));
+    Paths paths{L"C:\\niños\\📁", L"D:\\x\\" + std::wstring(254, L'z')};
+    const auto bytes = dropBytes(paths);
+    DROPFILES header{};
+    CHECK(bytes.size() >= sizeof header);
+    std::memcpy(&header, bytes.data(), sizeof header);
+    CHECK(header.pFiles == sizeof header && header.fWide);
+    HGLOBAL memory = block(bytes.data(), bytes.size());
+    CHECK(memory && readDrop(static_cast<HDROP>(memory)) == paths);
+    GlobalFree(memory);
+    CHECK(bytes.size() == sizeof header + (paths[0].size() + paths[1].size() + 3) * sizeof(wchar_t));
+    CHECK(dropBytes({}).empty() && dropBytes({L"C:\\nul"}).empty());
+    CHECK(dropBytes({paths[1] + L"x"}).empty());
+    bool cut = false;
+    auto packed = pack(paths, false, cut);
+    m.data = reinterpret_cast<const uint8_t*>(packed.data());
+    m.size = packed.size();
+    CHECK(!cut && unpack(m) == paths);
+    CHECK(pack(Paths(5, paths.back()), false, cut).size() == 779 && cut);
+    CHECK(pack({L"relative"}, true, cut).empty());
+    std::wstring dir;
+    {
+        Temps temps;
+        dir = temps.create();
+        CHECK(!dir.empty() && temps.create() != dir);
+        transfer::Pins pins;
+        Paths files;
+        CHECK(!temps.roots(dir, {L"no existe"}, files, pins));
+        CHECK(!temps.roots(dir, {L".."}, files, pins));
+        create(transfer::join(dir, L"ñ.txt"), "prueba");
+        CHECK(!temps.roots(transfer::parentOf(dir), {L"ñ.txt"}, files, pins));
+        CHECK(temps.roots(dir, {L"ñ.txt"}, files, pins) && files.size() == 1);
+    }
+    CHECK(GetFileAttributesW(dir.c_str()) == INVALID_FILE_ATTRIBUTES);
+}
+
 void limits(const std::wstring& dest) {
     Wire replies;
     transfer::Endpoint b(false, dest, writeTo(replies), [](bool, const transfer::Progress&) {}, [] { return false; });
@@ -270,6 +324,7 @@ void limits(const std::wstring& dest) {
 
 int main() {
     names();
+    clipTests();
     wchar_t tmp[MAX_PATH]{}, path[MAX_PATH]{};
     CHECK(GetTempPathW(MAX_PATH, tmp) && GetTempFileNameW(tmp, L"k51", 0, path));
     CHECK(DeleteFileW(path) && CreateDirectoryW(path, nullptr));

@@ -57,7 +57,7 @@ def buscar_codigo(codigo: int):
 
 
 def crear_sesion(sesion: bytes, tecnico_id, receptor_id, codigo_destino: int, permisos: int, estado: str,
-                 ip_tecnico, ip_receptor=None) -> bool:
+                 ip_tecnico, ip_receptor=None, con_contrasena=False) -> bool:
     """False si ya existe una sesión con ese identificador (reintento o identificador repetido)."""
     _renovar()
     ahora = timezone.now()
@@ -68,7 +68,7 @@ def crear_sesion(sesion: bytes, tecnico_id, receptor_id, codigo_destino: int, pe
                 id=uuid.UUID(bytes=sesion), tecnico_id=tecnico_id, receptor_id=receptor_id,
                 codigo_destino=codigo_destino, permisos_pedidos=permisos, estado=estado, solicitada=ahora,
                 finalizada=ahora if terminal else None, fin_por='servidor' if terminal else '',
-                ip_tecnico=ip_tecnico, ip_receptor=ip_receptor)
+                ip_tecnico=ip_tecnico, ip_receptor=ip_receptor, con_contrasena=con_contrasena)
     except IntegrityError:
         return False
     return True

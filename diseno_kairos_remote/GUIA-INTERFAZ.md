@@ -113,3 +113,15 @@ Muestras en [chat previo](ventanas/055-chat-1366.png), [mensaje recibido](ventan
 - **Chat:** 400 × 500 a 100 %, barra de título oscura con el ícono, globo cian en la cabecera junto a «CHAT PREVIO» / «CHAT DE LA SESIÓN». En el visor del técnico va anclado a la derecha (300 a 360 unidades, debajo de la barra) con una X para cerrarlo; la imagen remota usa el resto.
 - **Registro de la asistencia:** 600 × 500, cabecera con ícono de tilde, «REGISTRO DE LA ASISTENCIA», nombre del equipo y fecha y hora; etiquetas en pastillas (activas en degradado cian), detalle opcional en campo oscuro y botones «Omitir» y «Guardar en el historial». Ejemplo: `ventanas/056-registro.png`.
 - **Panel, ficha del equipo:** tarjeta «Historial de asistencias» con fecha, hora, técnico, duración, nota y ajustes cambiados.
+
+## 057 · Copiar y pegar archivos
+
+En el visor de Windows, debajo de la barra de la pestaña, una franja de 38 unidades muestra la cantidad de raíces, el sentido, el porcentaje y una X para cancelar. Dentro de una carpeta se identifica el archivo en curso. El trazo de progreso usa el degradado de marca. En pantalla completa, la barra permanece visible mientras haya información de copia.
+
+El técnico ve «Esperando al gestor de archivos» cuando el gestor está ocupado y «Gestor en espera» si la copia directa tiene el turno. La descarga termina con «Listo para pegar» en verde. Una selección recortada se identifica como parcial. El equipo asistido no abre ventanas de Kairos ni el Explorador. La función depende del permiso de archivos y de las capacidades comunes 2, 64 y 256. El botón Archivos conserva el gestor.
+
+Vistas de [copia al equipo remoto](ventanas/057-copiando.png) y [archivos listos para pegar](ventanas/057-listo.png).
+
+## 058 · Confirmaciones
+
+Las confirmaciones usan el mismo lenguaje que el resto de la app: fondo en degradado azul noche, línea superior de color (cian, o rojo si la acción corta algo), caja de ícono, título en blanco, texto atenuado y botones Nébula alineados a la derecha, el principal en degradado. Ejemplo: `ventanas/058-confirmar.png`.

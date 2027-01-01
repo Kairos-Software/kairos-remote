@@ -195,6 +195,7 @@ void invalidarImagen(HWND hwnd) {
 uint32_t viewerButton(LPARAM lp) {
     const REAL x = static_cast<REAL>(static_cast<short>(LOWORD(lp)));
     const REAL y = static_cast<REAL>(static_cast<short>(HIWORD(lp)));
+    if (cancelClip.Contains(x, y)) return kCancelClip;
     if (viewerHome.Contains(x, y)) return kHomeTab;
     if (screenButton.Contains(x, y)) return kScreens;
     if (privacyButton.Contains(x, y)) return kPrivacy;
@@ -255,8 +256,11 @@ void dibujarVisor(HDC hdc, REAL W, REAL H, const EstadoSesion* preview = nullptr
     const REAL barra = 52.f * u;
     // En pantalla completa la imagen usa todo el monitor y la barra aparece encima al llevar el
     // mouse arriba de todo.
-    const REAL reservada = pantallaCompleta ? 0.f : barra;
-    barraPx = pantallaCompleta && !mostrarBarra ? 0.f : barra;
+    const auto& status = preview ? s.clipFiles : shownClip;
+    const bool showClip = clipfiles_allowed(s) && !status.text.empty();
+    const REAL allBars = barra + (showClip ? 38.f * u : 0.f);
+    const REAL reservada = pantallaCompleta ? 0.f : allBars;
+    barraPx = pantallaCompleta && !mostrarBarra ? 0.f : allBars;
     RECT todo = {0, 0, static_cast<LONG>(W), static_cast<LONG>(H)};
     HBRUSH negro = CreateSolidBrush(RGB(2, 6, 14));
     FillRect(hdc, &todo, negro);
@@ -370,7 +374,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H, const EstadoSesion* preview = nullptr
         texto(g, L"Esperando la imagen del otro equipo…", L"Segoe UI", FontStyleRegular, 16.f * u, kTenue,
               RectF(0, reservada, W, H - reservada), StringAlignmentCenter);
     }
-    viewerHome = chatButton = filesButton = settingsButton = RectF();
+    cancelClip = viewerHome = chatButton = filesButton = settingsButton = RectF();
     screenButton = privacyButton = systemButton = desktopButton = RectF();
     if (pantallaCompleta && !mostrarBarra) {
         visorFin = visorPantalla = RectF();
@@ -382,6 +386,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H, const EstadoSesion* preview = nullptr
     Pen linea(rgb(kLinea), 1.f);
     g.DrawLine(&linea, 0.f, barra - .5f, W, barra - .5f);
     const REAL m = 16.f * u;
+    if (showClip) drawClip(g, status, W - static_cast<REAL>(chat.dockedWidth()), barra, u);
     const REAL ic = 30.f * u;
     const bool android = s.platform == KR_PLATFORM_ANDROID;
     const bool screens = desktop_allowed(s, KR_FRAME_MONITORS) && s.screens.count > 1;
@@ -484,6 +489,7 @@ void dibujarVisor(HDC hdc, REAL W, REAL H, const EstadoSesion* preview = nullptr
 }
 
 void releaseViewer(HWND hwnd) {
+    swallowingPaste = false;
     androidText = {};
     moving = previousMove = false;
     KillTimer(hwnd, 1);
@@ -583,10 +589,9 @@ void desktopMenu(HWND hwnd, uint32_t button) {
         send_desktop(generation, KR_MONITOR_SELECT, id - 100, state.screens.revision);
         return;
     }
-    if (id == KR_SYSTEM_LOGOFF && MessageBoxW(hwnd,
+    if (id == KR_SYSTEM_LOGOFF && kairosAsk(hwnd, L"Cerrar la sesión de Windows",
         L"Se cerrarán los programas abiertos del usuario y terminará la sesión remota. "
-        L"Se pueden perder los cambios sin guardar.\n\n¿Cerrar la sesión de Windows del equipo asistido?",
-        L"Kairos Remote", MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES) return;
+        L"Se pueden perder los cambios sin guardar.", {L"Cancelar", L"Cerrar la sesión"}, true) != 1) return;
     send_desktop(generation, id);
 }
 
@@ -631,7 +636,8 @@ LRESULT viewerMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_ERASEBKGND:
             return 1;
         case WM_TIMER:
-            if (wp == kSettingsTimeout) {
+            if (wp == kClipTimer) refreshClip(hwnd);
+            else if (wp == kSettingsTimeout) {
                 if (!remoteSettings.waiting) KillTimer(hwnd, kSettingsTimeout);
                 else if (GetTickCount64() - remoteSettings.pendingSince >= 30000) {
                     KillTimer(hwnd, kSettingsTimeout);
@@ -648,7 +654,7 @@ LRESULT viewerMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 POINT c;
                 GetCursorPos(&c);
                 ScreenToClient(hwnd, &c);
-                if (pantallaCompleta && c.y > static_cast<LONG>(52.f * escalaDe(hwnd))) {
+                if (pantallaCompleta && shownClip.text.empty() && c.y > static_cast<LONG>(52.f * escalaDe(hwnd))) {
                     KillTimer(hwnd, kTimerBarra);
                     mostrarBarra = false;
                     InvalidateRect(hwnd, nullptr, FALSE);
@@ -674,6 +680,10 @@ LRESULT viewerMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_KEYDOWN: case WM_SYSKEYDOWN:
         case WM_KEYUP: case WM_SYSKEYUP: {
             if (wp < 1 || wp > 254 || GetFocus() != hwnd) break;
+            if (wp == 'V' && swallowingPaste) {
+                if (msg == WM_KEYUP || msg == WM_SYSKEYUP) swallowingPaste = false;
+                return 0;
+            }
             if (wp == VK_F11) {  // pantalla completa: no se envía al otro equipo
                 if (msg == WM_KEYDOWN && !(lp & (1L << 30))) alternarPantallaCompleta(hwnd);
                 return 0;
@@ -693,8 +703,21 @@ LRESULT viewerMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (androidControl) return 0;
                 break;
             }
-            if (m.kind == KR_INPUT_KEY_DOWN && wp == 'V' && GetKeyState(VK_CONTROL) < 0)
+            if (m.kind == KR_INPUT_KEY_DOWN && wp == 'V' && GetKeyState(VK_CONTROL) < 0) {
+                const auto state = snapshot();
+                if (clipfiles_allowed(state) && clipfiles::intercept((state.permisos & KR_PERM_CONTROL) != 0,
+                        m.key, GetKeyState(VK_CONTROL) < 0, IsClipboardFormatAvailable(CF_HDROP) != FALSE)) {
+                    swallowingPaste = true;
+                    clipfiles::Paths paths;
+                    if (OpenClipboard(g_principal)) {
+                        paths = clipfiles::readDrop(static_cast<HDROP>(GetClipboardData(CF_HDROP)));
+                        CloseClipboard();
+                    }
+                    startPaste(hwnd, std::move(paths));
+                    return 0;
+                }
                 pasteClipboard(g_principal, viewerGeneration);
+            }
             if (send_input(m, viewerGeneration)) {
                 sent.record(m);
                 return 0;
@@ -766,7 +789,8 @@ LRESULT viewerMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_LBUTTONUP: {
             const uint32_t button = sent.buttons[1] ? 0 : viewerButton(lp);
-            if (button == kRemoteSettings && settings_allowed(snapshot())) {
+            if (button == kCancelClip) cancel_paste(viewerGeneration);
+            else if (button == kRemoteSettings && settings_allowed(snapshot())) {
                 releaseViewer(hwnd);
                 remoteSettings.visible = true;
                 if (!remoteSettings.dirty() && !remoteSettings.waiting) {
@@ -805,6 +829,7 @@ bool createViewer(const EstadoSesion& state) {
     g_visor = CreateWindowExW(0, kClaseVisor, peerLabel.c_str(), WS_CHILD | WS_CLIPCHILDREN,
                               0, 0, 1, 1, g_principal, nullptr, GetModuleHandleW(nullptr), this);
     if (g_visor) DragAcceptFiles(g_visor, files_allowed(state));
+    if (g_visor && clipfiles_allowed(state)) SetTimer(g_visor, kClipTimer, 125, nullptr);
     return g_visor != nullptr;
 }
 

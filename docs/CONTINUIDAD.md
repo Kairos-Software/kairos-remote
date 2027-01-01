@@ -4,7 +4,14 @@
 
 ## Estado actual (cada IA reemplaza esta sección al terminar)
 
-**Actualizado:** entrada 057 · Claude · 2026-12-31
+**Actualizado:** entrada 058 · Claude (con ChatGPT/Codex) · 2027-01-01
+
+**Novedad 058 (Windows 0.8.5):**
+- **Copiar y pegar archivos directo** (Codex, función `FEATURE_CLIPFILES = 256`, ops FILE 21 a 24): Ctrl+C en el Explorador local y Ctrl+V en el visor los pega donde está el foco del equipo remoto; soltar archivos sobre la pantalla remota los pega en ese punto; Ctrl+C en el equipo remoto los deja «Listo para pegar» en la PC del técnico. Franja de progreso con cancelar debajo de la barra del visor. El gestor de archivos y el texto del portapapeles no cambian. Soltar fuera de la pantalla remota sigue como en 0.8.2.
+- **Confirmaciones con el diseño de Kairos** (cortar la conexión, cerrar la sesión de Windows, conexiones abiertas al cerrar, salir desde la bandeja, borrar la contraseña).
+- **Contraseña guardada para equipos fuera de la cuenta:** el relay marca la sesión pedida con contraseña (`Sesion.con_contrasena`) y el panel deja que la app técnica que entró así la guarde (12 h), sin poder verla ni borrarla.
+- **Inicio:** «TU ID» y el número quedan juntos y centrados.
+
 
 **Novedad 057 (Windows 0.8.4):** «Conectar» desde el chat usa la contraseña escrita en Inicio para ese ID; si no estaba escrita y el equipo tiene contraseña de acceso (el relay lo avisa al técnico verificado con el aviso «Entregado», a partir de lo que cada equipo informa en su señal: `Equipo.acceso_configurado`), la pide; si no tiene, espera a que el cliente acepte. Al apretar Conectar, el chat se oculta y vuelve anclado a la pestaña cuando el cliente acepta (o vuelve a mostrarse si la conexión no se concreta). En preparación para la 0.8.5: copiar y pegar archivos directo (Codex, entrada 058), confirmaciones con el diseño de Kairos y guardado de la contraseña de equipos fuera de la cuenta.
 
@@ -218,7 +225,7 @@
 - Instalación por usuario sin elevación (039).
 
 **Próximo paso:**
-1. Terminar la 0.8.4 (copiar y pegar archivos directo, encargo 057). Que el propietario pruebe la 0.8.3 entre dos PC (chat previo sin conexión, chat anclado, registro de la asistencia, contraseña guardada al conectarse). Que el propietario pruebe Windows 0.8.0 con dos o tres PC (pestañas, varias conexiones, cadena A→B→C, dos técnicos en un equipo) y 0.7.0 (archivos, chat, nota, monitores, privacidad, bloquear y cerrar sesión), asigne dueño a los clientes existentes y pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
+1. Que el propietario pruebe la 0.8.5 entre dos PC: copiar y pegar archivos en los dos sentidos, soltar sobre la pantalla remota, confirmaciones nuevas, contraseña guardada al conectarse, Conectar desde el chat y el chat anclado a la pestaña. Que el propietario pruebe Windows 0.8.0 con dos o tres PC (pestañas, varias conexiones, cadena A→B→C, dos técnicos en un equipo) y 0.7.0 (archivos, chat, nota, monitores, privacidad, bloquear y cerrar sesión), asigne dueño a los clientes existentes y pruebe Android 0.5.0 en su celular por USB (`scripts\Probar Android por USB.cmd`): espera al cerrar, Salir, fluidez, Mis equipos y Buscar actualizaciones. También Windows 0.5.7 (bandeja al cerrar) y el panel nuevo.
 2. Que el propietario pruebe la 0.5.6 con dos PC y pase una captura de la barra del visor (resolución, Mbps y FPS). Si con eso todavía no alcanza, el paso siguiente es la conexión directa en la misma red (LAN) y después UDP.
 3. Llevar el flujo a Android (VIDEO_ACK, CURSOR, codificador por hardware) y seguir la lista del propietario (entrada 041):
    - portapapeles de texto y archivos;
@@ -2495,3 +2502,21 @@ Despliegue (pedido del propietario), en 8a48863:
 - Respaldo `20270101-010431` (18 tablas). Migración `dispositivos.0015_acceso_configurado` aplicada.
 - Se reiniciaron gunicorn y el relay (el relay cambió): las sesiones en curso se cortaron y las apps se reconectan solas. Servicios activos, `/salud/` ok y el 8443 sigue en firewalld.
 - Descargas sirve Windows 0.8.4 (`e31936d7…` x86 y `e386df56…` x64), con hashes de lo descargado iguales a los locales.
+
+
+## 058 · Claude (con ChatGPT/Codex) · Copiar y pegar archivos, confirmaciones y contraseña (Windows 0.8.5)
+Pedido del usuario: copiar y pegar con el mouse o el teclado directo al equipo conectado, sin el gestor de archivos y sin tocar el gestor («funciona perfecto»); que la contraseña de acceso configurada aparezca en el panel; que la confirmación al cerrar la conexión tenga la esencia de Kairos; pulir «TU ID» en Recibir asistencia (mucha separación y tamaños distintos). Recordatorio del propietario: no romper nada que no se haya pedido cambiar.
+Decisiones del propietario: ninguna nueva.
+Cambios y archivos:
+- Portapapeles de archivos (Codex, revisado e integrado por Claude): `clipfiles.h` (CF_HDROP y efecto copiar, listas con NUL, temporales por sesión), `clip_worker.inc` (copiador por sesión que reutiliza BEGIN/GET del gestor y reparte las respuestas sin mezclarlas con el gestor), cambios en `sesion.cpp/.h`, `sesion_ui.inc` (Ctrl+V con archivos, franja de progreso), `session_tools.inc`, `transfer.h`, `transfer_worker.inc`; protocolo en `kairos.h`, `messages.cpp`, `relay/protocolo.py`, `relay/servidor.py`, `PROTOCOLO.md`; pruebas en `test_control.cpp` (punta a punta con el relay simulado), `test_transfer.cpp`, `test_messages.cpp`, `relay/tests/test_herramientas.py`; vistas `057-copiando.png` y `057-listo.png`. Claude ajustó que soltar fuera de la pantalla remota no descarte los archivos.
+- Confirmaciones (`KairosAsk` en `chat_ui.inc`; `tabs.inc`, `sesion_ui.inc`, `principal.cpp`, `dialogs.inc`) y vista `058-confirmar.png`.
+- Contraseña: `Sesion.con_contrasena` (migración `relay.0007_sesion_con_contrasena`), `basedatos.crear_sesion`, `servidor._solicitud`, `api/views._device_password` y `api/tests/test_equipos.py` (`ProvenPasswordTests`). La causa: la app del técnico ya intentaba guardarla (`Not Found: /api/v1/equipos/clave` en el registro de la VPS) pero el equipo no era de su cuenta.
+- Inicio (`home.inc`): grupo «TU ID» + número centrado, número hasta 50 unidades.
+- Versión 0.8.5 e historial; documentación en `app_windows/README.md`, `docs/PANEL.md`, `GUIA-INTERFAZ.md` (057 y 058).
+Pruebas ejecutadas y resultado real: `probar-todo.ps1` → `TODO OK` (24 pasos). Panel `Ran 281 tests … OK`; Android `45 pruebas, 0 fallas` y `Ran 12 tests … OK`; los cuatro motores `100% tests passed, 0 tests failed out of 11`, compatibles con Vista y 7 (incluye la prueba de punta a punta del portapapeles de archivos con el relay simulado). Vistas previas revisadas: confirmación, franja de copia e Inicio.
+Límites, riesgos o pendientes:
+- Sin probar con dos PC: el pegado real del Explorador (CF_HDROP) en ambos sentidos, el clic al soltar, foco al terminar, pestañas simultáneas, mezcla con 0.8.2/0.8.4 y Vista/7 reales.
+- La contraseña de un equipo fuera de la cuenta se guarda, pero solo la ve en el panel quien tenga alcance sobre ese equipo y permiso de ver contraseñas.
+- La primera corrida de `probar-todo` quedó cortada al cerrarse la sesión anterior (el panel y Android ya habían pasado) y PostgreSQL de desarrollo estaba apagado; se levantó de nuevo antes de la corrida final.
+Próximo paso: el propietario prueba la 0.8.5 entre dos PC.
+

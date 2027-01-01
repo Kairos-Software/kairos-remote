@@ -18,6 +18,7 @@ Cuerpo: objeto JSON de hasta 16 KiB. El inventario ignora campos desconocidos.
 import hmac
 import ipaddress
 import json
+from datetime import timedelta
 from uuid import UUID
 import re
 
@@ -397,10 +398,15 @@ def _device_password(source, data):
     if not any(row.pk == source.pk for row in devices.values()):
         return _error(403, 'sin_cuenta')
     target = devices.get(code)
-    if target is None or not (target.pk == source.pk or target.cuenta_id == user.pk or _admin(source)):
+    # Entrada 058: guardar la contraseña con la que este equipo acaba de entrar al otro (el relay registró la sesión
+    # pedida con la prueba y el equipo la aceptó, así que la contraseña es correcta), aunque no sea de su cuenta.
+    probada = target is not None and action == 'guardar' and bool(value) and Sesion.objects.filter(
+        tecnico_id=source.pk, receptor_id=target.pk, con_contrasena=True,
+        aceptada__gte=timezone.now() - timedelta(hours=12)).exists()
+    if target is None or not (target.pk == source.pk or target.cuenta_id == user.pk or _admin(source) or probada):
         return _error(404, 'equipo_desconocido')
     permission = 'dispositivos.ver_contrasenas' if action == 'ver' else 'dispositivos.change_equipo'
-    if not user.has_perm(permission):
+    if not probada and not user.has_perm(permission):
         return _error(403, 'sin_permiso')
     try:
         if action == 'ver':

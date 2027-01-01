@@ -429,7 +429,7 @@ void test_flow() {  // entrada 041: funciones negociadas, VIDEO_ACK y CURSOR
     ac.features = KR_FEATURE_FLOW | 0x80000000u;
     CHECK(kr_msg_encode_session_accept(&ac, buf, sizeof buf, &n) == KR_OK);
     CHECK(kr_msg_decode_session_accept(buf, n, &ac2) == KR_OK && ac2.features == KR_FEATURE_FLOW);
-    const uint8_t extra[] = {0x0a, 0x10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0x10, 1, 0x20, 0xff, 1};
+    const uint8_t extra[] = {0x0a, 0x10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 0x10, 1, 0x20, 0xff, 3};
     CHECK(kr_msg_decode_session_accept(extra, sizeof extra, &ac2) == KR_OK && ac2.features == KR_FEATURES_KNOWN);
 
     kr_msg_video_ack a{}, a2{};
@@ -582,6 +582,34 @@ void test_tools() {
     CHECK(manager(KR_FILE_CONFLICT, "", "x.txt", 0));
     CHECK(manager(KR_FILE_CHOICE, "", "", KR_FILE_SKIP));
     CHECK(manager(KR_FILE_RELEASE, "", "", 0));
+    CHECK(manager(KR_FILE_CLIPDIR, "", "", 0));
+    CHECK(manager(KR_FILE_CLIPPATH, "D:\\tmp", "", 0));
+    CHECK(manager(KR_FILE_CLIPSET, "D:\\tmp", "a", 0));
+    CHECK(manager(KR_FILE_CLIPOFFER, "", "D:\\ñ", 1));
+    CHECK(!manager(KR_FILE_CLIPDIR, "", "a", 0));
+    CHECK(!manager(KR_FILE_CLIPPATH, "C:\\", "", 0));
+    CHECK(!manager(KR_FILE_CLIPSET, "C:\\tmp", "..", 0));
+    CHECK(!manager(KR_FILE_CLIPSET, "C:\\tmp", "a", 0, 1));
+    CHECK(!manager(KR_FILE_CLIPOFFER, "", "C:\\a", 2));
+    CHECK(!manager(KR_FILE_CLIPOFFER, "", "C:\\a:b", 0));
+    auto list = [&](uint32_t op, const std::string& bytes) {
+        file.op = op;
+        file.path = reinterpret_cast<const uint8_t*>("C:\\tmp");
+        file.path_size = op == KR_FILE_CLIPSET ? 6 : 0;
+        file.data = reinterpret_cast<const uint8_t*>(bytes.data());
+        file.size = bytes.size();
+        return kr_msg_encode_file(&file, buffer, sizeof buffer, &n) == KR_OK &&
+               kr_msg_decode_file(buffer, n, &parsed) == KR_OK && parsed.size == bytes.size() &&
+               !std::memcmp(parsed.data, bytes.data(), parsed.size);
+    };
+    CHECK(list(KR_FILE_CLIPOFFER, std::string("C:\\a\0D:\\b", 9)));
+    CHECK(!list(KR_FILE_CLIPOFFER, std::string("C:\\a\0NUL", 8)));
+    CHECK(!list(KR_FILE_CLIPSET, std::string("a\0\0b", 4)));
+    CHECK(!list(KR_FILE_CLIPSET, std::string("a\0", 2)));
+    std::string names(255, 'a');
+    for (int i = 0; i < 3; ++i) names += '\0' + std::string(254, 'b');
+    CHECK(list(KR_FILE_CLIPSET, names));
+    CHECK(!list(KR_FILE_CLIPSET, names + "c"));
     CHECK(manager(KR_FILE_BEGIN, "C:\\Destino", "x", KR_FILE_LIMIT, 12));
     CHECK(manager(KR_FILE_DIR, "C:\\Destino", "x", 0, 12));
     CHECK(!manager(KR_FILE_DIR, "C:\\Destino", "x", 0));

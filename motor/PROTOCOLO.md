@@ -297,3 +297,20 @@ Pedido del propietario: quien recibe el chat ve solo el nombre de quien le escri
 - `SessionRequest.chat_name` (7, hasta 128 bytes) lo manda el técnico; el relay lo normaliza y agrega `verified` (8). Ambos campos solo llegan a receptores que anuncian `KR_CAP_PRECHAT` (Windows 0.8.2 o posterior); Windows 0.8.1 o anterior y Android no los reciben.
 - **Verificado** significa que la app del emisor tiene iniciada la sesión de un usuario activo del panel (`Equipo.sesion_cuenta` activo): personal propio de la empresa. El relay lo consulta en la base y lo guarda 60 s por conexión. El nombre lo elige cada equipo; la marca no certifica el nombre sino que quien escribe es personal con usuario del panel.
 - La app del asistido muestra el nombre y la marca. Sin marca, la cabecera dice «SIN VERIFICAR · ID 111 222 333», para que nadie pueda hacerse pasar por soporte con un nombre falso.
+
+## 057 · Copiar y pegar archivos en Windows
+
+Se negocia `FEATURE_CLIPFILES = 256` en SESSION_REQUEST y SESSION_ACCEPT. FILE (14) admite estas operaciones únicamente con sesión activa, VIEW, permiso FILES (8) y funciones comunes FILES (2), FILEMANAGER (64) y CLIPFILES (256). El relay y el receptor verifican el sentido. La inyección del clic y las teclas exige además CONTROL. El texto de 037 conserva su permiso y trama propios.
+
+Rige el sobre de 055. `session_id` tiene 16 bytes e `id` es un uint32 no nulo. Las respuestas repiten el identificador de la orden. `parent`, `job` y `offset` valen cero salvo la indicación para 24. Los campos sin uso van vacíos. Windows asigna al copiador identificadores a partir de 0x80000001, separados de los del gestor. La paridad de 051 sigue correspondiendo a los objetos de la transferencia.
+
+| Operación | Sentido | Campos y respuesta |
+|---|---|---|
+| 21 CLIPDIR | Técnico → asistido | Sin `path` ni `data`. Crea una carpeta temporal nueva de esta sesión. Devuelve CLIPPATH o RESULT con error. |
+| 22 CLIPPATH | Asistido → técnico | `path` es la ruta absoluta de la carpeta creada. Sin `data`. Solo se acepta para la orden pendiente. |
+| 23 CLIPSET | Técnico → asistido | `path` repite la última carpeta emitida, aún sin consumir. `data` enumera los nombres de las raíces. El asistido comprueba que existan como hijos directos, fija sus rutas, publica CF_HDROP con efecto copiar y devuelve RESULT vacío o el motivo del error. |
+| 24 CLIPOFFER | Asistido → técnico | Sin `path`. `data` enumera las rutas absolutas copiadas durante la sesión. `offset` vale 0 para la lista completa o 1 si solo entró un prefijo. El técnico avisa del recorte y pide cada raíz por GET. |
+
+Las listas contienen de 1 a 1020 bytes UTF-8 en total. Un único byte NUL separa entradas. Se rechazan entradas vacías y NUL inicial o final. Rigen las reglas de 055 para cada componente y ruta, sin raíces de unidad solas. `path` admite hasta 1036 bytes y 259 unidades UTF-16. El relay valida la sintaxis. La app comprueba existencia y rechaza puntos de reanálisis al acceder al disco. Si los nombres no caben en CLIPSET, el técnico detiene la carga antes de pedir CLIPDIR.
+
+Cada raíz usa una orden BEGIN/DIR o GET de 055, con `job`, `path`, acuses, SHA-256 y RELEASE sin cambios. El copiador y el gestor se turnan en el mismo Endpoint. Comparten los topes de 051 de 4096 elementos y 4 GiB por sesión y sentido, 2 GiB por archivo y profundidad 32. CLIPDIR y CLIPSET esperan hasta 30 segundos. Cancelar descarta el parcial activo y omite el gesto de pegado. Tras RESULT satisfactorio el técnico envía INPUT para el clic normalizado si hubo arrastre y luego Ctrl+V. RESULT confirma la preparación del portapapeles. El Explorador decide el destino y termina la copia de forma independiente. Cada extremo conserva las carpetas hasta cerrar la sesión.

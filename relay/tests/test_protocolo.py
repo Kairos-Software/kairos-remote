@@ -63,7 +63,7 @@ class MensajesTests(SimpleTestCase):
         aceptacion = p.aceptacion(SESION, 1, p.Plataforma.WINDOWS, funciones=1)
         self.assertEqual(solicitud, p.solicitud(SESION, 123456789, 1, '') + b'\x30\x01')
         self.assertEqual(aceptacion, p.aceptacion(SESION, 1, p.Plataforma.WINDOWS) + b'\x20\x01')
-        for bits, esperadas in [(1, 1), (0x80000000, 0), (0xffffffff, 255)]:
+        for bits, esperadas in [(1, 1), (0x80000000, 0), (0xffffffff, 511)]:
             with self.subTest(bits=bits):
                 carga = p.solicitud(SESION, 123456789, 1, '', funciones=bits)
                 self.assertEqual(p.leer_solicitud(carga)[-1], esperadas)

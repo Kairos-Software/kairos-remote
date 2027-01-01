@@ -198,3 +198,5 @@ Lo de la entrada 044 se restringe:
 - **Agregar por ID:** escribiendo un ID completo en la búsqueda de «Mis equipos» aparece «Agregar … a mi cuenta». Funciona si el equipo no es de otra cuenta y la cuenta tiene «Puede modificar equipo».
 
 - **Historial de asistencias (056):** la ficha del equipo lista las sesiones aceptadas en ese equipo (fecha, hora, técnico y usuario del panel, duración, nota del técnico y ajustes cambiados desde la sesión). Requiere el permiso de ver sesiones.
+
+- **Contraseña de acceso remoto (058):** además de cargarla a mano o desde el propio equipo, se guarda sola cuando un técnico entra con ella (el relay registra que la sesión se pidió con contraseña y el equipo la aceptó).
